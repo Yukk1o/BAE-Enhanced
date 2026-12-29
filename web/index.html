@@ -54,14 +54,26 @@
           <button id="show-params" aria-pressed="true"><b data-i="tune"></b>节点属性</button>
         </div>
         <section class="monitor">
-          <h2>
-            <b data-i="monitor"></b>输出预览
-            <div class="spacer"></div>
-            <small id="resolution">960 × 540</small>
+          <h2 class="monitor-tools">
+            <button
+              id="fold-preview"
+              aria-expanded="true"
+              aria-controls="screen"
+              title="折叠或展开预览"
+            >
+              <b data-i="down"></b>预览
+            </button>
+            <select id="preview-port" aria-label="预览输出"></select>
+            <select id="preview-scale" aria-label="预览分辨率">
+              <option value="1">完整</option>
+              <option value="2">1/2</option>
+              <option value="4">1/4</option>
+            </select>
           </h2>
           <div id="screen">
             <canvas width="960" height="540" id="preview"></canvas
-            ><span id="empty">正在加载预览…</span>
+            ><span id="empty">正在加载预览…</span
+            ><span id="preview-state" role="status" hidden></span>
           </div>
           <div class="transport">
             <button data-i="play" id="play" aria-label="播放或暂停"></button
@@ -73,8 +85,16 @@
               max="10"
               step="0.01"
               value="0.18"
-            /><output id="time">0.18 s</output>
+            /><output id="time">0.18 s</output><small id="resolution">960 × 540</small>
           </div>
+          <div
+            id="resize-preview"
+            role="separator"
+            aria-label="预览高度"
+            aria-orientation="horizontal"
+            tabindex="0"
+            title="拖动调整预览高度，双击复原"
+          ></div>
         </section>
         <section class="inspector">
           <h2>

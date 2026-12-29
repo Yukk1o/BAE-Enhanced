@@ -171,10 +171,15 @@ export function tools(editor, preview, download) {
   });
   tool(
     'graph_preview',
-    'Render at seconds (0..10), returning a PNG thumbnail as a data URL. Image filters use a demonstration input.',
-    { seconds: { type: 'number', minimum: 0, maximum: 10 } },
-    ({ seconds }) => preview(seconds),
+    'Render a PNG thumbnail of the committed graph at seconds (0..10). Optionally select an output by {node,port}, even on a disconnected branch. Float ports display as grayscale, vectors as RG or RGB. Image filters use a demonstration input. The editor selection and timeline stay unchanged.',
+    {
+      seconds: { type: 'number', minimum: 0, maximum: 10 },
+      output: port,
+      divisor: { type: 'integer', enum: [1, 2, 4] },
+    },
+    ({ seconds, output, divisor }) => preview(seconds, output, divisor),
     [],
+    true,
   );
   tool(
     'plugin_export',

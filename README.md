@@ -8,13 +8,15 @@
 | 在原版里用效果 | [时间混色插件](plugins/time-mix) | 安装后可调冷色、暖色和速度，使用原有效果控件 |
 | 把节点图做成原版插件 | [导出器](src/plugin.rs) · [命令行](src/bin/bae-graph.rs) | 生成插件源码或 `.baeplugin`，支持公开参数、时间变化和跨像素采样 |
 | 创建和检查节点图 | [节点核心](src/lib.rs) · [8 个示例](assets/node-graphs) | `.baegraph` 校验、类型检查、排序和桌面 WGSL 生成 |
-| 在 BAE 窗口内连线和预览 | [桌面集成分支](https://github.com/Yukk1o/betterAfterEffects/tree/feat/native-node-graph) | 编辑、撤销、逐层保存、公开渐变参数和关键帧 |
+| 在 BAE 窗口内连线和预览 | [桌面集成分支](https://github.com/Yukk1o/betterAfterEffects/tree/feat/native-node-graph) | 原生 GPU 分支预览、编辑、撤销、逐层保存、公开渐变参数和关键帧 |
 
 ## 网页编辑器与 WebMCP
 
 打开[极光示例](https://yukk1o.github.io/BAE-Enhanced/?template=aurora)，选中 WGSL 滤镜，修改 `time` 前的倍率或混合颜色，按 Ctrl + Enter 应用，再点击播放和「导出插件」。也可以从左上角切换示例，单击两个端口建立连线，右键输入端口断开，按 F 适应画布。「保存」可下载 `.baegraph` 或含插件配置的网页工程 JSON。刷新前请先保存，草稿只在当前标签页中。
 
-网页使用同一套 Rust 核心编译成的 WebAssembly，本地生成 `.baeplugin`，无需上传工程或填写 API 密钥。WebGPU 用于 960 × 540 预览，图像采样使用内置彩环测试图。无 WebGPU 时仍能编辑、导出。浏览器端执行图结构和表达式校验，最终着色器兼容性请在目标 BAE 中验证。
+网页使用同一套 Rust 核心编译成的 WebAssembly，本地生成 `.baeplugin`，无需上传工程或填写 API 密钥。无 WebGPU 时仍能编辑、导出。浏览器端执行图结构和表达式校验，最终着色器兼容性请在目标 BAE 中验证。
+
+打开[脉冲光环](https://yukk1o.github.io/BAE-Enhanced/?template=pulse-ports)，右键 WGSL 节点的 `amount` 输出看灰度遮罩，再右键 `light` 看光色。再次右键同一端口即可回到最终输出。桌面版和网页都支持拖动参数、预览表达式草稿、切换分辨率和播放时间。图像输入使用示例彩环。详见[预览操作及 WebMCP 参数](WEB.md#实时预览)。
 
 [脉冲光环](examples/pulse-ports.baegraph)示范了 WGSL 自定义端口。一个节点输出光色与混合系数，导出的插件自动提供速度、中心、相位和光色四个 BAE 控件。用网页的「控件设置 → 编辑端口」或 WebMCP 的 `wgsl_set` 更改端口，取消「公开」可以保留固定值。
 

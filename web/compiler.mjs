@@ -10,12 +10,15 @@ export async function compiler(bytes) {
     if (!ptr) throw Error('请求过大');
     new Uint8Array(wasm.memory.buffer, ptr, raw.length).set(raw);
     const size = wasm.run();
-    const result = JSON.parse(utf8.decode(new Uint8Array(wasm.memory.buffer, wasm.result_ptr(), size)));
+    const result = JSON.parse(
+      utf8.decode(new Uint8Array(wasm.memory.buffer, wasm.result_ptr(), size)),
+    );
     if (result.error) throw Error(result.error);
     return result;
   }
   return {
     ports: (operation) => request({ operation }),
+    preview: (graph, preview = []) => request({ graph: JSON.stringify(graph), preview }),
     compile: (graph, options = {}) => request({ graph: JSON.stringify(graph), options }),
   };
 }

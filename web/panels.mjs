@@ -1,4 +1,4 @@
-import { codeField, locate, portsDialog } from './wgsl.mjs';
+import { codeField, locate, portsDialog, watchDraft } from './wgsl.mjs';
 import * as graph from './graph.mjs';
 import { $, el, hex, typeMark } from './board.mjs';
 export function button(text, fn) {
@@ -20,7 +20,7 @@ function dropdown(options, current, onChange) {
   s.onchange = () => onChange(s.value);
   return s;
 }
-export function inspect(app, selected, action) {
+export function inspect(app, selected, action, draft) {
   const g = app.current.graph,
     p = $('properties');
   const settings = p.dataset.selected === selected && p.dataset.settings === 'true';
@@ -48,14 +48,21 @@ export function inspect(app, selected, action) {
       input.value = values[i];
       input.step = 'any';
       input.setAttribute('aria-label', name + ' ' + (values.length === 4 ? 'Alpha' : 'XYZ'[i]));
-      input.onchange = () => {
-        if (!Number.isFinite(input.valueAsNumber)) {
-          inspect(app, selected, action);
-          return;
-        }
+      function read() {
         const v = values.slice();
         v[i] = input.valueAsNumber;
-        send(key, v.length === 1 ? v[0] : v);
+        return v.length === 1 ? v[0] : v;
+      }
+      input.oninput = () => {
+        if (Number.isFinite(input.valueAsNumber)) draft({ id: n.id, key, value: read() });
+      };
+      input.onchange = () => {
+        if (!Number.isFinite(input.valueAsNumber)) {
+          draft();
+          inspect(app, selected, action, draft);
+          return;
+        }
+        send(key, read());
       };
       return input;
     }
@@ -83,14 +90,15 @@ export function inspect(app, selected, action) {
       c.type = 'color';
       c.value = hex(value);
       c.setAttribute('aria-label', name);
-      c.onchange = () =>
-        send(key, [
-          ...c.value
-            .slice(1)
-            .match(/../g)
-            .map((x) => parseInt(x, 16) / 255),
-          value[3],
-        ]);
+      const read = () => [
+        ...c.value
+          .slice(1)
+          .match(/../g)
+          .map((x) => parseInt(x, 16) / 255),
+        value[3],
+      ];
+      c.oninput = () => draft({ id: n.id, key, value: read() });
+      c.onchange = () => send(key, read());
       const alpha = number(3);
       alpha.className = 'alpha';
       alpha.title = 'Alpha';
@@ -104,7 +112,10 @@ export function inspect(app, selected, action) {
         range.step = 'any';
         range.value = value;
         range.setAttribute('aria-label', name + ' 滑块');
-        range.oninput = () => (controls[1].value = range.value);
+        range.oninput = () => {
+          controls[1].value = range.value;
+          draft({ id: n.id, key, value: range.valueAsNumber });
+        };
         range.onchange = () => send(key, range.valueAsNumber);
         controls.push(range);
       }
@@ -149,7 +160,7 @@ export function inspect(app, selected, action) {
     for (const [id, title] of ['参数', '控件设置'].entries()) {
       const tab = button(title, () => {
         p.dataset.settings = String(!!id);
-        inspect(app, selected, action);
+        inspect(app, selected, action, draft);
         p.querySelectorAll('.parameter-tabs button')[id].focus({ preventScroll: true });
       });
       tab.setAttribute('aria-pressed', String(!!id === settings));
@@ -160,7 +171,7 @@ export function inspect(app, selected, action) {
       const head = el('div', 'property-heading');
       head.append(
         el('strong', '', '输入端口'),
-        button('编辑端口', () => portsDialog(dialog('编辑 WGSL 端口'), app, n)),
+        button('编辑端口', () => portsDialog(dialog('编辑 WGSL 端口'), app, n, draft)),
       );
       p.append(head);
     }
@@ -212,12 +223,14 @@ export function inspect(app, selected, action) {
         return t;
       });
       const revision = app.status().revision;
+      const read = () =>
+        definition
+          ? JSON.parse(codes[0].value)
+          : { inputs, outputs: outputs.map((o, i) => ({ ...o, expression: codes[i].value })) };
       const apply = button('应用更改', () => {
         try {
           if (app.status().revision !== revision) throw Error('节点图已更改，请重新打开编辑器。');
-          const ports = definition
-            ? JSON.parse(codes[0].value)
-            : { inputs, outputs: outputs.map((o, i) => ({ ...o, expression: codes[i].value })) };
+          const ports = read();
           app.apply('wgsl_set', { id: n.id, inputs: ports.inputs, outputs: ports.outputs });
           $('info').close();
         } catch (e) {
@@ -227,6 +240,7 @@ export function inspect(app, selected, action) {
       });
       apply.className = 'primary';
       body.append(msg, apply);
+      watchDraft(body, app, n, draft, read);
       codes[index].focus();
     }
     const heading = el('div', 'property-heading');
@@ -269,6 +283,7 @@ export function inspect(app, selected, action) {
     });
     apply.className = 'primary';
     code.oninput = () => {
+      draft({ id: n.id, key: 'expression', value: code.value });
       msg.textContent = '代码尚未应用';
       msg.className = 'subtle';
     };

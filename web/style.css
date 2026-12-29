@@ -1269,3 +1269,165 @@ textarea {
     justify-content: flex-end;
   }
 }
+
+.monitor .monitor-tools {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 10px;
+}
+.node .port.out.pinned::before {
+  box-shadow:
+    0 0 0 2px var(--panel),
+    0 0 0 4px var(--blue);
+}
+.monitor-tools button {
+  padding: 0;
+  min-height: 28px;
+  gap: 3px;
+}
+.monitor-tools select {
+  padding: 3px 4px;
+  height: 26px;
+  border-radius: 3px;
+  font-size: 12px;
+  text-overflow: ellipsis;
+}
+#preview-port {
+  flex: 1;
+  width: 0;
+}
+#preview-scale {
+  width: 62px;
+}
+.monitor.folded > :not(.monitor-tools),
+.monitor.folded .monitor-tools select {
+  display: none;
+}
+.monitor.folded #fold-preview b {
+  transform: rotate(-90deg);
+}
+.monitor #screen {
+  margin: 8px auto 0;
+  width: calc(100% - 24px);
+  max-width: calc(var(--image-height, 300px) * 16 / 9);
+}
+.monitor .transport {
+  padding: 4px 10px;
+  gap: 7px;
+}
+.transport input {
+  flex: 1;
+  width: 0;
+}
+#resolution {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+#preview-state {
+  position: absolute;
+  bottom: 6px;
+  left: 6px;
+  max-width: calc(100% - 12px);
+  background: #101114dd;
+  color: #dddfe4;
+  padding: 3px 7px;
+  border-radius: 3px;
+  font-size: 11px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#preview-state.error {
+  color: #ffc884;
+}
+#resize-preview {
+  height: 9px;
+  touch-action: none;
+  cursor: ns-resize;
+  display: grid;
+  justify-items: center;
+  place-content: center;
+}
+#resize-preview::before {
+  content: '';
+  width: 36px;
+  height: 2px;
+  background: #606166;
+}
+#resize-preview:is(:hover, :focus)::before {
+  background: var(--blue);
+}
+.draft-monitor {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  background: #24262a;
+  padding: 8px 0;
+  margin-bottom: 6px;
+  border-bottom: 1px solid var(--line);
+}
+#draft-preview {
+  width: min(42%, 180px);
+  aspect-ratio: 16/9;
+  background: repeating-conic-gradient(#393a3c 0% 25%, #292a2c 25% 50%) 0/14px 14px;
+}
+.draft-monitor > div {
+  flex: 1;
+  min-width: 0;
+}
+.draft-monitor select {
+  max-width: 100%;
+}
+#draft-status {
+  display: block;
+  margin-top: 5px;
+  max-height: 4.3em;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+@media (min-width: 640px) and (max-width: 1023px) {
+  .monitor #screen {
+    max-width: min(
+      calc(var(--image-height, 300px) * 16 / 9),
+      max(128px, calc((35dvh - 139px) * 16 / 9))
+    );
+  }
+  .monitor.folded {
+    flex: 0 0 85px;
+  }
+}
+@media (min-width: 1024px) {
+  .monitor #screen {
+    max-width: min(
+      calc(var(--image-height, 300px) * 16 / 9),
+      max(128px, calc((48dvh - 154px) * 16 / 9))
+    );
+  }
+}
+@media (max-width: 639px) {
+  .monitor #screen {
+    max-width: min(
+      calc(var(--image-height, 300px) * 16 / 9),
+      max(128px, calc((42dvh - 185px) * 16 / 9))
+    );
+  }
+  aside .monitor.folded {
+    flex: none;
+  }
+}
+@media (pointer: coarse) {
+  #resize-preview {
+    height: 18px;
+  }
+  .monitor-tools select,
+  .monitor-tools button {
+    min-height: 36px;
+  }
+  .monitor .monitor-tools {
+    height: 44px;
+  }
+}

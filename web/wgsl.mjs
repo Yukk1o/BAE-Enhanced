@@ -151,7 +151,64 @@ export function locate(error, outputs, codes) {
   t.setSelectionRange(start, start + (t.value.slice(start).match(/^\w+/)?.[0].length || 1));
 }
 
-export function portsDialog(body, app, node) {
+// Show the same live result inside modal editors, including on narrow screens.
+// Closing without Apply discards the monitor overlay and the editor draft.
+export function watchDraft(body, app, node, draft, read) {
+  const revision = app.status().revision;
+  const panel = el('div', 'draft-monitor'),
+    canvas = el('canvas'),
+    label = el('div');
+  canvas.id = 'draft-preview';
+  canvas.width = 240;
+  canvas.height = 135;
+  const message = el('small', 'subtle'),
+    output = el('select');
+  output.setAttribute('aria-label', '草稿输出');
+  message.id = 'draft-status';
+  label.append(output, message);
+  panel.append(canvas, label);
+  body.prepend(panel);
+  const dialog = body.closest('dialog');
+  const controller = new AbortController();
+  function update() {
+    if (!dialog.open || app.status().revision !== revision) return;
+    try {
+      const { inputs, outputs } = read();
+      if (!Array.isArray(inputs) || !Array.isArray(outputs))
+        throw Error('请提供 inputs 和 outputs 数组');
+      const previous = output.value;
+      output.replaceChildren(new Option('当前预览', ''));
+      for (const p of outputs) output.add(new Option(`${p.key} · ${p.type}`, p.key));
+      output.value = previous;
+      if (output.selectedIndex < 0) output.selectedIndex = 0;
+      draft({ id: node.id, operation: { kind: 'wgsl', inputs, outputs }, output: output.value });
+    } catch (e) {
+      draft({ error: e.message });
+    }
+  }
+  for (const event of ['input', 'change', 'click']) {
+    body.addEventListener(
+      event,
+      (e) => {
+        if (event === 'click' && !e.target.closest('button')) return;
+        queueMicrotask(update);
+      },
+      { signal: controller.signal },
+    );
+  }
+  dialog.addEventListener(
+    'close',
+    () => {
+      controller.abort();
+      panel.remove();
+      draft();
+    },
+    { once: true },
+  );
+  update();
+}
+
+export function portsDialog(body, app, node, draft) {
   const revision = app.status().revision;
   const { inputs = [], outputs } = structuredClone(node.operation);
   const list = el('div', 'ports-list'),
@@ -357,4 +414,5 @@ export function portsDialog(body, app, node) {
     }
   };
   render();
+  watchDraft(body, app, node, draft, () => ({ inputs, outputs }));
 }

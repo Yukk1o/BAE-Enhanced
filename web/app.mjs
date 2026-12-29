@@ -2,20 +2,15 @@ import { compiler } from './compiler.mjs';
 import * as graph from './graph.mjs';
 import { editor } from './editor.mjs';
 import { board, $, el, icon } from './board.mjs';
-import { renderer } from './preview.mjs';
+import { monitor } from './monitor.mjs';
 import { tools, register } from './tools.mjs';
 import { inspect, button, dialog, connection, picker } from './panels.mjs';
 let app,
   view,
   selected,
-  gpu,
-  playing = false,
-  stamp = 0,
-  frameTask,
-  error = '',
+  screen,
   notice,
   toolCount = 0;
-const canvas = $('preview');
 function notify(message) {
   const t = $('toast');
   t.textContent = message;
@@ -27,14 +22,16 @@ function action(name, args) {
   try {
     return app.apply(name, args);
   } catch (e) {
-    inspect(app, selected, action);
+    screen.draft();
+    inspect(app, selected, action, screen.draft);
     notify(e.message);
   }
 }
 function choose(id) {
   selected = id;
   view.highlight(id);
-  inspect(app, selected, action);
+  screen.select(id);
+  inspect(app, selected, action, screen.draft);
 }
 function add(position) {
   picker(
@@ -45,67 +42,6 @@ function add(position) {
       () => action('node_create', { operation: op, position: position || view.center() }),
     ]),
   );
-}
-function draw() {
-  const t = Number($('seek').value);
-  $('time').textContent = t.toFixed(2) + ' s';
-  if (!gpu || !$('empty').hidden) return;
-  gpu.draw(t);
-  const mini = $('mini');
-  if (mini) mini.getContext('2d').drawImage(canvas, 0, 0, mini.width, mini.height);
-}
-function stop() {
-  playing = false;
-  $('play').innerHTML = icon('play');
-}
-function tick(now) {
-  if (!playing) return;
-  const dt = now - stamp;
-  if (dt >= 32) {
-    stamp = now;
-    $('seek').value = (Number($('seek').value) + dt / 1000) % 10;
-    draw();
-  }
-  requestAnimationFrame(tick);
-}
-async function updatePreview() {
-  const { revision, issue } = app.status();
-  stop();
-  $('empty').hidden = false;
-  $('play').disabled = true;
-  if (issue || !gpu) {
-    $('empty').textContent = issue || error || '正在初始化 WebGPU…';
-    return;
-  }
-  $('empty').textContent = '正在编译预览…';
-  try {
-    await gpu.compile(app.preview());
-    if (app.status().revision !== revision) return;
-    $('empty').hidden = true;
-    $('play').disabled = false;
-    draw();
-  } catch (e) {
-    if (app.status().revision === revision) $('empty').textContent = '预览不可用 · ' + e.message;
-    console.error(e);
-  }
-}
-async function snapshot(seconds) {
-  const rev = app.status().revision;
-  await frameTask;
-  if (app.status().revision !== rev) throw Error('当前图已变更');
-  if (!$('empty').hidden) throw Error($('empty').textContent);
-  if (seconds !== undefined) {
-    if (!Number.isFinite(seconds) || seconds < 0 || seconds > 10)
-      throw Error('时间须在 0 到 10 秒之间');
-    $('seek').value = seconds;
-  }
-  stop();
-  draw();
-  const c = el('canvas');
-  c.width = 160;
-  c.height = 90;
-  c.getContext('2d').drawImage(canvas, 0, 0, 160, 90);
-  return { revision: rev, seconds: Number($('seek').value), png: c.toDataURL() };
 }
 function refresh(mode, id) {
   if (!view) return;
@@ -125,14 +61,12 @@ function refresh(mode, id) {
   $('status').previousElementSibling.className = 'led ' + (state.valid ? 'ok' : 'wait');
   $('counts').textContent =
     `${visible.length} 个节点  ·  ${g.connections.length - g.public_parameters.length} 条连线`;
-  $('resolution').textContent =
-    (visible.some((n) => n.operation.kind === 'image') ? '测试图 · ' : '') + '960 × 540';
   $('export').disabled = !state.valid;
   $('undo').disabled = !app.undoable;
   $('redo').disabled = !app.redoable;
   view.render(selected, ['load', 'undo', 'redo'].includes(mode));
-  inspect(app, selected, action);
-  frameTask = updatePreview();
+  inspect(app, selected, action, screen.draft);
+  screen.refresh(mode, selected);
 }
 function download(name, blob) {
   const a = el('a');
@@ -230,7 +164,8 @@ async function start() {
     graph.loadTemplate(Object.hasOwn(graph.templates, template) ? template : 'dusk'),
   ]);
   app = editor(core, init, refresh);
-  view = board(app, choose, notify, add);
+  screen = monitor(app);
+  view = board(app, choose, notify, add, screen.draft, screen.pin);
   const mobileTabs = document.querySelectorAll('.mobile-tabs button');
   for (const tab of mobileTabs) {
     tab.onclick = () => {
@@ -286,14 +221,6 @@ async function start() {
   $('undo').onclick = app.undo;
   $('redo').onclick = app.redo;
   $('remove').onclick = () => selected && action('node_remove', { id: selected });
-  $('play').onclick = () => {
-    if (playing) return stop();
-    playing = true;
-    stamp = performance.now();
-    $('play').innerHTML = icon('pause');
-    requestAnimationFrame(tick);
-  };
-  $('seek').oninput = draw;
   document.onkeydown = (e) => {
     if (document.querySelector('dialog[open]') || e.target.matches('input,select,textarea')) return;
     const k = e.key.toLowerCase(),
@@ -308,16 +235,7 @@ async function start() {
     else if (k === 'escape') view.clear();
     else if (k === 'f' && !mod) view.fit();
   };
-  renderer(canvas)
-    .then((r) => {
-      gpu = r;
-      frameTask = updatePreview();
-    })
-    .catch((e) => {
-      error = e.message;
-      frameTask = updatePreview();
-    });
-  toolCount = await register(tools(app, snapshot, plugin));
+  toolCount = await register(tools(app, screen.snapshot, plugin));
   $('webmcp')
     .querySelector('.led')
     .classList.toggle('ok', toolCount > 0);

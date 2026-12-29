@@ -88,7 +88,8 @@ export function editor(core, initial, changed) {
       default:
         throw Error('未知操作');
     }
-    commit(draft, action === 'node_move' ? 'move' : 'edit', selected);
+    const mode = action === 'node_move' ? 'move' : action === 'node_create' ? 'create' : 'edit';
+    commit(draft, mode, selected);
     return { id: selected, ...status() };
   }
   function status() {
@@ -105,15 +106,15 @@ export function editor(core, initial, changed) {
     if (issue) throw Error(issue);
     return pack(source);
   }
-  function preview() {
-    if (issue) throw Error(issue);
-    if (!source.controlCount) return source.shader;
+  // A drag or an unfinished expression is never a revision or an undo step.
+  function preview(target = [], edit) {
+    if (!edit) return core.preview(project.graph, target);
     const g = structuredClone(project.graph);
-    for (const n of g.nodes)
-      if (n.operation.kind === 'wgsl')
-        for (const p of n.operation.inputs ?? []) if (p.default != null) p.expose = false;
-    for (const p of [...g.public_parameters]) graph.publish(g, p.id, false);
-    return core.compile(g, { id: project.options.id }).shader;
+    if (edit.operation) {
+      g.format_version = 5;
+      graph.node(g, edit.id).operation = edit.operation;
+    } else graph.setValue(g, edit.id, edit.key, edit.value);
+    return core.preview(g, target);
   }
   commit(initial, 'load');
   return {

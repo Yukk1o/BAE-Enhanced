@@ -75,7 +75,7 @@ export const hex = (v) =>
         .padStart(2, '0'),
     )
     .join('');
-export function board(editor, select, notify, add) {
+export function board(editor, select, notify, add, draft, pin) {
   const root = $('board'),
     world = $('world'),
     nodes = $('nodes'),
@@ -162,7 +162,7 @@ export function board(editor, select, notify, add) {
     btn.append(typeMark(type), el('span', '', custom ? key : names[key] || key.toUpperCase()));
     btn.dataset.type = type;
     btn.style.setProperty('--tone', tone[type]);
-    btn.title = `${id}.${key} · ${type}`;
+    btn.title = `${id}.${key} · ${type} · ${dir === 'out' ? '右键预览，再次右键返回最终输出' : '右键断开'}`;
     btn.dataset.port = key;
     ends.set(loc(id, key, dir), btn);
     const end = { node: id, port: key };
@@ -190,6 +190,10 @@ export function board(editor, select, notify, add) {
       e.preventDefault();
       e.stopPropagation();
       if (dir === 'in') editor.apply('node_disconnect', { to: end });
+      else {
+        clear();
+        pin(id, key);
+      }
     };
     return btn;
   }
@@ -225,6 +229,10 @@ export function board(editor, select, notify, add) {
         if (e.key === 'Enter') input.blur();
       };
     }
+    input.oninput = () => {
+      const value = read();
+      if (!Number.isNaN(value)) draft({ id, key: p.key, value });
+    };
     input.onchange = () => {
       select(id);
       try {
@@ -232,6 +240,7 @@ export function board(editor, select, notify, add) {
         if (Number.isNaN(value)) throw Error('请输入有效数值');
         editor.apply('node_set', { id, key: p.key, value });
       } catch (e) {
+        draft();
         notify(e.message);
         if (input.type === 'number') input.value = p.default;
         else if (input.type === 'checkbox') input.checked = !!p.default;

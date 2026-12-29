@@ -11,7 +11,7 @@ const app = editor(core, await loadTemplate('dusk'));
 const api = Object.fromEntries(
   tools(
     app,
-    () => ({ png: 'mock' }),
+    (seconds, output, divisor) => ({ png: 'mock', seconds, output, divisor }),
     () => ({ size: app.plugin().size }),
   ).map((t) => [t.name, t]),
 );
@@ -22,7 +22,7 @@ assert.equal(Object.keys(api).length, 17);
 for (const name of Object.keys(templates)) {
   assert.equal((await call('graph_template', { name })).valid, true, name);
   assert.ok((await call('plugin_export')).size > 500);
-  assert.match(app.preview(), /fn graph_eval/);
+  assert.match(app.preview().shader, /fn evaluate/);
   assert.deepEqual(
     [...new Uint8Array(await app.plugin().slice(0, 4).arrayBuffer())],
     [80, 75, 3, 4],
@@ -51,6 +51,8 @@ assert.equal(
   false,
 );
 assert.ok((await call('plugin_export')).error);
+assert.match(app.preview().shader, /fn drawn_fs/);
+assert.throws(() => app.preview(['custom', 'color']), /missing inputs/);
 await call('node_connect', {
   from: { node: 'mix', port: 'color' },
   to: { node: 'custom', port: 'color' },
@@ -75,9 +77,9 @@ assert.equal(
   ).valid,
   true,
 );
-assert.match(app.preview(), /sin\(frame.time\)/);
+assert.match(app.preview().shader, /sin\(u.time\)/);
 await call('graph_undo');
-assert.doesNotMatch(app.preview(), /sin\(frame.time\)/);
+assert.doesNotMatch(app.preview().shader, /sin\(u.time\)/);
 await call('parameter_publish', { key: 'falloff', enabled: true });
 await call('node_set', { id: 'gradient', key: 'falloff', value: 1.75 });
 assert.equal(
@@ -86,7 +88,18 @@ assert.equal(
 );
 const pulse = await call('graph_template', { name: 'pulse-ports' });
 assert.equal(pulse.controlCount, 4);
-assert.doesNotMatch(app.preview(), /params\.p/);
+assert.doesNotMatch(app.preview().shader, /params\.p/);
+const request = { seconds: 1, output: { node: 'pulse', port: 'amount' }, divisor: 4 };
+assert.deepEqual(await call('graph_preview', request), { ...request, png: 'mock' });
+const mask = app.preview(['pulse', 'amount']);
+assert.match(mask.shader, /graph_output\(vec4f\(vec3f\(/);
+const transient = app.preview(['pulse', 'amount'], { id: 'pulse', key: 'rate', value: 3.75 });
+assert.equal(mask.shader, transient.shader);
+assert.equal(transient.values[6][0], 3.75);
+assert.notEqual(mask.values[6][0], transient.values[6][0]);
+assert.equal(app.status().revision, pulse.revision);
+assert.deepEqual(app.preview(['pulse', 'amount']), mask);
+assert.throws(() => app.preview(['pulse', 'missing']), /unknown output/);
 const spec = (await call('graph_get')).graph.nodes[0].operation;
 const { inputs, outputs } = spec;
 const patch = { id: 'pulse', inputs, outputs };
@@ -101,7 +114,7 @@ const updated = await call('wgsl_set', {
 assert.equal(updated.controlCount, 5);
 assert.equal(updated.wgslControls[4].port, 'gain');
 assert.equal((await call('node_set', { id: 'pulse', key: 'gain', value: 0.75 })).valid, true);
-assert.match(app.preview(), /0\.75f/);
+assert.equal(app.preview(['pulse', 'light']).values[10][0], 0.75);
 await call('node_create', { id: 'clock', operation: { kind: 'time' }, position: [0, 0] });
 const to = { node: 'pulse', port: 'gain' };
 const wired = await call('node_connect', { from: { node: 'clock', port: 'value' }, to });
@@ -112,7 +125,7 @@ await call('node_remove', { id: 'clock' });
 const restored = (await call('graph_validate')).wgslControls;
 assert.deepEqual(restored.slice(0, 4), pulse.wgslControls);
 assert.deepEqual(restored[4], { ...updated.wgslControls[4], default: 0.75 });
-assert.match(app.preview(), /0\.75f/);
+assert.equal(app.preview(['pulse', 'light']).values[10][0], 0.75);
 await call('wgsl_set', patch);
 assert.equal(app.status().controlCount, 4);
 assert.equal((await call('graph_undo')).controlCount, 5);
@@ -125,5 +138,5 @@ const badMenu = await call('node_set', { id: 'pulse', key: 'bands', value: 0 });
 assert.match(badMenu.error, /1-based/);
 assert.equal(badMenu.revision, prism.revision);
 assert.equal((await call('node_set', { id: 'pulse', key: 'flip', value: 1 })).valid, true);
-assert.doesNotMatch(app.preview(), /params\.p/);
+assert.doesNotMatch(app.preview().shader, /params\.p/);
 console.log('Web graph, Wasm, exports and tool operations OK');
