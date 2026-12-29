@@ -1,0 +1,8 @@
+[plugin]
+name = "时间混色"
+[effect.pulse]
+name = "时间混色"
+[effect.pulse.params]
+cold = "冷色"
+warm = "暖色"
+speed = "速度"

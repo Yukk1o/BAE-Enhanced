@@ -1,0 +1,35 @@
+schema_version = 1
+[plugin]
+id = "io.github.yukk1o.time-mix"
+version = "0.1.0"
+api = "1.0"
+name = "Time Mix"
+[[effect]]
+id = "pulse"
+name = "Time Mix"
+category = "Generate"
+class = "generator"
+implementation = "wgsl"
+shader = "pulse.wgsl"
+style = "pixel"
+flags = ["non-param-vary"]
+[[effect.param]]
+id = 1
+key = "cold"
+type = "color"
+name = "Cold Color"
+default = [0.08,0.16,0.6,1.0]
+[[effect.param]]
+id = 2
+key = "warm"
+type = "color"
+name = "Warm Color"
+default = [1.0,0.35,0.12,1.0]
+[[effect.param]]
+id = 3
+key = "speed"
+type = "float"
+name = "Speed"
+default = 1.0
+range = [0.0,10.0]
+precision = 2
