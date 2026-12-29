@@ -28,7 +28,12 @@
           <button id="add"><b data-i="plus"></b>添加节点<b data-i="down"></b></button><i></i>
           <button id="undo" data-i="undo" aria-label="撤销" title="撤销 Ctrl+Z"></button
           ><button id="redo" data-i="redo" aria-label="重做" title="重做 Ctrl+Y"></button>
-          <button id="remove" data-i="trash" title="删除选中节点" aria-label="删除选中节点"></button>
+          <button
+            id="remove"
+            data-i="trash"
+            title="删除选中节点"
+            aria-label="删除选中节点"
+          ></button>
           <div class="spacer"></div>
           <button id="minus" data-i="minus" aria-label="缩小"></button
           ><button id="scale" title="原始大小">100%</button
@@ -44,6 +49,10 @@
         </div>
       </section>
       <aside>
+        <div class="mobile-tabs">
+          <button id="show-preview" aria-pressed="false"><b data-i="monitor"></b>输出预览</button>
+          <button id="show-params" aria-pressed="true"><b data-i="tune"></b>节点属性</button>
+        </div>
         <section class="monitor">
           <h2>
             <b data-i="monitor"></b>输出预览
@@ -51,7 +60,8 @@
             <small id="resolution">960 × 540</small>
           </h2>
           <div id="screen">
-            <canvas width="960" height="540" id="preview"></canvas><span id="empty">正在加载预览…</span>
+            <canvas width="960" height="540" id="preview"></canvas
+            ><span id="empty">正在加载预览…</span>
           </div>
           <div class="transport">
             <button data-i="play" id="play" aria-label="播放或暂停"></button
@@ -83,7 +93,9 @@
       ><a href="https://github.com/Yukk1o/BAE-Enhanced" target="_blank" rel="noopener">GitHub ↗</a>
     </footer>
     <dialog id="picker">
-      <div class="dialogtitle"><strong></strong><button data-i="close" aria-label="关闭"></button></div>
+      <div class="dialogtitle">
+        <strong></strong><button data-i="close" aria-label="关闭"></button>
+      </div>
       <input type="search" placeholder="搜索节点或运算…" aria-label="搜索" />
       <div class="list"></div>
     </dialog>

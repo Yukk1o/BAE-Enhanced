@@ -16,9 +16,9 @@
 
 网页使用同一套 Rust 核心编译成的 WebAssembly，本地生成 `.baeplugin`，无需上传工程或填写 API 密钥。WebGPU 用于 960 × 540 预览，图像采样使用内置彩环测试图。无 WebGPU 时仍能编辑、导出。浏览器端执行图结构和表达式校验，最终着色器兼容性请在目标 BAE 中验证。
 
-[脉冲光环](examples/pulse-ports.baegraph)示范了 WGSL 自定义端口。一个节点输出光色与混合系数，导出的插件自动提供速度、中心、相位和光色四个 BAE 控件。用网页的「编辑端口」或 WebMCP 的 `wgsl_set` 更改端口，取消「公开」可以保留固定值。
+[脉冲光环](examples/pulse-ports.baegraph)示范了 WGSL 自定义端口。一个节点输出光色与混合系数，导出的插件自动提供速度、中心、相位和光色四个 BAE 控件。用网页的「控件设置 → 编辑端口」或 WebMCP 的 `wgsl_set` 更改端口，取消「公开」可以保留固定值。
 
-[棱镜旋钮](https://yukk1o.github.io/BAE-Enhanced/?template=prism-dial)使用角度、复选框、下拉菜单和滑块。点击「编辑端口」可以增删输入输出、设置控件并修改表达式。输入前缀后按 Tab 补全，按 Ctrl + Enter 应用。桌面增强版的节点面板也能打开此源图，双击 WGSL 节点编辑。
+[棱镜旋钮](https://yukk1o.github.io/BAE-Enhanced/?template=prism-dial)使用角度、复选框、下拉菜单和滑块。在节点卡片上直接调参，或打开「控件设置 → 编辑端口」，可以增删输入输出、设置控件并修改表达式。输入前缀后按 Tab 补全，按 Ctrl + Enter 应用。桌面增强版的节点面板也能打开此源图，双击 WGSL 节点编辑。
 
 点击网页右上角的 WebMCP 可复制客户端配置。详细步骤、工具清单与表达式语法见 [WebMCP 与 WGSL](WEB.md)。
 

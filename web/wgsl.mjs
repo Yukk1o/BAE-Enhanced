@@ -1,4 +1,4 @@
-import { el } from './board.mjs';
+import { el, typeMark } from './board.mjs';
 
 const functions =
   'vec2f vec3f vec4f sin cos abs fract floor ceil sqrt saturate exp sign round length normalize dot distance min max pow step atan2 mix clamp smoothstep'.split(
@@ -13,8 +13,8 @@ function button(title, click) {
   return b;
 }
 function field(label, control) {
-  const l = el('label', 'port-field', label);
-  l.append(control);
+  const l = el('label', 'port-field');
+  l.append(label, control);
   return l;
 }
 function text(value, update, number = false) {
@@ -276,7 +276,10 @@ export function portsDialog(body, app, node) {
         ...(isInput ? { default: 1 } : { expression: '0.0' }),
       });
       render();
-      const key = body.querySelector(`[data-portkey="${base + i}"]`);
+      const key =
+        body.querySelectorAll('[data-portkey]')[
+          isInput ? inputs.length - 1 : inputs.length + outputs.length - 1
+        ];
       key.focus();
       key.select();
     });
@@ -308,7 +311,9 @@ export function portsDialog(body, app, node) {
       del.setAttribute('aria-label', del.title);
       key.disabled = ty.disabled = linked;
       del.disabled = linked || (!isInput && ports.length === 1);
-      line.append(field(linked ? '键名 · 已连接' : '键名', key), field('类型', ty));
+      const caption = el('span', 'port-caption', linked ? '键名 · 已连接' : '键名');
+      caption.prepend(typeMark(p.type));
+      line.append(field(caption, key), field('类型', ty));
       if (isInput)
         line.append(
           field(

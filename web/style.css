@@ -231,7 +231,8 @@ main {
   overflow: visible;
   pointer-events: none;
   fill: none;
-  stroke-width: 2.1;
+  stroke-width: 1.35;
+  stroke-opacity: 0.9;
 }
 #hint {
   font-size: 12px;
@@ -245,7 +246,7 @@ main {
   width: 180px;
   position: absolute;
   border-radius: 6px;
-  background: #303236;
+  background: #1c1d1f;
   box-shadow:
     0 0 0 1px #52545b,
     0 4px 10px #08090b66;
@@ -255,14 +256,14 @@ main {
 }
 .node.selected {
   box-shadow:
-    0 0 0 1.8px var(--blue),
+    0 0 0 1.4px var(--blue),
     0 5px 16px #08090b88;
   z-index: 1;
 }
 .node header {
   cursor: move;
   height: 32px;
-  background: #101113;
+  background: #2b2c2f;
   border-radius: 6px 6px 0 0;
   padding: 0 10px;
   font-weight: 600;
@@ -277,7 +278,7 @@ main {
     monospace;
 }
 .node.selected header {
-  background: #192737;
+  background: #213245;
 }
 .row {
   height: 27px;
@@ -288,7 +289,7 @@ main {
   position: relative;
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: 5px;
   padding: 0;
   min-width: 0;
   min-height: 26px;
@@ -326,10 +327,86 @@ main {
   content: '';
   width: 10px;
   height: 10px;
-  border: 1.5px solid #202124;
-  background: var(--tone);
+  box-sizing: border-box;
+  border: 1.4px solid var(--tone);
+  background: #161719;
   border-radius: 50%;
   box-shadow: 0 0 0 0.5px #000;
+}
+.port.linked:before,
+.port.active:before,
+.port:hover:before {
+  background: var(--tone);
+}
+.port[data-type='image']:before {
+  border-radius: 2px;
+}
+.type-mark,
+.port > .type-mark {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  overflow: visible;
+}
+.type-mark .icon {
+  width: 13px;
+  height: 13px;
+  stroke-width: 2px;
+}
+.node .row {
+  padding-block: 1px;
+}
+.node .inline-row {
+  padding-right: 10px;
+}
+.node .inline-control:not([type='checkbox']) {
+  width: 48%;
+  height: 22px;
+  min-height: 0;
+  padding: 0 4px;
+  font-size: 12px;
+  border: 1px solid #414347;
+  border-radius: 3px;
+  background: #2d3034;
+  text-align: center;
+  color: #e4e8ec;
+}
+.node .inline-control[type='number']::-webkit-inner-spin-button {
+  appearance: none;
+}
+.node input.inline-control[type='color'] {
+  padding: 0;
+}
+input.inline-control[type='checkbox'],
+.boolean input[type='checkbox'] {
+  appearance: none;
+  box-sizing: border-box;
+  flex: none;
+  width: 30px;
+  height: 16px;
+  border-radius: 12px;
+  background: #46494e;
+  display: grid;
+  align-items: center;
+  padding: 2px;
+  border: none;
+  margin: 0;
+}
+input.inline-control[type='checkbox']::after,
+.boolean input[type='checkbox']::after {
+  content: '';
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: #e9edf2;
+}
+input.inline-control[type='checkbox']:checked,
+.boolean input[type='checkbox']:checked {
+  background: #2878c9;
+}
+input.inline-control[type='checkbox']:checked::after,
+.boolean input[type='checkbox']:checked::after {
+  justify-self: end;
 }
 .port:hover:before,
 .port.active:before {
@@ -651,7 +728,7 @@ dialog::backdrop {
   .field .pair {
     flex-wrap: wrap;
   }
-  .field .pair input {
+  .field .pair input:not([type='checkbox']) {
     min-width: 40px;
   }
   aside {
@@ -706,7 +783,7 @@ dialog::backdrop {
   aside {
     height: auto;
     flex: 0 0 clamp(310px, 25vw, 405px);
-    display: block;
+    flex-direction: column;
     border: 0;
     border-left: 1px solid var(--line);
   }
@@ -714,9 +791,19 @@ dialog::backdrop {
     border: 0;
     border-bottom: 1px solid var(--line);
   }
-  .inspector {
-    overflow: visible;
+  aside .monitor {
+    flex: none;
+    max-height: 48%;
   }
+  .inspector {
+    min-height: 0;
+  }
+  .inspector h2 {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+  }
+
   #properties {
     padding: 16px;
     gap: 14px;
@@ -836,11 +923,11 @@ textarea {
 }
 .ports-footer {
   position: sticky;
-  bottom: -16px;
+  bottom: 0;
   background: #24262a;
   border-top: 1px solid var(--line);
-  margin-top: 16px;
-  padding: 12px 0;
+  margin: 0 -12px;
+  padding: 10px 12px;
   z-index: 2;
 }
 .ports-head {
@@ -852,9 +939,9 @@ textarea {
   border: 1px solid #36393e;
   border-radius: 5px;
   margin-bottom: 10px;
-  padding: 12px;
+  padding: 10px;
   display: grid;
-  gap: 9px;
+  gap: 7px;
   grid-template-columns: minmax(0, 1fr);
 }
 .port-field {
@@ -886,7 +973,7 @@ textarea {
 }
 .port-settings {
   flex-wrap: wrap;
-  gap: 14px;
+  gap: 8px 16px;
 }
 .port-field:has(input[type='checkbox']) {
   flex: none;
@@ -982,5 +1069,203 @@ textarea {
   }
   .ports-list .port-settings label:has(select) {
     justify-content: start;
+  }
+}
+
+/* The inspector uses the same type marks as the sockets on the canvas. */
+#properties.parameters {
+  gap: 0;
+  padding: 0 12px 14px;
+}
+.parameter-tabs,
+.mobile-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 3px;
+  padding: 6px 0;
+}
+.parameter-tabs button,
+.mobile-tabs button {
+  border-radius: 3px;
+  color: #bcc1c9;
+}
+.parameter-tabs button[aria-pressed='true'],
+.mobile-tabs button[aria-pressed='true'] {
+  background: #393b40;
+  color: #fff;
+  font-weight: 600;
+}
+#properties.parameters .field,
+.output-line,
+.property-heading {
+  border-top: 1px solid #383a3e;
+  padding: 7px 2px;
+  min-height: 42px;
+}
+#properties.parameters .field {
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  gap: 6px;
+}
+#properties.parameters .full-slider {
+  grid-template-columns: minmax(0, 1fr);
+  padding-block: 10px;
+}
+.parameters .field > span,
+.port-caption,
+.property-heading {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.parameters .field > span {
+  color: #e4e7ec;
+  font-weight: 500;
+  font-size: 13px;
+}
+.parameters .field .pair {
+  justify-content: flex-end;
+  flex-wrap: nowrap;
+}
+.parameters .pair input:not([type='checkbox']),
+.parameters .pair select {
+  min-height: 30px;
+  padding: 3px 6px;
+  border-radius: 3px;
+  min-width: 0;
+}
+.parameters .pair input[type='range'] {
+  padding: 0;
+  margin: 0;
+  flex: 1 1 auto;
+}
+.parameters .pair input[type='number'] {
+  max-width: 5.5rem;
+  text-align: center;
+}
+.parameters .pair input[type='color'] {
+  padding: 0;
+  max-width: 6rem;
+}
+.parameters .pair .unit {
+  flex: none;
+}
+.parameters .pair code {
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+.parameters .pair.boolean label {
+  font-size: 0;
+  cursor: pointer;
+}
+.parameters > .subtle {
+  padding-block: 10px;
+}
+.property-heading {
+  justify-content: space-between;
+}
+.property-heading button {
+  color: #92c7ff;
+  font-size: 12px;
+}
+.output-line {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) minmax(0, 2fr);
+  text-align: left;
+  border-radius: 0;
+  gap: 7px;
+}
+.output-line code,
+.output-line span:not(.type-mark) {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.output-line code {
+  color: #a3b3c5;
+  font:
+    12px Consolas,
+    monospace;
+}
+.parameters[data-settings='true'] .output-line code {
+  text-align: right;
+}
+#info:has(.wgsl-code) {
+  width: min(94vw, 665px);
+}
+#info:has(.wgsl-code) .body > p {
+  margin-top: 0;
+}
+#info:has(.wgsl-code) .body > .wgsl-code {
+  margin-bottom: 14px;
+}
+#info:has(.wgsl-code) .body > .primary {
+  display: flex;
+  margin: 8px 0 0 auto;
+}
+#info:has(.ports-list) .body {
+  padding: 10px 12px 0;
+}
+.ports-list .port-line button {
+  background: none;
+}
+.ports-list .port-field:has(input[type='checkbox']) {
+  cursor: pointer;
+}
+.ports-list .port-field input[type='checkbox'] {
+  height: 14px;
+}
+@media (max-width: 639px) {
+  aside {
+    display: flex;
+    flex-direction: column;
+    height: 42%;
+  }
+  aside .monitor,
+  aside .inspector {
+    flex: 1;
+    min-height: 0;
+  }
+  aside h2,
+  aside:has(#show-params[aria-pressed='true']) .monitor,
+  aside:has(#show-preview[aria-pressed='true']) .inspector {
+    display: none;
+  }
+  .mobile-tabs {
+    padding: 2px 6px;
+    border-bottom: 1px solid var(--line);
+  }
+  #screen {
+    max-width: calc((42dvh - 118px) * 16 / 9);
+    margin: 8px auto 0;
+  }
+  .port-line .port-field,
+  .port-values .port-field {
+    min-width: 0;
+  }
+}
+@media (min-width: 640px) {
+  .mobile-tabs {
+    display: none;
+  }
+}
+@media (pointer: coarse) {
+  .parameters .pair input:not([type='checkbox']),
+  .parameters .pair select,
+  .ports-list .port-field input:not([type='checkbox']),
+  .ports-list select,
+  .port-field:has(input[type='checkbox']) {
+    min-height: 44px;
+  }
+  .node .inline-control:not([type='checkbox']) {
+    min-height: 28px;
+  }
+  .parameter-tabs button,
+  .mobile-tabs button,
+  .output-line {
+    min-height: 44px;
+  }
+  .parameters .field label {
+    min-width: 44px;
+    justify-content: flex-end;
   }
 }

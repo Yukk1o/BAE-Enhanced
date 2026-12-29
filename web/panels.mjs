@@ -1,6 +1,6 @@
 import { codeField, locate, portsDialog } from './wgsl.mjs';
 import * as graph from './graph.mjs';
-import { $, el, hex } from './board.mjs';
+import { $, el, hex, typeMark } from './board.mjs';
 export function button(text, fn) {
   const b = el('button', '', text);
   b.onclick = fn;
@@ -23,6 +23,10 @@ function dropdown(options, current, onChange) {
 export function inspect(app, selected, action) {
   const g = app.current.graph,
     p = $('properties');
+  const settings = p.dataset.selected === selected && p.dataset.settings === 'true';
+  p.dataset.selected = selected ?? '';
+  p.dataset.settings = String(settings);
+  p.classList.remove('parameters');
   p.replaceChildren();
   $('remove').disabled = !selected;
   const n = graph.visible(g).find((a) => a.id === selected);
@@ -33,7 +37,8 @@ export function inspect(app, selected, action) {
   }
   const op = n.operation,
     send = (key, value) => action('node_set', { id: n.id, key, value });
-  p.append(el('strong', '', graph.title(op)));
+  const custom = op.kind === 'wgsl' && op.outputs?.length;
+  if (!custom) p.append(el('strong', '', graph.title(op)));
   function valueField(key, name, value, publish = false) {
     const values = [value].flat(),
       controls = [];
@@ -54,7 +59,9 @@ export function inspect(app, selected, action) {
       };
       return input;
     }
-    if (publish?.control === 'checkbox') {
+    if (custom && settings) {
+      controls.push(el('code', 'subtle', key));
+    } else if (publish?.control === 'checkbox') {
       const check = el('input');
       check.type = 'checkbox';
       check.checked = !!value;
@@ -103,7 +110,7 @@ export function inspect(app, selected, action) {
       }
       values.forEach((_, i) => controls.push(number(i)));
     }
-    if (publish) {
+    if (publish && (!custom || settings)) {
       const check = el('input');
       check.type = 'checkbox';
       if (op.kind === 'wgsl') {
@@ -121,34 +128,62 @@ export function inspect(app, selected, action) {
       }
       const label = el('label');
       label.append(check, '公开');
+      label.title = '在 BAE 效果控件中显示';
       controls.push(label);
     }
-    p.append(field(name, ...controls));
+    if (custom) {
+      const row = field(name, ...controls);
+      row.firstChild.prepend(typeMark(publish.type));
+      row.firstChild.title = `${key} · ${publish.type}`;
+      if (publish.control === 'angle' && !settings) row.lastChild.append(el('span', 'unit', '°'));
+      if (publish.control === 'checkbox' && !settings) row.lastChild.classList.add('boolean');
+      if (controls[0]?.type === 'range' && !settings) row.classList.add('full-slider');
+      p.append(row);
+    } else p.append(field(name, ...controls));
   }
-  if (op.kind === 'wgsl' && op.outputs?.length) {
+  if (custom) {
     const inputs = op.inputs ?? [],
       outputs = op.outputs;
-    p.append(button('编辑端口', () => portsDialog(dialog('编辑 WGSL 端口'), app, n)));
-    p.append(el('span', 'subtle', '公开的输入会出现在 BAE 效果控件中。接线后由连线控制。'));
+    p.classList.add('parameters');
+    const tabs = el('div', 'parameter-tabs');
+    for (const [id, title] of ['参数', '控件设置'].entries()) {
+      const tab = button(title, () => {
+        p.dataset.settings = String(!!id);
+        inspect(app, selected, action);
+        p.querySelectorAll('.parameter-tabs button')[id].focus({ preventScroll: true });
+      });
+      tab.setAttribute('aria-pressed', String(!!id === settings));
+      tabs.append(tab);
+    }
+    p.append(tabs);
+    if (settings) {
+      const head = el('div', 'property-heading');
+      head.append(
+        el('strong', '', '输入端口'),
+        button('编辑端口', () => portsDialog(dialog('编辑 WGSL 端口'), app, n)),
+      );
+      p.append(head);
+    }
     for (const input of inputs) {
       const key = input.key,
         label = input.name || input.english_name || key;
       const c = g.connections.find((c) => c.to.node === n.id && c.to.port === key);
-      const text = `${label} · ${{ angle: '°', popup: '菜单', checkbox: '开关' }[input.control] ?? input.type}`;
-      if (c)
-        p.append(
-          field(
-            text,
-            button(`${c.from.node}.${c.from.port} ×`, () =>
-              action('node_disconnect', { to: c.to }),
-            ),
-          ),
+      if (c || input.default == null) {
+        const row = field(
+          label,
+          c
+            ? button(`${c.from.node}.${c.from.port} ×`, () =>
+                action('node_disconnect', { to: c.to }),
+              )
+            : el('small', '', '等待接线'),
         );
-      else if (input.default == null) p.append(field(text, el('small', '', '等待接线')));
-      else valueField(key, text, input.default, input);
+        row.firstChild.prepend(typeMark(input.type));
+        p.append(row);
+      } else valueField(key, label, input.default, input);
     }
-    p.append(el('strong', '', '输出表达式'));
-    function edit(definition) {
+    if (settings)
+      p.append(el('span', 'subtle', '公开的参数会显示在 BAE 效果控件中。接线后，参数由连线控制。'));
+    function edit(definition, index = 0) {
       const body = dialog(definition ? '编辑端口' : '编辑输出表达式'),
         msg = el('div', 'invalid');
       const fields = definition
@@ -192,13 +227,27 @@ export function inspect(app, selected, action) {
       });
       apply.className = 'primary';
       body.append(msg, apply);
+      codes[index].focus();
     }
-    for (const o of outputs)
-      p.append(field(`${o.key} · ${o.type}`, el('div', 'code-preview', o.expression)));
-    p.append(
+    const heading = el('div', 'property-heading');
+    heading.append(
+      el('strong', '', '输出端口'),
       button('编辑输出表达式', () => edit(false)),
-      button('编辑端口 JSON', () => edit(true)),
     );
+    p.append(heading);
+    outputs.forEach((o, i) => {
+      const row = button('', () => edit(false, i));
+      row.className = 'output-line';
+      row.title = o.expression;
+      row.setAttribute('aria-label', '编辑表达式 ' + o.key);
+      row.append(
+        typeMark(o.type),
+        el('span', '', o.key),
+        el('code', '', settings ? o.type : o.expression),
+      );
+      p.append(row);
+    });
+    if (settings) p.append(button('编辑端口 JSON', () => edit(true)));
     return;
   }
   if (op.kind === 'wgsl') {

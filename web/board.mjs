@@ -1,5 +1,10 @@
 import { visible, title } from './graph.mjs';
 const icons = {
+  float: 'M10 4 6 20M18 4l-4 16M4 9h17M3 15h17',
+  vec2: 'M5 19 19 5M8 5h11v11',
+  vec3: 'M4 18 17 5M8 5h9v9M7 21 20 8',
+  image: 'M4 4h16v16H4zM5 17l6-6 4 4 2-2 3 3',
+
   wgsl: 'M7 7l-5 5 5 5M17 7l5 5-5 5M14 4l-4 16',
   open: 'M3 18V5h6l2 2h10v3M3 19l3-8h16l-3 8z',
   save: 'M4 3h13l3 3v15H4zM8 3v7h8V3M8 20v-6h8v6',
@@ -34,12 +39,19 @@ export function icon(name) {
   return `<svg class="icon" aria-hidden="true" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.7" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="${icons[name] || icons.grid}"/></svg>`;
 }
 const tone = {
-  color: '#ffc06d',
-  float: '#91b8ff',
-  vec2: '#51d0b9',
-  vec3: '#c39cf7',
-  image: '#e688ac',
+  color: '#6cd6b0',
+  float: '#7fb9ff',
+  vec2: '#c0a0f9',
+  vec3: '#dfa3fb',
+  image: '#79cee4',
 };
+export function typeMark(type) {
+  const mark = el('span', 'type-mark');
+  mark.style.color = tone[type];
+  mark.innerHTML = icon(type);
+  mark.title = type;
+  return mark;
+}
 const names = {
   value: '值',
   coordinate: '坐标',
@@ -128,6 +140,8 @@ export function board(editor, select, notify, add) {
       const a = ends.get(loc(from.node, from.port, 'out')),
         b = ends.get(loc(to.node, to.port, 'in'));
       if (!a || !b) continue;
+      a.classList.add('linked');
+      b.classList.add('linked');
       const [x1, y1] = point(a),
         [x2, y2] = point(b),
         d = Math.max(36, Math.abs(x2 - x1) * 0.48);
@@ -145,7 +159,8 @@ export function board(editor, select, notify, add) {
     if (!def) return el('span');
     const [key, type] = def,
       btn = el('button', 'port ' + dir);
-    btn.append(el('span', '', custom ? key : names[key] || key.toUpperCase()));
+    btn.append(typeMark(type), el('span', '', custom ? key : names[key] || key.toUpperCase()));
+    btn.dataset.type = type;
     btn.style.setProperty('--tone', tone[type]);
     btn.title = `${id}.${key} · ${type}`;
     btn.dataset.port = key;
@@ -177,6 +192,53 @@ export function board(editor, select, notify, add) {
       if (dir === 'in') editor.apply('node_disconnect', { to: end });
     };
     return btn;
+  }
+  function inlineControl(id, p) {
+    const input = el(p.control === 'popup' ? 'select' : 'input', 'inline-control');
+    input.setAttribute('aria-label', `节点 ${id} · ${p.key}`);
+    input.title = p.name || p.key;
+    let read;
+    if (p.control === 'popup') {
+      p.choices.forEach((label, i) => input.add(new Option(label, i + 1)));
+      input.value = p.default;
+      read = () => Number(input.value);
+    } else if (p.control === 'checkbox') {
+      input.type = 'checkbox';
+      input.checked = !!p.default;
+      read = () => Number(input.checked);
+    } else if (p.type === 'color') {
+      input.type = 'color';
+      input.value = hex(p.default);
+      read = () => [
+        ...input.value
+          .slice(1)
+          .match(/../g)
+          .map((x) => parseInt(x, 16) / 255),
+        p.default[3],
+      ];
+    } else {
+      input.type = 'number';
+      input.step = 'any';
+      input.value = p.default;
+      read = () => input.valueAsNumber;
+      input.onkeydown = (e) => {
+        if (e.key === 'Enter') input.blur();
+      };
+    }
+    input.onchange = () => {
+      select(id);
+      try {
+        const value = read();
+        if (Number.isNaN(value)) throw Error('请输入有效数值');
+        editor.apply('node_set', { id, key: p.key, value });
+      } catch (e) {
+        notify(e.message);
+        if (input.type === 'number') input.value = p.default;
+        else if (input.type === 'checkbox') input.checked = !!p.default;
+        else input.value = p.type === 'color' ? hex(p.default) : p.default;
+      }
+    };
+    return input;
   }
   function highlight(id) {
     for (const [key, n] of positions) n.classList.toggle('selected', key === id);
@@ -221,12 +283,30 @@ export function board(editor, select, notify, add) {
         ),
       );
       box.append(head);
-      for (let i = 0; i < Math.max(inputs.length, outputs.length); i++) {
+      // Keep the output sockets together above the editable input rows.
+      const parameters = new Map((op.inputs ?? []).map((p) => [p.key, p]));
+      const paired = [],
+        fields = [];
+      for (const def of inputs) {
+        const p = parameters.get(def[0]);
+        const editable =
+          p?.default != null &&
+          ['float', 'color'].includes(p.type) &&
+          !editor.current.graph.connections.some((c) => c.to.node === n.id && c.to.port === p.key);
+        if (editable) fields.push([def, p]);
+        else paired.push(def);
+      }
+      for (let i = 0; i < Math.max(paired.length, outputs.length); i++) {
         const row = el('div', 'row');
         row.append(
-          port(n.id, inputs[i], 'in', op.outputs),
+          port(n.id, paired[i], 'in', op.outputs),
           port(n.id, outputs[i], 'out', op.outputs),
         );
+        box.append(row);
+      }
+      for (const [def, p] of fields) {
+        const row = el('div', 'row inline-row');
+        row.append(port(n.id, def, 'in', true), inlineControl(n.id, p));
         box.append(row);
       }
       if (k === 'gradient') {
@@ -254,14 +334,7 @@ export function board(editor, select, notify, add) {
               .join('  '),
           ),
         );
-      if (k === 'wgsl')
-        box.append(
-          el(
-            'div',
-            'code-preview',
-            op.expression ?? op.outputs.map((o) => `${o.key} · ${o.type}`).join('\n'),
-          ),
-        );
+      if (k === 'wgsl' && op.expression) box.append(el('div', 'code-preview', op.expression));
       if (k === 'color_output') {
         const c = el('canvas');
         c.width = 312;
@@ -277,7 +350,7 @@ export function board(editor, select, notify, add) {
     wires();
   }
   root.onpointerdown = (e) => {
-    if (e.target.closest('button') || e.button === 2) return;
+    if (e.target.closest('button, input, select') || e.button === 2) return;
     clear();
     const box = e.target.closest('.node');
     const id = box?.dataset.id;
@@ -313,11 +386,13 @@ export function board(editor, select, notify, add) {
     if (last?.pos) editor.apply('node_move', { id: last.id, position: last.pos });
   };
   root.onwheel = (e) => {
+    if (e.target.closest('input,select')) return;
     e.preventDefault();
     const r = root.getBoundingClientRect();
     zoom(z * Math.exp(-e.deltaY * 0.0013), e.clientX - r.left, e.clientY - r.top);
   };
   root.oncontextmenu = (e) => {
+    if (e.target.closest('input,select')) return;
     e.preventDefault();
     const r = root.getBoundingClientRect();
     add([(e.clientX - r.left - x) / z, (e.clientY - r.top - y) / z]);

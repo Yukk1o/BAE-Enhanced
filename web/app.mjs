@@ -231,6 +231,12 @@ async function start() {
   ]);
   app = editor(core, init, refresh);
   view = board(app, choose, notify, add);
+  const mobileTabs = document.querySelectorAll('.mobile-tabs button');
+  for (const tab of mobileTabs) {
+    tab.onclick = () => {
+      for (const item of mobileTabs) item.setAttribute('aria-pressed', String(item === tab));
+    };
+  }
   refresh('load');
   document.querySelectorAll('dialog').forEach((d) => {
     d.querySelector('button').onclick = () => d.close();
