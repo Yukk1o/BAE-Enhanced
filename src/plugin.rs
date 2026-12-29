@@ -169,7 +169,7 @@ impl Source {
         let [a, b, start, end, falloff] = inputs.as_slice() else {
             unreachable!()
         };
-        writeln!(self.shader, "fn graph_gradient(uv:vec2f,size:vec2f)->vec4f {{\n    return mix({a},{b},graph_factor(uv,{start},{end},{falloff},{}u));\n}}", g.mode as u32).unwrap();
+        writeln!(self.shader, "fn graph_gradient(uv:vec2f,size:vec2f)->vec4f {{\n    return mix({a},{b},graph_gradient_factor(uv,{start},{end},{falloff},{}u));\n}}", g.mode as u32).unwrap();
         Ok(())
     }
 }
@@ -224,7 +224,7 @@ implementation = "wgsl"
 shader = "graph.wgsl"
 "#
         ),
-        shader: include_str!("plugin.wgsl").into(),
+        shader: concat!(include_str!("math.wgsl"), include_str!("plugin.wgsl")).into(),
         locale_zh: format!("[plugin]\nname = {zh}\n[effect.{effect}]\nname = {zh}\n"),
     };
     if program.plan.timed {

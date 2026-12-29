@@ -17,6 +17,7 @@ thread_local! {
 enum Request {
     Ports { operation: Operation },
     Compile { graph: String, options: Options },
+    Preview { graph: String, preview: Vec<String> },
 }
 
 fn dispatch(bytes: &[u8]) -> Result<Value, String> {
@@ -27,6 +28,14 @@ fn dispatch(bytes: &[u8]) -> Result<Value, String> {
                 .ports()
                 .map(|(inputs, outputs)| json!({"inputs":inputs,"outputs":outputs}))
                 .ok_or("Invalid node operation".into())
+        }
+        Request::Preview { graph, preview } => {
+            let target = match preview.as_slice() {
+                [] => None,
+                [id, port] => Some((id.as_str(), port.as_str())),
+                _ => return Err("Expected [] or [node, port]".into()),
+            };
+            Ok(json!(bae_graph_core::preview(graph.as_bytes(), target)?))
         }
         Request::Compile { graph, options } => {
             let source = export(graph.as_bytes(), &options)?;

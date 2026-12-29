@@ -11,8 +11,10 @@ pub use custom::{PortValue, WgslControl, WgslInput, WgslOutput};
 mod expression;
 pub mod plugin;
 mod ports;
+mod preview;
 mod wgsl;
 pub use ports::{ColorOp, MathOp, Operation, Ports, Type};
+pub use preview::{Preview, preview};
 pub use wgsl::Compiled;
 
 /// The initial graph when adding the effect from the effects menu.
@@ -304,6 +306,12 @@ fn parse(bytes: &[u8]) -> Option<Document> {
 // Node indices can differ from instruction indices due to folded controls
 // and synthetic constants for unconnected mapping and WGSL inputs.
 fn build(doc: &Document) -> Option<(Program, Vec<Option<usize>>)> {
+    build_at(doc, None)
+}
+
+// A monitor can end at an ordinary node instead of a color output. It still
+// has to pass the same type, resource, default and cycle checks as an effect.
+fn build_at(doc: &Document, sink: Option<usize>) -> Option<(Program, Vec<Option<usize>>)> {
     use Operation as Op;
     let n = doc.nodes.len();
     if doc.format != "baegraph"
@@ -328,7 +336,7 @@ fn build(doc: &Document) -> Option<(Program, Vec<Option<usize>>)> {
         timed: false,
         resamples: false,
     };
-    let mut output = None;
+    let mut output = sink;
     let mut constants = 0;
     let mut signatures = Vec::with_capacity(n);
     for (i, node) in doc.nodes.iter().enumerate() {

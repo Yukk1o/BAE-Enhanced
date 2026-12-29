@@ -24,17 +24,30 @@ impl Compiled {
         if !program.plan.general {
             return Some(shader);
         }
-        let mut body = String::from(
-            "\nfn evaluate(p:vec2f)->vec4f {\nlet graph_pos = p-vec2f(u.layer.xy);\nlet graph_uv = graph_pos/max(vec2f(u.layer.zw-u.layer.xy),vec2f(1.0));\n",
-        );
-        lower(&program, &mut body, Target::Desktop(&mut shader.constants))?;
+        let mut body = String::new();
+        evaluate(&program, &mut body, &mut shader.constants, None)?;
         shader.body = Some(body.into());
         Some(shader)
     }
 }
 
+pub(crate) fn evaluate(
+    program: &crate::Program,
+    body: &mut String,
+    constants: &mut Vec<[f32; 4]>,
+    monitor: Option<(usize, Type)>,
+) -> Option<()> {
+    body.push_str(
+        "\nfn evaluate(p:vec2f)->vec4f {\nlet graph_pos = p-vec2f(u.layer.xy);\nlet graph_uv = graph_pos/max(vec2f(u.layer.zw-u.layer.xy),vec2f(1.0));\n",
+    );
+    lower(program, body, Target::Desktop { constants, monitor })
+}
+
 pub(crate) enum Target<'a> {
-    Desktop(&'a mut Vec<[f32; 4]>),
+    Desktop {
+        constants: &'a mut Vec<[f32; 4]>,
+        monitor: Option<(usize, Type)>,
+    },
     Plugin(&'a std::collections::HashMap<usize, String>),
 }
 
@@ -92,7 +105,7 @@ pub(crate) fn lower(
                         .get(&i)
                         .cloned()
                         .unwrap_or_else(|| crate::plugin::literal(v, ty)),
-                    Target::Desktop(constants) => {
+                    Target::Desktop { constants, .. } => {
                         let slot = constants.len() + 6;
                         constants.push(v);
                         let swizzle = match ty {
@@ -166,7 +179,23 @@ pub(crate) fn lower(
         writeln!(body, "let v{i} = {expression};").ok()?;
         names.push(vec![format!("v{i}")]);
     }
-    None
+    // The last instruction of the checked upstream slice is its sole sink.
+    let Target::Desktop {
+        monitor: Some((row, ty)),
+        ..
+    } = target
+    else {
+        return None;
+    };
+    let value = names.last()?.get(row)?;
+    let color = match ty {
+        Type::Float => format!("vec4f(vec3f({value}),1.0)"),
+        Type::Vec2 => format!("vec4f({value},0.0,1.0)"),
+        Type::Vec3 => format!("vec4f({value},1.0)"),
+        Type::Color => value.clone(),
+        Type::Image => format!("{value}(p)"),
+    };
+    writeln!(body, "return graph_output({color});\n}}").ok()
 }
 fn numeric(ty: Type) -> &'static str {
     match ty {
