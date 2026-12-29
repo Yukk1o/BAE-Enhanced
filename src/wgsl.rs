@@ -11,6 +11,7 @@ pub struct Compiled {
     pub plan: Plan,
     pub body: Option<Arc<str>>,
     pub constants: Vec<[f32; 4]>,
+    pub controls: Vec<crate::WgslParam>,
 }
 
 impl Compiled {
@@ -20,12 +21,14 @@ impl Compiled {
             plan: program.plan,
             body: None,
             constants: Vec::new(),
+            controls: Vec::new(),
         };
         if !program.plan.general {
             return Some(shader);
         }
         let mut body = String::new();
         evaluate(&program, &mut body, &mut shader.constants, None)?;
+        shader.controls = program.controls;
         shader.body = Some(body.into());
         Some(shader)
     }

@@ -44,6 +44,38 @@ fn typed_outputs_and_stable_controls() {
     assert_eq!(ids(&a), ids(&b));
 }
 #[test]
+fn host_controls_follow_each_compilation_not_the_display_order() {
+    use bae_graph_core::{PRISM_DIAL, Preview};
+    for bytes in [GRAPH, PRISM_DIAL] {
+        let mut g: Value = serde_json::from_slice(bytes).unwrap();
+        let expected = plugin(&g).unwrap();
+        let keys = ids(&expected);
+        g["nodes"][0]["operation"]["inputs"]
+            .as_array_mut()
+            .unwrap()
+            .reverse();
+        g["nodes"].as_array_mut().unwrap().reverse();
+        let bytes = serde_json::to_vec(&g).unwrap();
+        let native = Compiled::new(&bytes).unwrap();
+        assert_eq!(native.controls.len(), 4);
+        for control in &native.controls {
+            assert_eq!(keys[control.input.key.as_str()], u64::from(control.id));
+            assert_eq!(native.constants[control.slot], control.default);
+        }
+        for target in [None, Some(("pulse", "light")), Some(("pulse", "amount"))] {
+            let preview = Preview::for_layer(&bytes, target).unwrap();
+            assert_eq!(preview.controls.len(), 4);
+            for control in &preview.controls {
+                assert_eq!(keys[control.input.key.as_str()], u64::from(control.id));
+                assert_eq!(preview.values[control.slot + 6], control.default);
+            }
+        }
+        let dark = Preview::for_layer(&bytes, Some(("dark", "value"))).unwrap();
+        assert!(dark.controls.is_empty());
+    }
+}
+
+#[test]
 fn wires_replace_defaults_and_required_inputs_need_a_source() {
     let mut g = graph();
     let saved = plugin(&g).unwrap();
@@ -57,6 +89,12 @@ fn wires_replace_defaults_and_required_inputs_need_a_source() {
         .push(json!({"from":{"node":"clock","port":"value"},"to":{"node":"pulse","port":"rate"}}));
     let wired = plugin(&g).unwrap();
     assert_eq!(wired.control_count, 3);
+    let wired_native = Compiled::new(&serde_json::to_vec(&g).unwrap()).unwrap();
+    assert_eq!(wired_native.controls.len(), 3);
+    assert!(wired_native.controls.iter().all(|c| c.input.key != "rate"));
+    let mut conflict = g.clone();
+    conflict["nodes"][0]["operation"]["inputs"][1]["id"] = json!(ids(&saved)["rate"]);
+    assert!(compile(&serde_json::to_vec(&conflict).unwrap()).is_none());
     assert!(
         !wired
             .shader
@@ -77,6 +115,9 @@ fn explicit_controls_and_conflicts() {
     assert_eq!(a.control_count, 3);
     assert_eq!(ids(&a)["rate"], 33);
     assert!(!ids(&a).contains_key("center"));
+    let native = Compiled::new(&serde_json::to_vec(&g).unwrap()).unwrap();
+    assert_eq!(native.controls[0].id, 33);
+    assert_eq!(native.controls.len(), 3);
     let opts: Options = serde_json::from_value(
         json!({"controls":[{"node":"dark","id":33,"name":"底色","english_name":"Dark"}]}),
     )
@@ -88,6 +129,11 @@ fn explicit_controls_and_conflicts() {
     );
     g["nodes"][0]["operation"]["inputs"][2]["id"] = json!(33);
     assert!(plugin(&g).unwrap_err().contains("pulse.phase"));
+    assert!(
+        bae_graph_core::checked_program(&serde_json::to_vec(&g).unwrap())
+            .unwrap_err()
+            .contains("pulse.phase")
+    );
 }
 #[test]
 fn reject_invalid_port_definitions_before_lowering() {

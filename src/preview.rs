@@ -14,6 +14,9 @@ pub struct Preview {
     /// without mutating the document or rebuilding the shader each frame.
     #[serde(skip)]
     pub plan: Plan,
+    /// Slot indices refer to the constants following the six header vectors.
+    #[serde(skip)]
+    pub controls: Vec<crate::WgslParam>,
 }
 
 impl Preview {
@@ -79,8 +82,7 @@ fn build_preview(
     } else {
         None
     };
-    let (program, _) = build_at(&doc, monitor.map(|_| root))
-        .ok_or("check the selected branch for missing inputs, invalid connections or parameters")?;
+    let (program, _) = build_at(&doc, monitor.map(|_| root), HashSet::new())?;
     let mut shader = String::from(concat!(
         include_str!("math.wgsl"),
         include_str!("preview.wgsl")
@@ -113,6 +115,7 @@ fn build_preview(
         timed: program.plan.timed,
         sampled,
         plan: program.plan,
+        controls: program.controls,
     })
 }
 

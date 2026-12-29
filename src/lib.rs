@@ -8,6 +8,8 @@ use serde_json::Value;
 use std::collections::{HashMap, HashSet, VecDeque};
 mod custom;
 pub use custom::{PortValue, WgslControl, WgslInput, WgslOutput};
+mod controls;
+pub use controls::WgslParam;
 mod expression;
 pub mod plugin;
 mod ports;
@@ -286,6 +288,8 @@ pub struct Step {
 pub struct Program {
     pub plan: Plan,
     pub steps: Vec<Step>,
+    /// Public, unwired WGSL inputs in document order.
+    pub controls: Vec<WgslParam>,
 }
 
 pub fn compile(bytes: &[u8]) -> Option<Plan> {
@@ -295,7 +299,13 @@ pub fn compile(bytes: &[u8]) -> Option<Plan> {
 /// Check every edge before sorting. Acyclic + one sink implies all nodes
 /// contribute to the output. A disconnected cycle still fails the count check.
 pub fn program(bytes: &[u8]) -> Option<Program> {
-    Some(build(&parse(bytes)?)?.0)
+    checked_program(bytes).ok()
+}
+
+/// The same compiler as `program`, retaining parameter diagnostics for hosts.
+pub fn checked_program(bytes: &[u8]) -> Result<Program, String> {
+    let doc = parse(bytes).ok_or("invalid image graph document")?;
+    Ok(build_at(&doc, None, HashSet::new())?.0)
 }
 
 fn parse(bytes: &[u8]) -> Option<Document> {
@@ -307,13 +317,20 @@ fn parse(bytes: &[u8]) -> Option<Document> {
 
 // Node indices can differ from instruction indices due to folded controls
 // and synthetic constants for unconnected mapping and WGSL inputs.
-fn build(doc: &Document) -> Option<(Program, Vec<Option<usize>>)> {
-    build_at(doc, None)
+fn build_at(
+    doc: &Document,
+    sink: Option<usize>,
+    reserved: HashSet<u32>,
+) -> Result<(Program, Vec<Option<usize>>), String> {
+    let (mut program, order) = sort(doc, sink)
+        .ok_or("invalid graph format, missing inputs, invalid connections, types or parameters")?;
+    program.controls = controls::collect(doc, &program, &order, reserved)?;
+    Ok((program, order))
 }
 
 // A monitor can end at an ordinary node instead of a color output. It still
 // has to pass the same type, resource, default and cycle checks as an effect.
-fn build_at(doc: &Document, sink: Option<usize>) -> Option<(Program, Vec<Option<usize>>)> {
+fn sort(doc: &Document, sink: Option<usize>) -> Option<(Program, Vec<Option<usize>>)> {
     use Operation as Op;
     let n = doc.nodes.len();
     if doc.format != "baegraph"
@@ -535,5 +552,12 @@ fn build_at(doc: &Document, sink: Option<usize>) -> Option<(Program, Vec<Option<
             }
         }
     }
-    (visited == n).then_some((Program { plan, steps }, order))
+    (visited == n).then_some((
+        Program {
+            plan,
+            steps,
+            controls: Vec::new(),
+        },
+        order,
+    ))
 }

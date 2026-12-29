@@ -98,7 +98,7 @@ impl WgslInput {
             0x4000_0000 | (hash & 0x3fff_ffff)
         })
     }
-    pub(crate) fn limits(&self, value: f32) -> [f32; 2] {
+    pub fn limits(&self, value: f32) -> [f32; 2] {
         self.range.unwrap_or_else(|| {
             let extent = (value.abs() * 2.).max(1.);
             [-extent, extent]

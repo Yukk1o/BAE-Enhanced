@@ -1,6 +1,6 @@
 //! Export a validated graph to a standalone BAE API 1.0 effect. This module
 //! does not need a filesystem, a BAE installation or a graphics device.
-use crate::{Control, Operation, Type, WgslControl, build, parse, wgsl};
+use crate::{Control, Operation, Type, WgslControl, build_at, parse, wgsl};
 use serde::Deserialize;
 use std::collections::{HashMap, HashSet};
 use std::fmt::Write;
@@ -181,8 +181,8 @@ pub fn export(bytes: &[u8], options: &Options) -> Result<Source, String> {
             .validate_expression()
             .map_err(|e| format!("{}: {e}", node.id))?;
     }
-    let (program, order) =
-        build(&doc).ok_or("invalid graph format, connections, types or parameters")?;
+    let reserved = options.controls.iter().map(|c| c.id).collect();
+    let (program, order) = build_at(&doc, None, reserved)?;
     let (id, effect, version) = identifiers(&doc.id, options)?;
     let en = quoted(if doc.english_name.is_empty() {
         &doc.name
@@ -300,90 +300,62 @@ fn graph_sample(p:vec2f)->vec4f {
             return Err(format!("duplicate binding for {}", control.node));
         }
     }
-    let wired: HashSet<_> = doc
-        .connections
-        .iter()
-        .map(|c| (c.to.node.as_str(), c.to.port.as_str()))
-        .collect();
-    for (i, node) in doc.nodes.iter().enumerate() {
-        let Operation::Wgsl { inputs, .. } = &node.operation else {
-            continue;
-        };
-        let step = &program.steps[order[i].ok_or("missing WGSL step")?];
-        for (row, port) in inputs.iter().enumerate() {
-            if !port.public() {
-                continue;
-            }
-            let id = port.disk_id(&node.id);
-            // Keep the ID reserved while connected so disconnecting stays safe.
-            if !ids.insert(id) || (program.plan.gradient.is_some() && id <= 5) {
-                return Err(format!(
-                    "{}.{}: reserved or duplicate control id {id}, set a unique id",
-                    node.id, port.key
-                ));
-            }
-            if wired.contains(&(node.id.as_str(), port.key.as_str())) {
-                continue;
-            }
-            // The compiler gives each unwired default its own constant step.
-            let index = step.args[row].0;
-            let (v, ty) = program.steps[index]
-                .operation
-                .constant()
-                .ok_or("missing WGSL default")?;
-            let control = port.control.unwrap_or_default();
-            let fields = match ty {
-                Type::Float => match control {
-                    WgslControl::Slider => float_param(v[0], port.limits(v[0]))?,
-                    WgslControl::Angle => format!("type = \"angle\"\ndefault = {:?}", v[0]),
-                    WgslControl::Checkbox => {
-                        format!("type = \"checkbox\"\ndefault = {}", v[0] != 0.)
-                    }
-                    WgslControl::Popup => {
-                        let choices = port
-                            .choices
-                            .as_ref()
-                            .ok_or("missing choices")?
-                            .iter()
-                            .map(|s| quoted(s))
-                            .collect::<Result<Vec<_>, _>>()?
-                            .join(", ");
-                        format!(
-                            "type = \"popup\"\ndefault = {}\nchoices = [{choices}]",
-                            v[0] as usize
-                        )
-                    }
-                },
-                Type::Color => color_param(v),
-                Type::Vec2 => format!(
-                    "type = \"point\"\ndefault = {:?}\nrelative = false",
-                    &v[..2]
-                ),
-                Type::Vec3 => format!(
-                    "type = \"point3d\"\ndefault = {:?}\nrelative = false",
-                    &v[..3]
-                ),
-                Type::Image => return Err("invalid image control".into()),
-            };
-            let en = port.english_name.as_deref().unwrap_or(&port.key);
-            let zh = port.name.as_deref().unwrap_or(en);
-            let arg = source.param(id, en, zh, &fields)?;
-            // BAE scales point controls by the current render scale.
-            let expr = match ty {
-                Type::Float if matches!(control, WgslControl::Checkbox | WgslControl::Popup) => {
-                    format!("f32({arg})")
+    for parameter in &program.controls {
+        let port = &parameter.input;
+        let id = parameter.id;
+        let index = parameter.step;
+        let (v, ty) = (parameter.default, port.ty);
+        let control = port.control.unwrap_or_default();
+        let fields = match ty {
+            Type::Float => match control {
+                WgslControl::Slider => float_param(v[0], port.limits(v[0]))?,
+                WgslControl::Angle => format!("type = \"angle\"\ndefault = {:?}", v[0]),
+                WgslControl::Checkbox => {
+                    format!("type = \"checkbox\"\ndefault = {}", v[0] != 0.)
                 }
-                Type::Vec2 => format!("bae_to_layer({arg})"),
-                Type::Vec3 => format!("vec3f(bae_to_layer({arg}.xy),bae_to_layer({arg}.zz).x)"),
-                _ => arg,
-            };
-            bindings.insert(index, expr);
-            source.wgsl_controls.push(serde_json::json!({
-                "node": node.id, "port": port.key, "id": id, "type": ty,
-                "name": zh, "english_name": en, "default": port.default,
-                "control": if ty==Type::Float {Some(control)} else {None},
-            }));
-        }
+                WgslControl::Popup => {
+                    let choices = port
+                        .choices
+                        .as_ref()
+                        .ok_or("missing choices")?
+                        .iter()
+                        .map(|s| quoted(s))
+                        .collect::<Result<Vec<_>, _>>()?
+                        .join(", ");
+                    format!(
+                        "type = \"popup\"\ndefault = {}\nchoices = [{choices}]",
+                        v[0] as usize
+                    )
+                }
+            },
+            Type::Color => color_param(v),
+            Type::Vec2 => format!(
+                "type = \"point\"\ndefault = {:?}\nrelative = false",
+                &v[..2]
+            ),
+            Type::Vec3 => format!(
+                "type = \"point3d\"\ndefault = {:?}\nrelative = false",
+                &v[..3]
+            ),
+            Type::Image => return Err("invalid image control".into()),
+        };
+        let (en, zh) = parameter.names();
+        let arg = source.param(id, en, zh, &fields)?;
+        // BAE scales point controls by the current render scale.
+        let expr = match ty {
+            Type::Float if matches!(control, WgslControl::Checkbox | WgslControl::Popup) => {
+                format!("f32({arg})")
+            }
+            Type::Vec2 => format!("bae_to_layer({arg})"),
+            Type::Vec3 => format!("vec3f(bae_to_layer({arg}.xy),bae_to_layer({arg}.zz).x)"),
+            _ => arg,
+        };
+        bindings.insert(index, expr);
+        source.wgsl_controls.push(serde_json::json!({
+            "node": parameter.node, "port": port.key, "id": id, "type": ty,
+            "name": zh, "english_name": en, "default": port.default,
+            "control": if ty==Type::Float {Some(control)} else {None},
+        }));
     }
     if source.control_count > 0 {
         source
