@@ -23,7 +23,7 @@
 
 可以直接把这段话发给助手。
 
-> 打开 https://yukk1o.github.io/BAE-Enhanced/?template=aurora，使用 list_webmcp_tools 获取这个页面的工具。用 execute_webmcp_tool 调用 graph_get，读取 aurora 节点。把表达式里的时间倍率改为 2，保留颜色输入。在 0 秒和 0.5 秒预览，验证后导出插件。
+> 打开 https://yukk1o.github.io/BAE-Enhanced/?template=aurora，等页面右上角的 WebMCP 指示灯变绿，再用 list_webmcp_tools 获取这个页面的工具。用 execute_webmcp_tool 调用 graph_get，读取 aurora 节点。把表达式里的时间倍率改为 2，保留颜色输入。在 0 秒和 0.5 秒预览，验证后导出插件。
 
 如果浏览器未提供 [WebMCP API](https://developer.chrome.com/docs/ai/webmcp/imperative-api)，仍可手动操作。请确认客户端启动参数、页面 ID 和标签页一致。`execute_webmcp_tool` 的 `input` 是字符串化的 JSON。WebMCP 只在页面打开时可用，工具调用不需要远程后端。
 

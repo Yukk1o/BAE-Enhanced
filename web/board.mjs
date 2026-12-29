@@ -75,6 +75,30 @@ export const hex = (v) =>
         .padStart(2, '0'),
     )
     .join('');
+// Leave the entire column below a toolbar insertion clear. The new card's
+// height depends on its controls and code, and is unknown until it is drawn.
+export function insertionPoint([cx, cy], boxes) {
+  const width = boxes[0]?.width ?? 180;
+  const left = Math.round(cx - width / 2);
+  const top = Math.round(cy - 30);
+  const columns = new Set(boxes.map((b) => b.left));
+  if (![...columns].some((x) => Math.abs(x - left) < 34)) columns.add(left);
+  let best,
+    distance = Infinity;
+  for (const x of columns) {
+    let y = top;
+    for (const b of boxes) {
+      if (x < b.left + b.width + 16 && x + width + 16 > b.left) y = Math.max(y, b.bottom + 34);
+    }
+    const score = (x - left) ** 2 + (y - top) ** 2;
+    if (score < distance) {
+      best = [x, y];
+      distance = score;
+    }
+  }
+  return best;
+}
+
 export function board(editor, select, notify, add, draft, pin) {
   const root = $('board'),
     world = $('world'),
@@ -419,6 +443,20 @@ export function board(editor, select, notify, add, draft, pin) {
     fit,
     highlight,
     clear,
-    center: () => [(root.clientWidth / 2 - x) / z - 90, (root.clientHeight / 2 - y) / z - 30],
+    reveal(id) {
+      const r = positions.get(id).getBoundingClientRect(),
+        view = root.getBoundingClientRect();
+      if (r.left < view.left || r.right > view.right || r.top < view.top || r.bottom > view.bottom)
+        fit();
+    },
+    insertion: () =>
+      insertionPoint(
+        [(root.clientWidth / 2 - x) / z, (root.clientHeight / 2 - y) / z],
+        [...positions.values()].map((n) => ({
+          left: n.offsetLeft,
+          width: n.offsetWidth,
+          bottom: n.offsetTop + n.offsetHeight,
+        })),
+      ),
   };
 }

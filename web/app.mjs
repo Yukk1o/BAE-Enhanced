@@ -39,7 +39,13 @@ function add(position) {
     graph.catalog.map((op) => [
       graph.title(op),
       op.operation || op.kind,
-      () => action('node_create', { operation: op, position: position || view.center() }),
+      () => {
+        const result = action('node_create', {
+          operation: op,
+          position: position ?? view.insertion(),
+        });
+        if (result && !position) view.reveal(result.id);
+      },
     ]),
   );
 }

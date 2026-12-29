@@ -4,9 +4,22 @@ import { compiler } from '../_site/compiler.mjs';
 import { templates, loadTemplate } from '../_site/graph.mjs';
 import { editor } from '../_site/editor.mjs';
 import { prepareFrames } from '../_site/preview.mjs';
+import { insertionPoint } from '../_site/board.mjs';
 import { tools } from '../_site/tools.mjs';
 
 const core = await compiler(await readFile('_site/graph.wasm'));
+assert.deepEqual(insertionPoint([0, 0], []), [-90, -30]);
+const boxes = [
+  { left: 0, width: 180, bottom: 309 },
+  { left: 320, width: 180, bottom: 199 },
+  { left: 600, width: 180, bottom: 247 },
+];
+assert.deepEqual(insertionPoint([390, 135], boxes), [320, 233]);
+for (let i = 0; i < 10; i++) {
+  const [left, top] = insertionPoint([390, 135], boxes);
+  for (const b of boxes) assert.ok(Math.abs(left - b.left) >= 196 || top >= b.bottom + 34);
+  boxes.push({ left, width: 180, bottom: top + 75 + i * 18 });
+}
 globalThis.fetch = async (path) => new Response(await readFile('_site/' + path));
 const app = editor(core, await loadTemplate('dusk'));
 const api = Object.fromEntries(
@@ -52,6 +65,10 @@ assert.equal(
   false,
 );
 assert.ok((await call('plugin_export')).error);
+assert.deepEqual(
+  (await call('graph_get')).graph.nodes.find((n) => n.id === 'custom').position,
+  [500, 370],
+);
 assert.match(app.preview().shader, /fn drawn_fs/);
 assert.throws(() => app.preview(['custom', 'color']), /missing inputs/);
 const gpu = { prepare: async (frame) => frame };
