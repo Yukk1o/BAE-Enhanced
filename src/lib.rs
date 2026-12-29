@@ -29,6 +29,8 @@ pub const UV_MAPPING: &[u8] = include_bytes!("../assets/node-graphs/uv-mapping.b
 pub const WAVE: &[u8] = include_bytes!("../assets/node-graphs/wave.baegraph");
 
 pub const RIPPLES: &[u8] = include_bytes!("../assets/node-graphs/ripples.baegraph");
+pub const PULSE_PORTS: &[u8] = include_bytes!("../examples/pulse-ports.baegraph");
+pub const PRISM_DIAL: &[u8] = include_bytes!("../examples/prism-dial.baegraph");
 
 /// Gradient in normalized layer coordinates and straight sRGB.
 #[derive(Clone, Copy, Debug, PartialEq)]

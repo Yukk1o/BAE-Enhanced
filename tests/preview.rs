@@ -1,11 +1,12 @@
 use bae_graph_core::*;
 use serde_json::{Value, json};
 
-const PULSE: &[u8] = include_bytes!("../examples/pulse-ports.baegraph");
+const PULSE: &[u8] = PULSE_PORTS;
 
 #[test]
 fn monitor_uses_the_desktop_body_and_uniform_slots_for_all_templates() {
     for bytes in [
+        PRISM_DIAL,
         EXAMPLE,
         INVERT,
         SOLID,
