@@ -1,5 +1,6 @@
 export const templates = {
   dusk: '暮光渐变',
+  'prism-dial': '棱镜旋钮 · WGSL',
   'pulse-ports': '脉冲光环 · WGSL',
   aurora: '极光 · WGSL',
   'compact-gradient': '三节点渐变',

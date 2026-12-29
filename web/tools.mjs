@@ -13,6 +13,13 @@ const portType = { type: 'string', enum: ['float', 'vec2', 'vec3', 'color'] },
         type: portType,
         default: { oneOf: [{ type: 'number' }, { ...pair, maxItems: 4 }] },
         range: pair,
+        control: {
+          type: 'string',
+          enum: ['slider', 'checkbox', 'angle', 'popup'],
+          description:
+            'Float defaults only. Slider takes range, checkbox 0/1, angle degrees, popup 1-based with choices.',
+        },
+        choices: { type: 'array', minItems: 1, items: str },
         name: str,
         english_name: str,
         id: { type: 'integer', minimum: 1, maximum: 2147483647 },

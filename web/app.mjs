@@ -211,7 +211,7 @@ function save() {
       '',
       app.status().issue ||
         (g.format_version >= 4
-          ? `含 WGSL 节点的 v${g.format_version} 源图需要新版编译器，当前桌面面板请使用导出的插件。`
+          ? `含 WGSL 节点的 v${g.format_version} 源图可用新版增强版桌面面板打开。原版 BAE 请安装导出的插件。`
           : '节点图可在桌面增强版中打开。网页工程同时保留导出配置。'),
     ),
     button('保存 .baegraph', () => write(g.id + '.baegraph', g)),

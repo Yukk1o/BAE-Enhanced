@@ -1,3 +1,4 @@
+import { codeField, locate, portsDialog } from './wgsl.mjs';
 import * as graph from './graph.mjs';
 import { $, el, hex } from './board.mjs';
 export function button(text, fn) {
@@ -53,7 +54,24 @@ export function inspect(app, selected, action) {
       };
       return input;
     }
-    if (values.length === 4) {
+    if (publish?.control === 'checkbox') {
+      const check = el('input');
+      check.type = 'checkbox';
+      check.checked = !!value;
+      check.setAttribute('aria-label', name);
+      check.onchange = () => send(key, Number(check.checked));
+      const l = el('label');
+      l.append(check, '启用');
+      controls.push(l);
+    } else if (publish?.control === 'popup') {
+      const s = dropdown(
+        Object.fromEntries(publish.choices.map((v, i) => [i + 1, v])),
+        String(value),
+        (v) => send(key, Number(v)),
+      );
+      s.setAttribute('aria-label', name);
+      controls.push(s);
+    } else if (values.length === 4) {
       const c = el('input');
       c.type = 'color';
       c.value = hex(value);
@@ -70,7 +88,21 @@ export function inspect(app, selected, action) {
       alpha.className = 'alpha';
       alpha.title = 'Alpha';
       controls.push(c, alpha);
-    } else values.forEach((_, i) => controls.push(number(i)));
+    } else {
+      if (publish?.type === 'float' && (!publish.control || publish.control === 'slider')) {
+        const extent = Math.max(1, Math.abs(value) * 2);
+        const range = el('input');
+        range.type = 'range';
+        [range.min, range.max] = publish.range ?? [-extent, extent];
+        range.step = 'any';
+        range.value = value;
+        range.setAttribute('aria-label', name + ' 滑块');
+        range.oninput = () => (controls[1].value = range.value);
+        range.onchange = () => send(key, range.valueAsNumber);
+        controls.push(range);
+      }
+      values.forEach((_, i) => controls.push(number(i)));
+    }
     if (publish) {
       const check = el('input');
       check.type = 'checkbox';
@@ -96,12 +128,13 @@ export function inspect(app, selected, action) {
   if (op.kind === 'wgsl' && op.outputs?.length) {
     const inputs = op.inputs ?? [],
       outputs = op.outputs;
+    p.append(button('编辑端口', () => portsDialog(dialog('编辑 WGSL 端口'), app, n)));
     p.append(el('span', 'subtle', '公开的输入会出现在 BAE 效果控件中。接线后由连线控制。'));
     for (const input of inputs) {
       const key = input.key,
         label = input.name || input.english_name || key;
       const c = g.connections.find((c) => c.to.node === n.id && c.to.port === key);
-      const text = `${label} · ${input.type}`;
+      const text = `${label} · ${{ angle: '°', popup: '菜单', checkbox: '开关' }[input.control] ?? input.type}`;
       if (c)
         p.append(
           field(
@@ -140,7 +173,7 @@ export function inspect(app, selected, action) {
           if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') apply.click();
         };
         if (!definition) body.append(el('span', '', `${o.key} · ${o.type}`));
-        body.append(t);
+        body.append(definition ? t : codeField(t, () => inputs.map((i) => i.key)));
         return t;
       });
       const revision = app.status().revision;
@@ -154,6 +187,7 @@ export function inspect(app, selected, action) {
           $('info').close();
         } catch (e) {
           msg.textContent = e.message;
+          if (!definition) locate(e.message, outputs, codes);
         }
       });
       apply.className = 'primary';
@@ -181,6 +215,7 @@ export function inspect(app, selected, action) {
       } catch (e) {
         msg.textContent = e.message;
         msg.className = 'invalid';
+        locate(e.message, [], [code]);
       }
     });
     apply.className = 'primary';
@@ -193,7 +228,7 @@ export function inspect(app, selected, action) {
     };
     p.append(
       el('span', 'subtle', 'uv · vec2f　time · 秒' + (op.input ? '　color · 输入 RGBA' : '')),
-      code,
+      codeField(code, () => (op.input ? ['color'] : [])),
       msg,
       apply,
       el(
@@ -289,6 +324,7 @@ export function dialog(title) {
   d.querySelector('strong').textContent = title;
   const body = d.querySelector('.body');
   body.replaceChildren();
+  body.onkeydown = null;
   d.showModal();
   return body;
 }

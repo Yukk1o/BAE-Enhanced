@@ -116,4 +116,14 @@ assert.match(app.preview(), /0\.75f/);
 await call('wgsl_set', patch);
 assert.equal(app.status().controlCount, 4);
 assert.equal((await call('graph_undo')).controlCount, 5);
+const prism = await call('graph_template', { name: 'prism-dial' });
+assert.deepEqual(
+  prism.wgslControls.map((p) => p.control),
+  ['angle', 'checkbox', 'popup', 'slider'],
+);
+const badMenu = await call('node_set', { id: 'pulse', key: 'bands', value: 0 });
+assert.match(badMenu.error, /1-based/);
+assert.equal(badMenu.revision, prism.revision);
+assert.equal((await call('node_set', { id: 'pulse', key: 'flip', value: 1 })).valid, true);
+assert.doesNotMatch(app.preview(), /params\.p/);
 console.log('Web graph, Wasm, exports and tool operations OK');

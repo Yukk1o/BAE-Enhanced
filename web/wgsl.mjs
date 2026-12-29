@@ -1,0 +1,355 @@
+import { el } from './board.mjs';
+
+const functions =
+  'vec2f vec3f vec4f sin cos abs fract floor ceil sqrt saturate exp sign round length normalize dot distance min max pow step atan2 mix clamp smoothstep'.split(
+    ' ',
+  );
+const types = ['float', 'vec2', 'vec3', 'color'];
+const labels = { slider: '滑块', angle: '角度', checkbox: '复选框', popup: '下拉菜单' };
+const samples = { float: 1, vec2: [0, 0], vec3: [0, 0, 0], color: [1, 1, 1, 1] };
+function button(title, click) {
+  const b = el('button', '', title);
+  b.onclick = click;
+  return b;
+}
+function field(label, control) {
+  const l = el('label', 'port-field', label);
+  l.append(control);
+  return l;
+}
+function text(value, update, number = false) {
+  const t = el('input');
+  t.value = value ?? '';
+  if (number) {
+    t.type = 'number';
+    t.step = 'any';
+  }
+  t.oninput = () => update(number ? t.valueAsNumber : t.value);
+  return t;
+}
+function select(options, value, update) {
+  const s = el('select');
+  for (const [key, title] of Object.entries(options))
+    s.add(new Option(title, key, false, value === key));
+  s.onchange = () => update(s.value);
+  return s;
+}
+function toggle(title, value, update) {
+  const c = el('input');
+  c.type = 'checkbox';
+  c.checked = value;
+  c.onchange = () => update(c.checked);
+  return field(title, c);
+}
+// Mirror the native textarea. Highlighted text never becomes HTML or changes the selection.
+export function codeField(t, keys) {
+  const box = el('div', 'wgsl-code'),
+    mirror = el('div', 'wgsl-mirror'),
+    hints = el('div', 'wgsl-hints');
+  mirror.setAttribute('aria-hidden', 'true');
+  t.autocomplete = 'off';
+  t.spellcheck = false;
+  const sync = () => {
+    mirror.scrollTop = t.scrollTop;
+    mirror.scrollLeft = t.scrollLeft;
+  };
+  function paint() {
+    const names = ['uv', 'time', ...keys()];
+    mirror.replaceChildren();
+    for (const token of t.value.match(
+      /[A-Za-z_]\w*|(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?f?|[^\w]/g,
+    ) ?? []) {
+      const cls = names.includes(token)
+        ? 'var'
+        : functions.includes(token)
+          ? 'func'
+          : /^[.\d]/.test(token)
+            ? 'num'
+            : '';
+      mirror.append(cls ? el('span', cls, token) : document.createTextNode(token));
+    }
+    mirror.append('\u200b');
+    sync();
+  }
+  let active = 0,
+    items = [];
+  function complete() {
+    hints.replaceChildren();
+    items = [];
+    active = 0;
+    const end = t.selectionStart,
+      prefix = t.value.slice(0, end).match(/[a-zA-Z_]\w*$/)?.[0];
+    if (
+      document.activeElement !== t ||
+      !prefix ||
+      end !== t.selectionEnd ||
+      /\w/.test(t.value[end] ?? '')
+    )
+      return;
+    items = [...new Set([...keys(), 'uv', 'time', ...functions])]
+      .filter((x) => x !== prefix && x.startsWith(prefix))
+      .slice(0, 5);
+    for (const word of items) {
+      const b = button(word, () => {
+        const parens = functions.includes(word) && !keys().includes(word) && t.value[end] !== '(';
+        t.setRangeText(word + (parens ? '()' : ''), end - prefix.length, end, 'end');
+        if (parens) t.setSelectionRange(t.selectionEnd - 1, t.selectionEnd - 1);
+        t.focus();
+        t.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+      b.onmousedown = (e) => e.preventDefault();
+      hints.append(b);
+    }
+    hints.firstChild?.classList.add('current');
+  }
+  t.addEventListener('keydown', (e) => {
+    if (!items.length) return;
+    if (e.key === 'Tab' && !e.shiftKey) {
+      e.preventDefault();
+      hints.children[active]?.click();
+    }
+    if (['ArrowUp', 'ArrowDown'].includes(e.key)) {
+      e.preventDefault();
+      hints.children[active].classList.remove('current');
+      active = (active + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
+      hints.children[active].classList.add('current');
+    }
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      items = [];
+      hints.replaceChildren();
+    }
+  });
+  t.addEventListener('input', () => {
+    paint();
+    complete();
+  });
+  t.addEventListener('click', complete);
+  t.onblur = () => {
+    items = [];
+    hints.replaceChildren();
+  };
+  t.onscroll = sync;
+  box.append(mirror, t, hints);
+  paint();
+  return box;
+}
+export function locate(error, outputs, codes) {
+  const m = error.match(/(?:output '([^']+)': )?(\d+):(\d+): /);
+  if (!m) return;
+  const t = codes[m[1] ? outputs.findIndex((o) => o.key === m[1]) : 0];
+  if (!t) return;
+  const start =
+    t.value
+      .split('\n')
+      .slice(0, Number(m[2]) - 1)
+      .reduce((s, line) => s + line.length + 1, 0) +
+    Number(m[3]) -
+    1;
+  t.focus();
+  t.setSelectionRange(start, start + (t.value.slice(start).match(/^\w+/)?.[0].length || 1));
+}
+
+export function portsDialog(body, app, node) {
+  const revision = app.status().revision;
+  const { inputs = [], outputs } = structuredClone(node.operation);
+  const list = el('div', 'ports-list'),
+    footer = el('div', 'ports-footer'),
+    msg = el('span', 'subtle', '接线端口需要保留键名和类型'),
+    apply = button('应用更改', commit);
+  apply.className = 'primary';
+  footer.append(msg, apply);
+  body.append(list, footer);
+  const wires = app.current.graph.connections;
+  let codes = [];
+  function commit() {
+    try {
+      if (revision !== app.status().revision) throw Error('节点图已更改，请重新打开。');
+      for (const t of list.querySelectorAll('input[type=number]'))
+        if (!Number.isFinite(t.valueAsNumber)) {
+          t.focus();
+          throw Error('请填写有效的数值');
+        }
+      app.apply('wgsl_set', { id: node.id, inputs, outputs });
+      body.closest('dialog').close();
+    } catch (e) {
+      msg.textContent = e.message;
+      msg.className = 'invalid';
+      locate(e.message, outputs, codes);
+    }
+  }
+  function inputSettings(container, p) {
+    const settings = el('div', 'port-settings');
+    container.append(settings);
+    settings.append(
+      toggle('必须接线', p.default == null, (required) => {
+        if (required) {
+          for (const k of ['control', 'range', 'choices', 'default', 'expose']) delete p[k];
+        } else p.default = structuredClone(samples[p.type]);
+        render();
+      }),
+    );
+    if (p.default == null) return;
+    settings.append(toggle('公开控件', p.expose !== false, (v) => (p.expose = v)));
+    if (p.type === 'float')
+      settings.append(
+        field(
+          '控件',
+          select(labels, p.control ?? 'slider', (v) => {
+            p.control = v;
+            delete p.choices;
+            delete p.range;
+            if (v === 'checkbox') p.default = 0;
+            if (v === 'popup') {
+              p.choices = ['A', 'B'];
+              p.default = 1;
+            }
+            render();
+          }),
+        ),
+      );
+    const values = el('div', 'port-values');
+    container.append(values);
+    if (p.control === 'checkbox')
+      values.append(toggle('默认勾选', !!p.default, (v) => (p.default = Number(v))));
+    else if (p.control === 'popup') {
+      const choices = el('textarea');
+      choices.rows = 2;
+      choices.value = p.choices.join('\n');
+      choices.oninput = () => {
+        p.choices = choices.value.split('\n');
+      };
+      values.append(
+        field('选项 · 每行一项', choices),
+        field(
+          '默认序号 · 从 1 开始',
+          text(p.default, (v) => (p.default = v), true),
+        ),
+      );
+    } else if (p.type === 'float') {
+      values.append(
+        field(
+          p.control === 'angle' ? '默认角度 °' : '默认值',
+          text(p.default, (v) => (p.default = v), true),
+        ),
+      );
+      if (!p.control || p.control === 'slider') {
+        const extent = Math.max(1, Math.abs(p.default) * 2),
+          range = p.range ?? [-extent, extent];
+        range.forEach((x, j) =>
+          values.append(
+            field(
+              ['最小值', '最大值'][j],
+              text(
+                x,
+                (v) => {
+                  range[j] = v;
+                  p.range = range;
+                },
+                true,
+              ),
+            ),
+          ),
+        );
+      }
+    } else
+      p.default.forEach((x, j) =>
+        values.append(
+          field(
+            (p.type === 'color' ? 'RGBA' : 'XYZ')[j],
+            text(x, (v) => (p.default[j] = v), true),
+          ),
+        ),
+      );
+  }
+  function section(ports, isInput) {
+    const title = isInput ? '输入' : '输出',
+      head = el('div', 'ports-head');
+    const add = button('+ 添加' + title, () => {
+      let i = 1;
+      const base = isInput ? 'input' : 'out';
+      while (ports.some((p) => p.key === base + i)) i++;
+      ports.push({
+        key: base + i,
+        type: 'float',
+        ...(isInput ? { default: 1 } : { expression: '0.0' }),
+      });
+      render();
+      const key = body.querySelector(`[data-portkey="${base + i}"]`);
+      key.focus();
+      key.select();
+    });
+    add.disabled = ports.length >= (isInput ? 32 : 16);
+    head.append(el('strong', '', title + ' · ' + ports.length), add);
+    list.append(head);
+    ports.forEach((p, i) => {
+      const row = el('div', 'port-spec'),
+        line = el('div', 'port-line'),
+        key = text(p.key, (v) => (p.key = v));
+      key.dataset.portkey = p.key;
+      const linked = wires.some((c) => {
+        const e = isInput ? c.to : c.from;
+        return e.node === node.id && e.port === p.key;
+      });
+      const ty = select(Object.fromEntries(types.map((k) => [k, k])), p.type, (v) => {
+        p.type = v;
+        if (isInput) {
+          if (p.default != null) p.default = structuredClone(samples[v]);
+          for (const k of ['control', 'choices', 'range']) delete p[k];
+        }
+        render();
+      });
+      const del = button('×', () => {
+        ports.splice(i, 1);
+        render();
+      });
+      del.title = '移除' + title + ' ' + p.key;
+      del.setAttribute('aria-label', del.title);
+      key.disabled = ty.disabled = linked;
+      del.disabled = linked || (!isInput && ports.length === 1);
+      line.append(field(linked ? '键名 · 已连接' : '键名', key), field('类型', ty));
+      if (isInput)
+        line.append(
+          field(
+            '显示名称',
+            text(p.name, (v) => {
+              if (v) p.name = v;
+              else delete p.name;
+            }),
+          ),
+        );
+      line.append(del);
+      row.append(line);
+      list.append(row);
+      if (isInput) inputSettings(row, p);
+      else {
+        const t = el('textarea');
+        t.value = p.expression;
+        t.rows = 3;
+        t.maxLength = 2048;
+        t.setAttribute('aria-label', p.key + ' 表达式');
+        t.oninput = () => (p.expression = t.value);
+        codes.push(t);
+        row.append(codeField(t, () => inputs.map((i) => i.key)));
+      }
+    });
+  }
+  function render() {
+    list.replaceChildren();
+    codes = [];
+    section(inputs, true);
+    section(outputs, false);
+  }
+  list.oninput = () => {
+    msg.className = 'subtle';
+    msg.textContent = '更改尚未应用';
+  };
+  body.onkeydown = (e) => {
+    if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+      e.preventDefault();
+      commit();
+    }
+  };
+  render();
+}
