@@ -2,3 +2,4 @@
 /*.baeplugin
 /bae-plugin.json
 /_site/
+__pycache__/

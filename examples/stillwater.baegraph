@@ -1,0 +1,185 @@
+{
+  "format": "baegraph",
+  "format_version": 5,
+  "id": "stillwater",
+  "name": "暮色涟漪",
+  "english_name": "Stillwater",
+  "working_space": "srgb",
+  "alpha_mode": "straight",
+  "nodes": [
+    {
+      "id": "image",
+      "version": 1,
+      "position": [
+        0,
+        0
+      ],
+      "operation": {
+        "kind": "image",
+        "source": "input"
+      }
+    },
+    {
+      "id": "lake",
+      "version": 1,
+      "position": [
+        0,
+        138
+      ],
+      "operation": {
+        "kind": "wgsl",
+        "inputs": [
+          {
+            "key": "speed",
+            "name": "波速",
+            "english_name": "Speed",
+            "type": "float",
+            "default": 3.14159,
+            "range": [
+              0.0,
+              12.0
+            ]
+          },
+          {
+            "key": "strength",
+            "name": "波幅",
+            "english_name": "Strength",
+            "type": "float",
+            "default": 0.031,
+            "range": [
+              0.0,
+              0.12
+            ]
+          }
+        ],
+        "outputs": [
+          {
+            "key": "surface",
+            "type": "vec2",
+            "expression": "vec2f(clamp(uv.x+strength*smoothstep(0.568,0.574,uv.y)*(0.6*sin(uv.y*142.0+time*speed)+0.4*cos(uv.y*327.0-uv.x*3.0+time*speed*1.5)),0.001,0.999),uv.y-2.0*max(uv.y-0.57,0.0)+0.009*smoothstep(0.568,0.574,uv.y)*sin(uv.y*182.0+time*speed+uv.x*5.0))"
+          },
+          {
+            "key": "reflection",
+            "type": "float",
+            "expression": "smoothstep(0.568,0.574,uv.y)"
+          }
+        ]
+      }
+    },
+    {
+      "id": "sample",
+      "version": 1,
+      "position": [
+        278,
+        48
+      ],
+      "operation": {
+        "kind": "sample_image",
+        "coordinates": "uv"
+      }
+    },
+    {
+      "id": "tint",
+      "version": 1,
+      "position": [
+        532,
+        110
+      ],
+      "operation": {
+        "kind": "wgsl",
+        "inputs": [
+          {
+            "key": "pixel",
+            "type": "color"
+          },
+          {
+            "key": "wet",
+            "type": "float"
+          },
+          {
+            "key": "depth",
+            "name": "水深",
+            "english_name": "Depth",
+            "type": "float",
+            "default": 0.8,
+            "range": [
+              0.0,
+              1.0
+            ]
+          }
+        ],
+        "outputs": [
+          {
+            "key": "color",
+            "type": "color",
+            "expression": "vec4f(mix(pixel.rgb,pixel.rgb*vec3f(0.69,0.78,0.96)+vec3f(0.01,0.035,0.078),wet*depth),pixel.a)"
+          }
+        ]
+      }
+    },
+    {
+      "id": "output",
+      "version": 1,
+      "position": [
+        812,
+        74
+      ],
+      "operation": {
+        "kind": "color_output"
+      }
+    }
+  ],
+  "connections": [
+    {
+      "from": {
+        "node": "image",
+        "port": "image"
+      },
+      "to": {
+        "node": "sample",
+        "port": "image"
+      }
+    },
+    {
+      "from": {
+        "node": "lake",
+        "port": "surface"
+      },
+      "to": {
+        "node": "sample",
+        "port": "coordinate"
+      }
+    },
+    {
+      "from": {
+        "node": "sample",
+        "port": "color"
+      },
+      "to": {
+        "node": "tint",
+        "port": "pixel"
+      }
+    },
+    {
+      "from": {
+        "node": "lake",
+        "port": "reflection"
+      },
+      "to": {
+        "node": "tint",
+        "port": "wet"
+      }
+    },
+    {
+      "from": {
+        "node": "tint",
+        "port": "color"
+      },
+      "to": {
+        "node": "output",
+        "port": "color"
+      }
+    }
+  ],
+  "public_parameters": []
+}
