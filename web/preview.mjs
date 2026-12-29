@@ -16,7 +16,7 @@ export async function renderer(canvas, lost) {
   const device = await adapter.requestDevice(),
     format = navigator.gpu.getPreferredCanvasFormat();
   device.lost.then(() => lost?.('GPU 连接已中断，重新加载可恢复预览'));
-  const data = new Float32Array((2 + 226) * 4);
+  const data = new Float32Array((2 + 233) * 4);
   const buffer = device.createBuffer({
     size: data.byteLength,
     usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,

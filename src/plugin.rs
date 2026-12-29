@@ -43,7 +43,7 @@ pub(crate) fn literal([x, y, z, w]: [f32; 4], ty: Type) -> String {
         Type::Vec2 => format!("vec2f({x:?},{y:?})"),
         Type::Vec3 => format!("vec3f({x:?},{y:?},{z:?})"),
         Type::Color => format!("vec4f({x:?},{y:?},{z:?},{w:?})"),
-        Type::Image => unreachable!("image handles have no literal"),
+        Type::Image | Type::Mat4 => unreachable!("connection-only types have no literal"),
     }
 }
 
@@ -183,6 +183,9 @@ pub fn export(bytes: &[u8], options: &Options) -> Result<Source, String> {
     }
     let reserved = options.controls.iter().map(|c| c.id).collect();
     let (program, order) = build_at(&doc, None, reserved)?;
+    if program.plan.camera {
+        return Err("Live composition camera data requires BAE Enhanced. Stock BAE WGSL plugins cannot read the camera. Save this graph as .baegraph.".into());
+    }
     let (id, effect, version) = identifiers(&doc.id, options)?;
     let en = quoted(if doc.english_name.is_empty() {
         &doc.name
@@ -337,7 +340,7 @@ fn graph_sample(p:vec2f)->vec4f {
                 "type = \"point3d\"\ndefault = {:?}\nrelative = false",
                 &v[..3]
             ),
-            Type::Image => return Err("invalid image control".into()),
+            Type::Image | Type::Mat4 => return Err("invalid connection-only control".into()),
         };
         let (en, zh) = parameter.names();
         let arg = source.param(id, en, zh, &fields)?;

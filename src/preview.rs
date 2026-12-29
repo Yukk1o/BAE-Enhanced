@@ -22,7 +22,7 @@ pub struct Preview {
 impl Preview {
     pub const SIZE: [u32; 2] = [960, 540];
     pub const FPS: f32 = 30.;
-    pub const UNIFORM_BYTES: usize = (2 + 6 + 220) * 16;
+    pub const UNIFORM_BYTES: usize = (2 + crate::camera::SLOT + crate::camera::ROWS) * 16;
 
     /// Compile the same monitor against a host image. Only sampled branches
     /// require extra bindings in group 0. Binding 1 is a float texture (no
@@ -109,6 +109,10 @@ fn build_preview(
     }
     values[5] = [Preview::SIZE[0] as f32, Preview::SIZE[1] as f32, 0., 0.];
     values.extend(constants);
+    if program.plan.camera {
+        values.resize(crate::camera::SLOT, [0.; 4]);
+        values.extend(crate::camera::default_values(Preview::SIZE));
+    }
     Ok(Preview {
         shader,
         values,

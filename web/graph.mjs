@@ -1,6 +1,7 @@
 export const templates = {
   dusk: '暮光渐变',
   'prism-dial': '棱镜旋钮 · WGSL',
+  'camera-target': '摄影机追踪标记 · 增强版',
   'pulse-ports': '脉冲光环 · WGSL',
   aurora: '极光 · WGSL',
   'compact-gradient': '三节点渐变',
@@ -18,6 +19,8 @@ export const labels = {
   uv: 'UV 坐标',
   position: '像素位置',
   resolution: '分辨率',
+  camera: '合成摄影机',
+  project_point: '投影点',
   time: '时间',
   frame_index: '帧序号',
   float: '数值',
@@ -111,6 +114,8 @@ export const catalog = [
     'uv',
     'position',
     'resolution',
+    'camera',
+    'project_point',
     'time',
     'frame_index',
     'image',
@@ -172,6 +177,17 @@ export function unique(g, base) {
   while (g.nodes.some((n) => n.id === id)) id = base + '_' + i++;
   return id;
 }
+export function updateVersion(g, op) {
+  if (
+    ['camera', 'project_point'].includes(op.kind) ||
+    [...(op.inputs ?? []), ...(op.outputs ?? [])].some((p) => p.type === 'mat4')
+  )
+    g.format_version = Math.max(g.format_version, 6);
+  else if (op.kind === 'wgsl')
+    g.format_version = Math.max(g.format_version, op.outputs?.length ? 5 : 4);
+  else if (['uv_mapping', 'gradient'].includes(op.kind))
+    g.format_version = Math.max(2, g.format_version);
+}
 export function create(g, operation, position, id = unique(g, operation.kind)) {
   if (operation.kind === 'parameter') throw Error('请通过 parameter_publish 公开参数');
   if (
@@ -186,8 +202,7 @@ export function create(g, operation, position, id = unique(g, operation.kind)) {
   )
     throw Error('当前仅支持一个渐变和一个颜色输出');
   const n = { id, version: 1, operation: structuredClone(operation), position };
-  if (operation.kind === 'wgsl')
-    g.format_version = Math.max(g.format_version, operation.outputs?.length ? 5 : 4);
+  updateVersion(g, operation);
   if (operation.kind === 'gradient')
     n.input_defaults = Object.fromEntries(
       Object.entries(defaults).map(([k, v]) => [
@@ -195,8 +210,6 @@ export function create(g, operation, position, id = unique(g, operation.kind)) {
         { type: fields[k][2], value: structuredClone(v) },
       ]),
     );
-  if (['uv_mapping', 'gradient'].includes(operation.kind))
-    g.format_version = Math.max(2, g.format_version);
   g.nodes.push(n);
   return id;
 }

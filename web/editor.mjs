@@ -48,7 +48,7 @@ export function editor(core, initial, changed) {
           inputs: params.inputs,
           outputs: params.outputs,
         });
-        g.format_version = 5;
+        graph.updateVersion(g, node.operation);
         break;
       }
       case 'node_set':
@@ -78,6 +78,7 @@ export function editor(core, initial, changed) {
         graph.publish(g, params.key, params.enabled);
         break;
       case 'profile_set':
+        if (source?.nativeOnly) throw Error('实时摄影机需要 BAE 增强版，请保存 .baegraph');
         core.compile(g, params.options);
         draft.options = params.options;
         break;
@@ -96,6 +97,7 @@ export function editor(core, initial, changed) {
     return {
       revision,
       valid: !issue,
+      nativeOnly: !!source?.nativeOnly,
       issue,
       matchName: source?.matchName,
       controlCount: source?.controlCount,
@@ -104,6 +106,8 @@ export function editor(core, initial, changed) {
   }
   function plugin() {
     if (issue) throw Error(issue);
+    if (source.nativeOnly)
+      throw Error('原版插件读不到实时摄影机，请保存 .baegraph 并在 BAE 增强版中使用');
     return pack(source);
   }
   // A drag or an unfinished expression is never a revision or an undo step.
@@ -111,7 +115,7 @@ export function editor(core, initial, changed) {
     if (!edit) return core.preview(project.graph, target);
     const g = structuredClone(project.graph);
     if (edit.operation) {
-      g.format_version = 5;
+      graph.updateVersion(g, edit.operation);
       graph.node(g, edit.id).operation = edit.operation;
     } else graph.setValue(g, edit.id, edit.key, edit.value);
     return core.preview(g, target);

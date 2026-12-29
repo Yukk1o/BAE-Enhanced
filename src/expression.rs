@@ -2,6 +2,9 @@
 //! before lowering. Only fixed built-ins and graph-owned bindings are emitted.
 use std::fmt::Write;
 
+/// Scalars and vectors use widths 1..=4. A matrix has its own operator rules.
+pub(crate) const MAT4: usize = 16;
+
 struct Term {
     code: String,
     width: usize,
@@ -51,6 +54,7 @@ pub(crate) fn compile(
                 1 => "WGSL output must be f32",
                 2 => "WGSL output must be vec2f",
                 3 => "WGSL output must be vec3f",
+                MAT4 => "WGSL output must be mat4x4f",
                 _ => "WGSL output must be vec4f",
             },
             source.trim_start(),
@@ -89,6 +93,9 @@ impl<'a> Parser<'a> {
             term
         } else if self.eat('-') {
             let v = self.expr(depth + 1, 3)?;
+            if v.width == MAT4 {
+                return Err("cannot negate a matrix");
+            }
             Term {
                 width: v.width,
                 code: format!("(-{})", v.code),
@@ -155,9 +162,18 @@ impl<'a> Parser<'a> {
                 }
             }
         };
+        if value.width == MAT4 && self.eat('[') {
+            self.rest = self.rest.trim_start();
+            let column = self.take(|b| b.is_ascii_digit());
+            if !matches!(column, "0" | "1" | "2" | "3") || !self.eat(']') {
+                return Err("matrix column must be a constant 0..3");
+            }
+            write!(value.code, "[{column}]").unwrap();
+            value.width = 4;
+        }
         while self.eat('.') {
             let field = self.take(|b| b.is_ascii_alphabetic());
-            if value.width == 1
+            if !(2..=4).contains(&value.width)
                 || !(1..=4).contains(&field.len())
                 || !["xyzw", "rgba"]
                     .iter()
@@ -183,6 +199,18 @@ impl<'a> Parser<'a> {
             }
             self.rest = &self.rest[1..];
             let rhs = self.expr(depth + 1, priority)?;
+            if value.width == MAT4 || rhs.width == MAT4 {
+                let width = match (value.width, op, rhs.width) {
+                    (MAT4, '*', MAT4) => MAT4,
+                    (MAT4, '*', 4) | (4, '*', MAT4) => 4,
+                    _ => return Err("multiply a mat4x4f by a vec4f or another mat4x4f"),
+                };
+                value = Term {
+                    width,
+                    code: format!("({} * {})", value.code, rhs.code),
+                };
+                continue;
+            }
             if value.width != rhs.width && value.width != 1 && rhs.width != 1 {
                 return Err("WGSL vector sizes differ");
             }
@@ -218,6 +246,9 @@ impl<'a> Parser<'a> {
         let w = args[0].width;
         let same = args.iter().all(|v| v.width == w);
         let width = match (name, args.len()) {
+            ("transpose", 1) if w == MAT4 => MAT4,
+            ("mat4x4f", 4) if w == 4 && same => MAT4,
+            _ if args.iter().any(|v| v.width == MAT4) => return Err("invalid matrix argument"),
             ("vec2f" | "vec3f" | "vec4f", _) => {
                 let n = usize::from(name.as_bytes()[3] - b'0');
                 if !(args.len() == 1 && w == 1) && args.iter().map(|t| t.width).sum::<usize>() != n

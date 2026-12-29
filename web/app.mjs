@@ -63,11 +63,13 @@ function refresh(mode, id) {
       visible[0]
     )?.id;
   $('name').textContent = g.name || g.english_name;
-  $('status').textContent = state.issue || '节点图有效';
+  $('status').textContent =
+    state.issue || (state.nativeOnly ? '默认摄影机预览 · 仅增强版' : '节点图有效');
   $('status').previousElementSibling.className = 'led ' + (state.valid ? 'ok' : 'wait');
   $('counts').textContent =
     `${visible.length} 个节点  ·  ${g.connections.length - g.public_parameters.length} 条连线`;
-  $('export').disabled = !state.valid;
+  $('export').disabled = !state.valid || state.nativeOnly;
+  $('export').title = state.nativeOnly ? '原版插件无法读取摄影机，请保存 .baegraph' : '导出插件';
   $('undo').disabled = !app.undoable;
   $('redo').disabled = !app.redoable;
   view.render(selected, ['load', 'undo', 'redo'].includes(mode));
@@ -150,6 +152,8 @@ function save() {
       'p',
       '',
       app.status().issue ||
+        (app.status().nativeOnly &&
+          '网页使用 960 × 540 的默认摄影机。请将节点图保存为 .baegraph，在 BAE 增强版中绑定合成摄影机。') ||
         (g.format_version >= 4
           ? `含 WGSL 节点的 v${g.format_version} 源图可用新版增强版桌面面板打开。原版 BAE 请安装导出的插件。`
           : '节点图可在桌面增强版中打开。网页工程同时保留导出配置。'),

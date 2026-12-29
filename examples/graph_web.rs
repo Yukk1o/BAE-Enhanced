@@ -16,6 +16,7 @@ thread_local! {
 #[serde(untagged)]
 enum Request {
     Ports { operation: Operation },
+    Native { document: String },
     Compile { graph: String, options: Options },
     Preview { graph: String, preview: Vec<String> },
 }
@@ -36,6 +37,30 @@ fn dispatch(bytes: &[u8]) -> Result<Value, String> {
                 _ => return Err("Expected [] or [node, port]".into()),
             };
             Ok(json!(bae_graph_core::preview(graph.as_bytes(), target)?))
+        }
+        Request::Native { document } => {
+            let program = bae_graph_core::checked_program(document.as_bytes())?;
+            let controls: Vec<_> = program
+                .controls
+                .iter()
+                .map(|p| {
+                    let (en, zh) = p.names();
+                    let input = &p.input;
+                    json!({
+                        "node": p.node, "port": input.key, "id": p.id, "type": input.ty,
+                        "name": zh, "english_name": en, "default": input.default,
+                        "control": (input.ty == bae_graph_core::Type::Float)
+                            .then(|| input.control.unwrap_or_default()),
+                    })
+                })
+                .collect();
+            let published = bae_graph_core::Control::ALL
+                .into_iter()
+                .filter(|&key| program.plan.published(key))
+                .count();
+            Ok(
+                json!({"nativeOnly":true,"controlCount":published+controls.len(),"wgslControls":controls}),
+            )
         }
         Request::Compile { graph, options } => {
             let source = export(graph.as_bytes(), &options)?;

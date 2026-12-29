@@ -19,7 +19,10 @@ export async function compiler(bytes) {
   return {
     ports: (operation) => request({ operation }),
     preview: (graph, preview = []) => request({ graph: JSON.stringify(graph), preview }),
-    compile: (graph, options = {}) => request({ graph: JSON.stringify(graph), options }),
+    compile: (graph, options = {}) =>
+      graph.nodes?.some((n) => n.operation?.kind === 'camera')
+        ? request({ document: JSON.stringify(graph) })
+        : request({ graph: JSON.stringify(graph), options }),
   };
 }
 

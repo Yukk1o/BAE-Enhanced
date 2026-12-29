@@ -5,7 +5,7 @@ struct MonitorUniforms {
     scale: vec2f,
     time: f32,
     fps: f32,
-    values: array<vec4f, 226>,
+    values: array<vec4f, 233>,
 }
 @group(0) @binding(0) var<uniform> u: MonitorUniforms;
 

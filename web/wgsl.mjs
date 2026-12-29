@@ -1,10 +1,10 @@
 import { el, typeMark } from './board.mjs';
 
 const functions =
-  'vec2f vec3f vec4f sin cos abs fract floor ceil sqrt saturate exp sign round length normalize dot distance min max pow step atan2 mix clamp smoothstep'.split(
+  'vec2f vec3f vec4f mat4x4f transpose sin cos abs fract floor ceil sqrt saturate exp sign round length normalize dot distance min max pow step atan2 mix clamp smoothstep'.split(
     ' ',
   );
-const types = ['float', 'vec2', 'vec3', 'color'];
+const types = ['float', 'vec2', 'vec3', 'color', 'mat4'];
 const labels = { slider: '滑块', angle: '角度', checkbox: '复选框', popup: '下拉菜单' };
 const samples = { float: 1, vec2: [0, 0], vec3: [0, 0, 0], color: [1, 1, 1, 1] };
 function button(title, click) {
@@ -239,6 +239,10 @@ export function portsDialog(body, app, node, draft) {
   function inputSettings(container, p) {
     const settings = el('div', 'port-settings');
     container.append(settings);
+    if (p.type === 'mat4') {
+      settings.append('矩阵输入须接线，可连接合成摄影机或 WGSL 的 mat4 输出');
+      return;
+    }
     settings.append(
       toggle('必须接线', p.default == null, (required) => {
         if (required) {
@@ -356,6 +360,11 @@ export function portsDialog(body, app, node, draft) {
         p.type = v;
         if (isInput) {
           if (p.default != null) p.default = structuredClone(samples[v]);
+          if (v === 'mat4') {
+            delete p.default;
+            delete p.expose;
+            delete p.id;
+          }
           for (const k of ['control', 'choices', 'range']) delete p[k];
         }
         render();

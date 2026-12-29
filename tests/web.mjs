@@ -35,6 +35,21 @@ async function call(key, args) {
 assert.equal(Object.keys(api).length, 17);
 for (const name of Object.keys(templates)) {
   assert.equal((await call('graph_template', { name })).valid, true, name);
+  if (name === 'camera-target') {
+    const result = await call('graph_validate');
+    assert.ok(result.nativeOnly);
+    assert.equal(result.controlCount, 3);
+    assert.match((await call('plugin_export')).error, /摄影机/);
+    assert.match(app.preview().shader, /camera_view_projection/);
+    const { graph } = await call('graph_get');
+    assert.equal(graph.format_version, 6);
+    const { inputs, outputs } = graph.nodes.find((n) => n.id === 'target').operation;
+    assert.ok((await call('wgsl_set', { id: 'target', inputs, outputs })).valid);
+    assert.equal(app.current.graph.format_version, 6);
+    assert.equal(app.preview(['camera', 'view']).values.length, 233);
+    continue;
+  }
+  assert.equal(app.status().nativeOnly, false);
   assert.ok((await call('plugin_export')).size > 500);
   assert.match(app.preview().shader, /fn evaluate/);
   assert.deepEqual(

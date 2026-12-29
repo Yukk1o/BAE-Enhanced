@@ -55,6 +55,7 @@ fn width(ty: Type) -> Result<usize, String> {
         Type::Vec2 => Ok(2),
         Type::Vec3 => Ok(3),
         Type::Color => Ok(4),
+        Type::Mat4 => Ok(expression::MAT4),
         Type::Image => Err("WGSL expects sampled color, not an image handle".into()),
     }
 }
@@ -106,6 +107,14 @@ impl WgslInput {
     }
     fn check(&self) -> Result<(), String> {
         width(self.ty)?;
+        if self.ty == Type::Mat4
+            && (self.default.is_some() || self.expose == Some(true) || self.id.is_some())
+        {
+            return Err(format!(
+                "WGSL mat4 input '{}' must be connected and cannot be exposed",
+                self.key
+            ));
+        }
         let invalid = || {
             format!(
                 "invalid WGSL default, range or control metadata for '{}'",

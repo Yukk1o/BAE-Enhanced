@@ -1,7 +1,7 @@
 import { catalog, templates, loadTemplate, fields, title } from './graph.mjs';
 const str = { type: 'string' },
   pair = { type: 'array', items: { type: 'number' }, minItems: 2, maxItems: 2 };
-const portType = { type: 'string', enum: ['float', 'vec2', 'vec3', 'color'] },
+const portType = { type: 'string', enum: ['float', 'vec2', 'vec3', 'color', 'mat4'] },
   key = { type: 'string', pattern: '^[a-zA-Z][a-zA-Z0-9_]{0,47}$' },
   inputs = {
     type: 'array',
@@ -83,7 +83,7 @@ export function tools(editor, preview, download) {
   );
   tool(
     'node_list',
-    'List supported operations with example values and typed input/output ports. Math also accepts vec2 and vec3. Use kind wgsl with inputs and outputs as in wgsl_set. See pulse-ports template. Legacy single vec4f expression also supported.',
+    'List supported operations with example values and typed input/output ports. Math also accepts vec2 and vec3. Use kind wgsl with inputs and outputs as in wgsl_set. See pulse-ports template. The camera node reads a live composition in BAE Enhanced and the 960x540 default camera on the web. Wire view_projection to project_point.matrix and a vec3 world point to project_point.point for top-left UV and visibility. Camera graphs are nativeOnly and cannot export a stock plugin.',
     {},
     () =>
       catalog.map((operation) => ({
@@ -133,7 +133,7 @@ export function tools(editor, preview, download) {
     ],
     [
       'wgsl_set',
-      'Replace all named ports of a WGSL node atomically. Keep keys for existing wires. Each output is one typed expression using input keys, uv:vec2f or time:f32, no statements or output references. Unwired defaults become BAE controls unless expose:false. Omit default for required wires. Float range is [min,max], color is RGBA 0..1. Keep node and input keys stable or specify a unique integer id. Use node_set to change one default.',
+      'Replace all named ports of a WGSL node atomically. Keep keys for existing wires. Each output is one typed expression using input keys, uv:vec2f or time:f32, no statements or output references. Unwired defaults become BAE controls unless expose:false. Omit default for required wires. mat4 inputs must be connected with no default, exposure or id. Use matrix * vec4f(world,1.0) or matrix[0].xyz. Float range is [min,max], color is RGBA 0..1. Keep node and input keys stable or specify a unique integer id. Use node_set to change one default.',
       { id: str, inputs, outputs },
     ],
     [

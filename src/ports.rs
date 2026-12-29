@@ -9,6 +9,7 @@ pub enum Type {
     Float,
     Vec2,
     Vec3,
+    Mat4,
     Color,
     Image,
 }
@@ -66,6 +67,8 @@ pub enum Operation {
     FrameIndex {},
     Position {},
     Resolution {},
+    Camera {},
+    ProjectPoint {},
     Float {
         value: f32,
     },
@@ -111,6 +114,25 @@ pub enum Operation {
 
 pub type Ports<'a> = Vec<(&'a str, Type)>;
 impl Operation {
+    /// Lowest file version that understands this operation and its ports.
+    pub fn minimum_version(&self) -> u32 {
+        match self {
+            Self::Camera {} | Self::ProjectPoint {} => 6,
+            Self::Wgsl {
+                inputs, outputs, ..
+            } if inputs.iter().any(|p| p.ty == Type::Mat4)
+                || outputs.iter().any(|p| p.ty == Type::Mat4) =>
+            {
+                6
+            }
+            Self::Wgsl {
+                expression: None, ..
+            } => 5,
+            Self::Wgsl { .. } => 4,
+            _ => 1,
+        }
+    }
+
     pub fn validate_expression(&self) -> Result<(), String> {
         if matches!(self, Self::Wgsl { .. }) {
             self.terms(None, "time")?;
@@ -146,6 +168,11 @@ impl Operation {
             Self::Wgsl { input, .. } => (if *input { color() } else { vec![] }, color()),
             Self::Uv {} | Self::Position {} | Self::Resolution {} => (vec![], value(Vec2)),
             Self::Time {} | Self::FrameIndex {} => (vec![], value(Float)),
+            Self::Camera {} => (vec![], crate::camera::OUTPUTS.to_vec()),
+            Self::ProjectPoint {} => (
+                vec![("point", Vec3), ("matrix", Mat4)],
+                vec![("uv", Vec2), ("visible", Float)],
+            ),
             Self::Float { .. } | Self::Vec2 { .. } | Self::Vec3 { .. } | Self::Color { .. } => {
                 (vec![], value(self.constant()?.1))
             }

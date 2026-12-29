@@ -6,6 +6,7 @@
 use serde::Deserialize;
 use serde_json::Value;
 use std::collections::{HashMap, HashSet, VecDeque};
+pub mod camera;
 mod custom;
 pub use custom::{PortValue, WgslControl, WgslInput, WgslOutput};
 mod controls;
@@ -33,6 +34,8 @@ pub const WAVE: &[u8] = include_bytes!("../assets/node-graphs/wave.baegraph");
 pub const RIPPLES: &[u8] = include_bytes!("../assets/node-graphs/ripples.baegraph");
 pub const PULSE_PORTS: &[u8] = include_bytes!("../examples/pulse-ports.baegraph");
 pub const PRISM_DIAL: &[u8] = include_bytes!("../examples/prism-dial.baegraph");
+pub const CAMERA_TARGET: &[u8] = include_bytes!("../examples/camera-target.baegraph");
+pub const FORMAT_VERSION: u32 = 6;
 
 /// Gradient in normalized layer coordinates and straight sRGB.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -62,6 +65,8 @@ pub struct Plan {
     published: u8,
     pub general: bool,
     pub timed: bool,
+    /// Request the evaluated composition camera only for a slice that reads it.
+    pub camera: bool,
     /// A sample can read pixels outside the requested output tile.
     pub resamples: bool,
 }
@@ -334,7 +339,7 @@ fn sort(doc: &Document, sink: Option<usize>) -> Option<(Program, Vec<Option<usiz
     use Operation as Op;
     let n = doc.nodes.len();
     if doc.format != "baegraph"
-        || !(1..=5).contains(&doc.format_version)
+        || !(1..=FORMAT_VERSION).contains(&doc.format_version)
         || !valid_id(&doc.id)
         || (doc.name.is_empty() && doc.english_name.is_empty())
         || doc.working_space != "srgb"
@@ -353,6 +358,7 @@ fn sort(doc: &Document, sink: Option<usize>) -> Option<(Program, Vec<Option<usiz
         published: 0,
         general: false,
         timed: false,
+        camera: false,
         resamples: false,
     };
     let mut output = sink;
@@ -373,11 +379,15 @@ fn sort(doc: &Document, sink: Option<usize>) -> Option<(Program, Vec<Option<usiz
             return None;
         }
         let op = &node.operation;
+        if doc.format_version < op.minimum_version() {
+            return None;
+        }
         match op {
-            Op::Wgsl { expression, .. } => {
-                if doc.format_version < (if expression.is_some() { 4 } else { 5 }) {
-                    return None;
-                }
+            Op::Camera {} => {
+                plan.camera = true;
+                plan.general = true;
+            }
+            Op::Wgsl { .. } => {
                 let (_, timed) = op.terms(None, "time").ok()?;
                 plan.timed |= timed;
                 plan.general = true;

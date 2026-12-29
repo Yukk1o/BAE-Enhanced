@@ -16,6 +16,7 @@ cpSync('web', output, { recursive: true });
 cpSync('assets/node-graphs', join(output, 'graphs'), { recursive: true });
 for (const name of [
   'prism-dial.baegraph',
+  'camera-target.baegraph',
   'pulse-ports.baegraph',
   'aurora.baegraph',
   'published-gradient.baegraph',

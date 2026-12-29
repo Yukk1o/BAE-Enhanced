@@ -1,0 +1,322 @@
+{
+  "format": "baegraph",
+  "format_version": 6,
+  "id": "camera_target",
+  "name": "摄影机追踪标记",
+  "english_name": "Camera Target",
+  "working_space": "srgb",
+  "alpha_mode": "straight",
+  "nodes": [
+    {
+      "id": "camera",
+      "version": 1,
+      "position": [
+        0,
+        0
+      ],
+      "operation": {
+        "kind": "camera"
+      }
+    },
+    {
+      "id": "target",
+      "version": 1,
+      "position": [
+        258,
+        105
+      ],
+      "operation": {
+        "kind": "wgsl",
+        "inputs": [
+          {
+            "key": "frame",
+            "type": "vec2"
+          },
+          {
+            "key": "offset",
+            "type": "vec3",
+            "name": "目标偏移",
+            "english_name": "Target Offset",
+            "default": [
+              0,
+              0,
+              280
+            ]
+          }
+        ],
+        "outputs": [
+          {
+            "key": "size",
+            "type": "vec2",
+            "expression": "frame"
+          },
+          {
+            "key": "point",
+            "type": "vec3",
+            "expression": "vec3f(frame * 0.5, 0.0) + offset"
+          }
+        ]
+      }
+    },
+    {
+      "id": "project",
+      "version": 1,
+      "position": [
+        515,
+        252
+      ],
+      "operation": {
+        "kind": "project_point"
+      }
+    },
+    {
+      "id": "polar",
+      "version": 1,
+      "position": [
+        772,
+        129
+      ],
+      "operation": {
+        "kind": "wgsl",
+        "inputs": [
+          {
+            "key": "size",
+            "type": "vec2"
+          },
+          {
+            "key": "center",
+            "type": "vec2"
+          },
+          {
+            "key": "visible",
+            "type": "float"
+          },
+          {
+            "key": "radius",
+            "type": "float",
+            "name": "半径",
+            "english_name": "Radius",
+            "default": 86,
+            "range": [
+              16,
+              240
+            ]
+          }
+        ],
+        "outputs": [
+          {
+            "key": "r",
+            "type": "float",
+            "expression": "length((uv - center) * size) / max(radius, 1.0)"
+          },
+          {
+            "key": "angle",
+            "type": "float",
+            "expression": "atan2((uv.y - center.y) * size.y, (uv.x - center.x) * size.x + 0.00001)"
+          },
+          {
+            "key": "axis",
+            "type": "float",
+            "expression": "min(abs((uv.x - center.x) * size.x), abs((uv.y - center.y) * size.y))"
+          },
+          {
+            "key": "on",
+            "type": "float",
+            "expression": "visible"
+          },
+          {
+            "key": "grid",
+            "type": "float",
+            "expression": "0.13 * exp(-1.9 * length(fract(uv * size / 36.0 + 0.5) - 0.5) * 36.0) + 0.018 * step(0.979,max(fract(uv.x * size.x / 144.0),fract(uv.y * size.y / 144.0)))"
+          }
+        ]
+      }
+    },
+    {
+      "id": "scope",
+      "version": 1,
+      "position": [
+        1030,
+        129
+      ],
+      "operation": {
+        "kind": "wgsl",
+        "inputs": [
+          {
+            "key": "r",
+            "type": "float"
+          },
+          {
+            "key": "angle",
+            "type": "float"
+          },
+          {
+            "key": "axis",
+            "type": "float"
+          },
+          {
+            "key": "on",
+            "type": "float"
+          },
+          {
+            "key": "grid",
+            "type": "float"
+          },
+          {
+            "key": "tint",
+            "type": "color",
+            "name": "光色",
+            "english_name": "Marker Color",
+            "default": [
+              0.19,
+              0.85,
+              1,
+              1
+            ]
+          }
+        ],
+        "outputs": [
+          {
+            "key": "color",
+            "type": "color",
+            "expression": "vec4f(vec3f(0.027,0.05,0.093) + grid + on * (tint.rgb * tint.a * (0.34 * exp(-1.9*r) + 0.42*exp(-13.0*abs(r-1.0)) + 0.88 * saturate(1.5 - 100.0 * abs(r - 1.0)) + 0.62 * smoothstep(0.78,0.97,cos(64.0*angle)) * saturate(3.0 - 85.0*abs(r-1.12)) + (0.15 + 0.82*saturate(3.0-20.0*abs(r-1.08))) * exp(-1.08 * axis)) + vec3f(1.0,0.72,0.39) * (saturate(5.0-r*110.0)+0.82*exp(-72.0*abs(r-0.20)))) ,1.0)"
+          }
+        ]
+      }
+    },
+    {
+      "id": "output",
+      "version": 1,
+      "position": [
+        1290,
+        129
+      ],
+      "operation": {
+        "kind": "color_output"
+      }
+    }
+  ],
+  "connections": [
+    {
+      "from": {
+        "node": "camera",
+        "port": "resolution"
+      },
+      "to": {
+        "node": "target",
+        "port": "frame"
+      }
+    },
+    {
+      "from": {
+        "node": "camera",
+        "port": "view_projection"
+      },
+      "to": {
+        "node": "project",
+        "port": "matrix"
+      }
+    },
+    {
+      "from": {
+        "node": "target",
+        "port": "point"
+      },
+      "to": {
+        "node": "project",
+        "port": "point"
+      }
+    },
+    {
+      "from": {
+        "node": "project",
+        "port": "uv"
+      },
+      "to": {
+        "node": "polar",
+        "port": "center"
+      }
+    },
+    {
+      "from": {
+        "node": "project",
+        "port": "visible"
+      },
+      "to": {
+        "node": "polar",
+        "port": "visible"
+      }
+    },
+    {
+      "from": {
+        "node": "target",
+        "port": "size"
+      },
+      "to": {
+        "node": "polar",
+        "port": "size"
+      }
+    },
+    {
+      "from": {
+        "node": "polar",
+        "port": "r"
+      },
+      "to": {
+        "node": "scope",
+        "port": "r"
+      }
+    },
+    {
+      "from": {
+        "node": "polar",
+        "port": "angle"
+      },
+      "to": {
+        "node": "scope",
+        "port": "angle"
+      }
+    },
+    {
+      "from": {
+        "node": "polar",
+        "port": "axis"
+      },
+      "to": {
+        "node": "scope",
+        "port": "axis"
+      }
+    },
+    {
+      "from": {
+        "node": "polar",
+        "port": "on"
+      },
+      "to": {
+        "node": "scope",
+        "port": "on"
+      }
+    },
+    {
+      "from": {
+        "node": "polar",
+        "port": "grid"
+      },
+      "to": {
+        "node": "scope",
+        "port": "grid"
+      }
+    },
+    {
+      "from": {
+        "node": "scope",
+        "port": "color"
+      },
+      "to": {
+        "node": "output",
+        "port": "color"
+      }
+    }
+  ],
+  "public_parameters": []
+}

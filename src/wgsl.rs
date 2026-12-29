@@ -60,6 +60,12 @@ pub(crate) fn lower(
     mut target: Target<'_>,
 ) -> Option<()> {
     let plugin = matches!(target, Target::Plugin(_));
+    if program.plan.camera {
+        if plugin {
+            return None;
+        }
+        body.push_str(include_str!("camera.wgsl"));
+    }
     let mut names: Vec<Vec<String>> = Vec::new();
     for (i, step) in program.steps.iter().enumerate() {
         let mut args = step
@@ -69,6 +75,23 @@ pub(crate) fn lower(
         let [a, b, c] = std::array::from_fn(|_| args.next().unwrap_or(""));
         let op = &step.operation;
         let expression = match op {
+            Op::Camera {} => {
+                names.push(
+                    crate::camera::OUTPUTS
+                        .iter()
+                        .map(|(port, _)| format!("camera_{port}"))
+                        .collect(),
+                );
+                continue;
+            }
+            Op::ProjectPoint {} => {
+                writeln!(body, "let clip{i} = {b} * vec4f({a},1.0);
+let front{i} = clip{i}.w > 0.0 && clip{i}.z >= 0.0;
+let uv{i} = select(vec2f(0.5), vec2f(0.5) + vec2f(0.5,-0.5) * clip{i}.xy / max(clip{i}.w,1e-7), front{i});
+let visible{i} = select(0.0,1.0,front{i} && all(uv{i} >= vec2f(0.0)) && all(uv{i} <= vec2f(1.0)));").ok()?;
+                names.push(vec![format!("uv{i}"), format!("visible{i}")]);
+                continue;
+            }
             Op::Wgsl { .. } => {
                 let values: Vec<_> = step
                     .args
@@ -195,6 +218,17 @@ pub(crate) fn lower(
         Type::Float => format!("vec4f(vec3f({value}),1.0)"),
         Type::Vec2 => format!("vec4f({value},0.0,1.0)"),
         Type::Vec3 => format!("vec4f({value},1.0)"),
+        Type::Mat4 => {
+            // One signed heatmap cell per entry, columns left to right.
+            writeln!(
+                body,
+                "let cell = vec2u(clamp(graph_uv * 4.0,vec2f(0.0),vec2f(3.0)));
+let entry = {value}[cell.x][cell.y];
+let strength = abs(entry)/(1.0+abs(entry));"
+            )
+            .ok()?;
+            "vec4f(mix(vec3f(0.06,0.07,0.09), select(vec3f(1.0,0.38,0.21),vec3f(0.19,0.82,1.0),entry>=0.0),strength),1.0)".into()
+        }
         Type::Color => value.clone(),
         Type::Image => format!("{value}(p)"),
     };

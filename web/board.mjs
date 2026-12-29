@@ -3,6 +3,9 @@ const icons = {
   float: 'M10 4 6 20M18 4l-4 16M4 9h17M3 15h17',
   vec2: 'M5 19 19 5M8 5h11v11',
   vec3: 'M4 18 17 5M8 5h9v9M7 21 20 8',
+  mat4: 'M7 3H3v18h4M17 3h4v18h-4M8 8h1m6 0h1m-8 8h1m6 0h1',
+  camera: 'M3 6h12v12H3zM15 10l6-4v12l-6-4',
+  project_point: 'M12 2v5m0 10v5M2 12h5m10 0h5M20 12a8 8 0 1 1-16 0 8 8 0 0 1 16 0',
   image: 'M4 4h16v16H4zM5 17l6-6 4 4 2-2 3 3',
 
   wgsl: 'M7 7l-5 5 5 5M17 7l5 5-5 5M14 4l-4 16',
@@ -43,6 +46,7 @@ const tone = {
   float: '#7fb9ff',
   vec2: '#c0a0f9',
   vec3: '#dfa3fb',
+  mat4: '#edb57f',
   image: '#79cee4',
 };
 export function typeMark(type) {
@@ -55,6 +59,20 @@ export function typeMark(type) {
 const names = {
   value: '值',
   coordinate: '坐标',
+  position: '位置',
+  forward: '前向',
+  right: '右向',
+  up: '上向',
+  zoom: '缩放（像素）',
+  focal_mm: '等效焦距（mm）',
+  resolution: '合成尺寸',
+  active: '有活动摄影机',
+  view: '视图矩阵',
+  projection: '投影矩阵',
+  view_projection: '视图投影矩阵',
+  matrix: '矩阵',
+  point: '世界坐标',
+  visible: '画面内',
   color: '颜色',
   image: '图像',
   translation: '平移',
@@ -294,6 +312,8 @@ export function board(editor, select, notify, add, draft, pin) {
       head.innerHTML = icon(
         {
           wgsl: 'wgsl',
+          camera: 'camera',
+          project_point: 'project_point',
           gradient: 'gradient',
           time: 'time',
           color: 'color',
