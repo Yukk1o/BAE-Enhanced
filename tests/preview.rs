@@ -4,6 +4,38 @@ use serde_json::{Value, json};
 const PULSE: &[u8] = PULSE_PORTS;
 
 #[test]
+fn layer_preview_keeps_the_branch_and_only_binds_images_when_sampled() {
+    for (bytes, port) in [
+        (INVERT, None),
+        (INVERT, Some(("image", "image"))),
+        (WAVE, None),
+        (PULSE, Some(("pulse", "light"))),
+        (
+            include_bytes!("../examples/published-gradient.baegraph").as_slice(),
+            None,
+        ),
+    ] {
+        let sample = preview(bytes, port).unwrap();
+        let layer = Preview::for_layer(bytes, port).unwrap();
+        assert_eq!(layer.plan, sample.plan);
+        assert_eq!(layer.values, sample.values);
+        assert_eq!(layer.sampled, sample.sampled);
+        assert!(!sample.shader.contains("@binding(1)"));
+        assert_eq!(layer.shader.contains("@binding(1)"), layer.sampled);
+        assert_eq!(layer.shader.contains("@binding(2)"), layer.sampled);
+        assert_eq!(layer.shader == sample.shader, !layer.sampled);
+        assert_eq!(
+            layer.shader.split_once("fn evaluate(").unwrap().1,
+            sample.shader.split_once("fn evaluate(").unwrap().1
+        );
+        assert!(serde_json::to_value(&layer).unwrap().get("plan").is_none());
+        if layer.plan.gradient.is_some() {
+            assert!(Control::ALL.into_iter().all(|c| layer.plan.published(c)));
+        }
+    }
+}
+
+#[test]
 fn monitor_uses_the_desktop_body_and_uniform_slots_for_all_templates() {
     for bytes in [
         PRISM_DIAL,

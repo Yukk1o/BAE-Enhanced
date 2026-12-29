@@ -1,6 +1,6 @@
 //! A transient monitor of one output. It never changes the document or relaxes
 //! validation of the graph used by the host, plugin exporter or save command.
-use crate::{Document, Operation, build_at, parse, wgsl};
+use crate::{Document, Operation, Plan, build_at, parse, wgsl};
 use std::collections::{HashMap, HashSet};
 
 #[derive(Debug, serde::Serialize)]
@@ -10,12 +10,29 @@ pub struct Preview {
     pub values: Vec<[f32; 4]>,
     pub timed: bool,
     pub sampled: bool,
+    /// The isolated branch's controls. Hosts can evaluate published parameters
+    /// without mutating the document or rebuilding the shader each frame.
+    #[serde(skip)]
+    pub plan: Plan,
 }
 
 impl Preview {
     pub const SIZE: [u32; 2] = [960, 540];
     pub const FPS: f32 = 30.;
     pub const UNIFORM_BYTES: usize = (2 + 6 + 220) * 16;
+
+    /// Compile the same monitor against a host image. Only sampled branches
+    /// require extra bindings in group 0. Binding 1 is a float texture (no
+    /// sampler required). Binding 2 is three uniform vec4f rows:
+    /// - image origin in render pixels, texels per render pixel, linear RGB flag
+    /// - texture subregion offset and valid extent in texels
+    /// - alpha mode (0 premultiplied, 1 straight, 2 opaque), then three zeros
+    ///
+    /// The host also fills the first two frame vectors with its render bounds,
+    /// scale, layer time and frame rate, and values[5].xy with full resolution.
+    pub fn for_layer(bytes: &[u8], target: Option<(&str, &str)>) -> Result<Self, String> {
+        build_preview(bytes, target, true)
+    }
 
     /// Only this prefix changes during playback. No shader or graph rebuild.
     pub fn frame([width, height]: [u32; 2], seconds: f32) -> [f32; 8] {
@@ -36,6 +53,14 @@ impl Preview {
 /// `None` selects the graph output. An explicit node id and output key also
 /// work on disconnected branches and drafts with no ColorOutput node.
 pub fn preview(bytes: &[u8], target: Option<(&str, &str)>) -> Result<Preview, String> {
+    build_preview(bytes, target, false)
+}
+
+fn build_preview(
+    bytes: &[u8],
+    target: Option<(&str, &str)>,
+    layer: bool,
+) -> Result<Preview, String> {
     let mut doc = parse(bytes).ok_or("invalid .baegraph document (maximum 256 KiB)")?;
     let root = upstream(&mut doc, target.map(|t| t.0))?;
     for node in &doc.nodes {
@@ -60,6 +85,15 @@ pub fn preview(bytes: &[u8], target: Option<(&str, &str)>) -> Result<Preview, St
         include_str!("math.wgsl"),
         include_str!("preview.wgsl")
     ));
+    let sampled = doc
+        .nodes
+        .iter()
+        .any(|n| matches!(n.operation, Operation::Image { .. }));
+    shader.push_str(if layer && sampled {
+        include_str!("preview_layer.wgsl")
+    } else {
+        include_str!("preview_sample.wgsl")
+    });
     let mut constants = Vec::new();
     wgsl::evaluate(&program, &mut shader, &mut constants, monitor)
         .ok_or("could not emit preview shader")?;
@@ -77,10 +111,8 @@ pub fn preview(bytes: &[u8], target: Option<(&str, &str)>) -> Result<Preview, St
         shader,
         values,
         timed: program.plan.timed,
-        sampled: doc
-            .nodes
-            .iter()
-            .any(|n| matches!(n.operation, Operation::Image { .. })),
+        sampled,
+        plan: program.plan,
     })
 }
 
