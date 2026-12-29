@@ -1,5 +1,5 @@
 //! Lower the checked graph to one WGSL function. No user-provided identifier,
-//! string or numeric literal is interpolated into shader source. Adapted from
+//! string or raw numeric token is copied to shader source. Adapted from
 //! Kilonova motion-graph/compiler.rs (assets/licenses/Kilonova.txt).
 use crate::{ColorOp, MathOp, Operation as Op, Plan, Type};
 use std::fmt::Write;
@@ -27,92 +27,128 @@ impl Compiled {
         let mut body = String::from(
             "\nfn evaluate(p:vec2f)->vec4f {\nlet graph_pos = p-vec2f(u.layer.xy);\nlet graph_uv = graph_pos/max(vec2f(u.layer.zw-u.layer.xy),vec2f(1.0));\n",
         );
-        let mut names: Vec<Vec<String>> = Vec::new();
-        for (i, step) in program.steps.iter().enumerate() {
-            let mut args = step
-                .args
-                .iter()
-                .map(|&(index, row)| names[index][row].as_str());
-            let [a, b, c] = std::array::from_fn(|_| args.next().unwrap_or(""));
-            let op = &step.operation;
-            let expression = match op {
-                Op::Time {} => "u.time".into(),
-                Op::FrameIndex {} => "u.time*u.fps".into(),
-                Op::Resolution {} => "u.values[5].xy".into(),
-                Op::Position {} => "graph_pos/u.scale".into(),
-                Op::Uv {} => "graph_uv".into(),
-                Op::UvMapping {} => format!(
-                    "graph_mapping({a},{b},{c},{},{})",
-                    args.next()?,
-                    args.next()?
-                ),
-                Op::Float { .. } | Op::Vec2 { .. } | Op::Vec3 { .. } | Op::Color { .. } => {
-                    let (v, ty) = op.constant()?;
-                    let slot = shader.constants.len() + 6;
-                    shader.constants.push(v);
-                    let swizzle = match ty {
-                        Type::Float => ".x",
-                        Type::Vec2 => ".xy",
-                        Type::Vec3 => ".xyz",
-                        _ => "",
-                    };
-                    format!("u.values[{slot}]{swizzle}")
-                }
-                Op::CombineVec2 {} => format!("vec2f({a},{b})"),
-                Op::CombineVec3 {} => format!("vec3f({a},{b},{c})"),
-                Op::CombineColor {} => format!("vec4f({a},{b},{c},{})", args.next()?),
-                Op::SplitColor {} | Op::SplitVec2 {} | Op::SplitVec3 {} => {
-                    let len = match op {
-                        Op::SplitColor {} => 4,
-                        Op::SplitVec3 {} => 3,
-                        _ => 2,
-                    };
-                    names.push((0..len).map(|j| format!("{a}[{j}]")).collect());
-                    continue;
-                }
-                Op::Math {
-                    operation,
-                    value_type,
-                } => math(*operation, *value_type, a, b, c),
-                Op::Splat { value_type } => format!("{}({a})", numeric(*value_type)),
-                // An image is a handle. Read it only when the sample coordinate is known.
-                Op::Image { .. } => {
-                    names.push(vec!["graph_input".into()]);
-                    continue;
-                }
-                Op::SampleImage { coordinates } => {
-                    let coord = &program.steps[step.args[1].0].operation;
-                    if op.samples_in_place(coord) {
-                        format!("{a}(p)")
-                    } else if coordinates == "pixels" {
-                        format!("{a}(vec2f(u.layer.xy)+{b}*u.scale)")
-                    } else {
-                        format!("{a}(vec2f(u.layer.xy)+{b}*vec2f(u.layer.zw-u.layer.xy))")
-                    }
-                }
-                Op::Gradient { .. } => format!("mix(u.values[2],u.values[3],graph_factor({a}))"),
-                Op::ColorMath { operation } => match operation {
-                    ColorOp::Mix => format!("mix({a},{b},saturate({c}))"),
-                    ColorOp::Invert => format!("vec4f(vec3f(1.0)-{a}.rgb,{a}.a)"),
-                    ColorOp::Multiply => format!("{a}*{b}"),
-                    ColorOp::Screen => {
-                        format!("vec4f({a}.rgb+{b}.rgb-{a}.rgb*{b}.rgb,{a}.a*{b}.a)")
-                    }
-                    ColorOp::SrgbEncode => format!("vec4f(graph_srgb({a}.rgb),{a}.a)"),
-                    ColorOp::SrgbDecode => format!("vec4f(graph_linear({a}.rgb),{a}.a)"),
-                },
-                Op::ColorOutput {} => {
-                    writeln!(body, "return graph_output({a});\n}}").ok()?;
-                    shader.body = Some(body.into());
-                    return Some(shader);
-                }
-                Op::Parameter { .. } => return None,
-            };
-            writeln!(body, "let v{i} = {expression};").ok()?;
-            names.push(vec![format!("v{i}")]);
-        }
-        None
+        lower(&program, &mut body, Target::Desktop(&mut shader.constants))?;
+        shader.body = Some(body.into());
+        Some(shader)
     }
+}
+
+pub(crate) enum Target<'a> {
+    Desktop(&'a mut Vec<[f32; 4]>),
+    Plugin(&'a std::collections::HashMap<usize, String>),
+}
+
+pub(crate) fn lower(
+    program: &crate::Program,
+    body: &mut String,
+    mut target: Target<'_>,
+) -> Option<()> {
+    let plugin = matches!(target, Target::Plugin(_));
+    let mut names: Vec<Vec<String>> = Vec::new();
+    for (i, step) in program.steps.iter().enumerate() {
+        let mut args = step
+            .args
+            .iter()
+            .map(|&(index, row)| names[index][row].as_str());
+        let [a, b, c] = std::array::from_fn(|_| args.next().unwrap_or(""));
+        let op = &step.operation;
+        let expression = match op {
+            Op::Time {} if plugin => "frame.time".into(),
+            Op::FrameIndex {} if plugin => "frame.time*frame.frame_rate".into(),
+            Op::Resolution {} if plugin => "bae_to_layer(graph_size)".into(),
+            Op::Position {} if plugin => "bae_to_layer(graph_pos)".into(),
+            Op::Time {} => "u.time".into(),
+            Op::FrameIndex {} => "u.time*u.fps".into(),
+            Op::Resolution {} => "u.values[5].xy".into(),
+            Op::Position {} => "graph_pos/u.scale".into(),
+            Op::Uv {} => "graph_uv".into(),
+            Op::UvMapping {} => format!(
+                "graph_mapping({a},{b},{c},{},{})",
+                args.next()?,
+                args.next()?
+            ),
+            Op::Float { .. } | Op::Vec2 { .. } | Op::Vec3 { .. } | Op::Color { .. } => {
+                let (v, ty) = op.constant()?;
+                match &mut target {
+                    Target::Plugin(bindings) => bindings
+                        .get(&i)
+                        .cloned()
+                        .unwrap_or_else(|| crate::plugin::literal(v, ty)),
+                    Target::Desktop(constants) => {
+                        let slot = constants.len() + 6;
+                        constants.push(v);
+                        let swizzle = match ty {
+                            Type::Float => ".x",
+                            Type::Vec2 => ".xy",
+                            Type::Vec3 => ".xyz",
+                            _ => "",
+                        };
+                        format!("u.values[{slot}]{swizzle}")
+                    }
+                }
+            }
+            Op::CombineVec2 {} => format!("vec2f({a},{b})"),
+            Op::CombineVec3 {} => format!("vec3f({a},{b},{c})"),
+            Op::CombineColor {} => format!("vec4f({a},{b},{c},{})", args.next()?),
+            Op::SplitColor {} | Op::SplitVec2 {} | Op::SplitVec3 {} => {
+                let len = match op {
+                    Op::SplitColor {} => 4,
+                    Op::SplitVec3 {} => 3,
+                    _ => 2,
+                };
+                names.push((0..len).map(|j| format!("{a}[{j}]")).collect());
+                continue;
+            }
+            Op::Math {
+                operation,
+                value_type,
+            } => math(*operation, *value_type, a, b, c),
+            Op::Splat { value_type } => format!("{}({a})", numeric(*value_type)),
+            // An image is a handle. Read it only when the sample coordinate is known.
+            Op::Image { .. } => {
+                names.push(vec!["graph_input".into()]);
+                continue;
+            }
+            Op::SampleImage { coordinates } => {
+                let coord = &program.steps[step.args[1].0].operation;
+                if plugin {
+                    if op.samples_in_place(coord) {
+                        "graph_input(input_color)".into()
+                    } else if coordinates == "pixels" {
+                        format!("graph_sample(graph_origin+bae_from_layer({b}))")
+                    } else {
+                        format!("graph_sample(graph_origin+{b}*graph_size)")
+                    }
+                } else if op.samples_in_place(coord) {
+                    format!("{a}(p)")
+                } else if coordinates == "pixels" {
+                    format!("{a}(vec2f(u.layer.xy)+{b}*u.scale)")
+                } else {
+                    format!("{a}(vec2f(u.layer.xy)+{b}*vec2f(u.layer.zw-u.layer.xy))")
+                }
+            }
+            Op::Gradient { .. } if plugin => format!("graph_gradient({a},graph_size)"),
+            Op::Gradient { .. } => format!("mix(u.values[2],u.values[3],graph_factor({a}))"),
+            Op::ColorMath { operation } => match operation {
+                ColorOp::Mix => format!("mix({a},{b},saturate({c}))"),
+                ColorOp::Invert => format!("vec4f(vec3f(1.0)-{a}.rgb,{a}.a)"),
+                ColorOp::Multiply => format!("{a}*{b}"),
+                ColorOp::Screen => {
+                    format!("vec4f({a}.rgb+{b}.rgb-{a}.rgb*{b}.rgb,{a}.a*{b}.a)")
+                }
+                ColorOp::SrgbEncode => format!("vec4f(graph_srgb({a}.rgb),{a}.a)"),
+                ColorOp::SrgbDecode => format!("vec4f(graph_linear({a}.rgb),{a}.a)"),
+            },
+            Op::ColorOutput {} => {
+                writeln!(body, "return graph_output({a});\n}}").ok()?;
+                return Some(());
+            }
+            Op::Parameter { .. } => return None,
+        };
+        writeln!(body, "let v{i} = {expression};").ok()?;
+        names.push(vec![format!("v{i}")]);
+    }
+    None
 }
 fn numeric(ty: Type) -> &'static str {
     match ty {

@@ -5,6 +5,7 @@
 | 想做什么 | 从哪里开始 | 当前支持 |
 |---|---|---|
 | 在原版里用效果 | [时间混色插件](plugins/time-mix) | 安装后可调冷色、暖色和速度，使用原有效果控件 |
+| 把节点图做成原版插件 | [导出器](src/plugin.rs) · [命令行](src/bin/bae-graph.rs) | 生成插件源码或 `.baeplugin`，支持公开参数、时间变化和跨像素采样 |
 | 创建和检查节点图 | [节点核心](src/lib.rs) · [8 个示例](assets/node-graphs) | `.baegraph` 校验、类型检查、排序和桌面 WGSL 生成 |
 | 在 BAE 窗口内连线和预览 | [桌面集成分支](https://github.com/Yukk1o/betterAfterEffects/tree/feat/native-node-graph) | 编辑、撤销、逐层保存、公开渐变参数和关键帧 |
 
@@ -20,7 +21,36 @@ bae plugin install TimeMix.baeplugin
 
 重新打开 BAE，选中纯色层，在效果列表里搜索「时间混色」或 `Time Mix`。把速度设为 `0`，画面停在冷色。调到 `1` 并播放时间线，画面在冷暖两色之间往返。将工程交给其他人时，也请提供相同的插件包。需要移除时可运行 `bae plugin remove io.github.yukk1o.time-mix`，使用该效果的工程仍需要它才能正常渲染。
 
-这个示例是根据[时间混色节点图](assets/node-graphs/time-mix.baegraph)手工编写的原版插件。节点图自动导出仍在开发计划中。原版安装此插件后可以使用该效果，编辑完整连线目前需要桌面集成版。
+这是手写的 0.1.0 版。下面可以从相同的节点图生成 0.2.0 版。两者共享插件 ID 和效果 ID，安装新版会更新同一个插件。
+
+## 导出节点图
+
+在仓库根目录使用 Rust 工具链构建 `bae-graph`。下面的示例把[可调渐变](examples/published-gradient.baegraph)的两种颜色、两个位置和衰减值导出为原版效果控件。
+
+```sh
+cargo build --locked --release --bin bae-graph
+target/release/bae-graph export examples/published-gradient.baegraph -o Gradient.baeplugin
+bae plugin install Gradient.baeplugin
+```
+
+`export` 调用 BAE 自带的 `plugin pack` 校验和打包。可用 `--bae "完整路径/bae.exe"` 或环境变量 `BAE_EXE` 指定程序，默认从 PATH 查找 `bae`。导出不会自动安装，也不会覆盖已有文件。原版用户只需安装生成的插件。原生节点实例、工程关键帧和完整连线不会随插件导出，请保留节点源文件。
+
+没有安装 BAE 时，用 `source` 将清单、WGSL 和中文翻译写入新目录。此步骤只做节点图和导出配置校验，发布前需用目标 BAE 检查。波浪扭曲要放在有画面内容的图层或光波效果之后。
+
+```sh
+target/release/bae-graph source assets/node-graphs/wave.baegraph -o Wave
+bae plugin check Wave
+```
+
+### 为常量设置效果控件
+
+图内已公开的渐变参数会自动导出。其他常量默认固定。可用[时间混色配置](examples/time-mix.export.json)给颜色和浮点常量指定参数。配置里的 `node` 指向节点 ID，`id` 是工程保存的参数编号。浮点参数需要 `range`，`multiplier` 为 `true` 时控件默认值为 1，按倍率调整原常量。
+
+```sh
+target/release/bae-graph export assets/node-graphs/time-mix.baegraph --profile examples/time-mix.export.json -o TimeMix-v2.baeplugin
+```
+
+本地试用默认从图 ID 派生插件 ID，效果 ID 为 `graph`，版本为 `0.1.0`。发布自己的效果时用 `--id com.example.glow --version 1.0.0` 或配置文件指定身份。命令行优先。复制节点图做另一款效果时要分配新的插件 ID。升级同一效果时保持插件 ID、`effect_id`、参数编号和类型稳定，递增版本号。含渐变的图保留编号 1 到 5，依次对应起始色、结束色、起点、终点和衰减。
 
 ## 在桌面集成版中编辑节点图
 

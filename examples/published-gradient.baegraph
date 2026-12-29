@@ -1,0 +1,302 @@
+{
+  "format": "baegraph",
+  "format_version": 2,
+  "id": "published_gradient",
+  "name": "可调渐变",
+  "english_name": "Adjustable Gradient",
+  "working_space": "srgb",
+  "alpha_mode": "straight",
+  "nodes": [
+    {
+      "id": "uv",
+      "version": 1,
+      "operation": {
+        "kind": "uv"
+      },
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "id": "gradient",
+      "version": 1,
+      "operation": {
+        "kind": "gradient",
+        "mode": "linear"
+      },
+      "position": [
+        280,
+        0
+      ],
+      "input_defaults": {
+        "start": {
+          "type": "vec2",
+          "value": [
+            0,
+            0.5
+          ]
+        },
+        "end": {
+          "type": "vec2",
+          "value": [
+            1,
+            0.5
+          ]
+        },
+        "falloff": {
+          "type": "float",
+          "value": 1
+        },
+        "a": {
+          "type": "color",
+          "value": [
+            0.1,
+            0.3,
+            0.8,
+            1
+          ]
+        },
+        "b": {
+          "type": "color",
+          "value": [
+            0.95,
+            0.45,
+            0.15,
+            1
+          ]
+        }
+      }
+    },
+    {
+      "id": "output",
+      "version": 1,
+      "operation": {
+        "kind": "color_output"
+      },
+      "position": [
+        560,
+        0
+      ]
+    },
+    {
+      "id": "public_a",
+      "version": 1,
+      "position": [
+        0,
+        100
+      ],
+      "operation": {
+        "kind": "parameter",
+        "parameter": "a"
+      }
+    },
+    {
+      "id": "public_b",
+      "version": 1,
+      "position": [
+        0,
+        200
+      ],
+      "operation": {
+        "kind": "parameter",
+        "parameter": "b"
+      }
+    },
+    {
+      "id": "public_start",
+      "version": 1,
+      "position": [
+        0,
+        300
+      ],
+      "operation": {
+        "kind": "parameter",
+        "parameter": "start"
+      }
+    },
+    {
+      "id": "public_end",
+      "version": 1,
+      "position": [
+        0,
+        400
+      ],
+      "operation": {
+        "kind": "parameter",
+        "parameter": "end"
+      }
+    },
+    {
+      "id": "public_falloff",
+      "version": 1,
+      "position": [
+        0,
+        500
+      ],
+      "operation": {
+        "kind": "parameter",
+        "parameter": "falloff"
+      }
+    }
+  ],
+  "connections": [
+    {
+      "from": {
+        "node": "uv",
+        "port": "value"
+      },
+      "to": {
+        "node": "gradient",
+        "port": "coordinate"
+      }
+    },
+    {
+      "from": {
+        "node": "gradient",
+        "port": "color"
+      },
+      "to": {
+        "node": "output",
+        "port": "color"
+      }
+    },
+    {
+      "from": {
+        "node": "public_a",
+        "port": "value"
+      },
+      "to": {
+        "node": "gradient",
+        "port": "a"
+      }
+    },
+    {
+      "from": {
+        "node": "public_b",
+        "port": "value"
+      },
+      "to": {
+        "node": "gradient",
+        "port": "b"
+      }
+    },
+    {
+      "from": {
+        "node": "public_start",
+        "port": "value"
+      },
+      "to": {
+        "node": "gradient",
+        "port": "start"
+      }
+    },
+    {
+      "from": {
+        "node": "public_end",
+        "port": "value"
+      },
+      "to": {
+        "node": "gradient",
+        "port": "end"
+      }
+    },
+    {
+      "from": {
+        "node": "public_falloff",
+        "port": "value"
+      },
+      "to": {
+        "node": "gradient",
+        "port": "falloff"
+      }
+    }
+  ],
+  "public_parameters": [
+    {
+      "id": "a",
+      "name": "起始颜色",
+      "english_name": "Start Color",
+      "animatable": true,
+      "value_type": "color",
+      "default": [
+        0.1,
+        0.3,
+        0.8,
+        1
+      ],
+      "min": 0,
+      "max": 1,
+      "step": 0.001,
+      "units": ""
+    },
+    {
+      "id": "b",
+      "name": "结束颜色",
+      "english_name": "End Color",
+      "animatable": true,
+      "value_type": "color",
+      "default": [
+        0.95,
+        0.45,
+        0.15,
+        1
+      ],
+      "min": 0,
+      "max": 1,
+      "step": 0.001,
+      "units": ""
+    },
+    {
+      "id": "start",
+      "name": "起点位置",
+      "english_name": "Start Point",
+      "animatable": true,
+      "value_type": "vec2",
+      "default": [
+        0,
+        0.5,
+        0,
+        0
+      ],
+      "min": -1000000.0,
+      "max": 1000000.0,
+      "step": 0.001,
+      "units": ""
+    },
+    {
+      "id": "end",
+      "name": "终点位置",
+      "english_name": "End Point",
+      "animatable": true,
+      "value_type": "vec2",
+      "default": [
+        1,
+        0.5,
+        0,
+        0
+      ],
+      "min": -1000000.0,
+      "max": 1000000.0,
+      "step": 0.001,
+      "units": ""
+    },
+    {
+      "id": "falloff",
+      "name": "渐变衰减",
+      "english_name": "Gradient Falloff",
+      "animatable": true,
+      "value_type": "float",
+      "default": [
+        1,
+        0,
+        0,
+        0
+      ],
+      "min": 0.001,
+      "max": 1000,
+      "step": 0.001,
+      "units": ""
+    }
+  ]
+}

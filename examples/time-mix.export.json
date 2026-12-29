@@ -1,0 +1,10 @@
+{
+  "id": "io.github.yukk1o.time-mix",
+  "effect_id": "pulse",
+  "version": "0.2.0",
+  "controls": [
+    {"node": "cold", "id": 1, "name": "冷色", "english_name": "Cold Color"},
+    {"node": "warm", "id": 2, "name": "暖色", "english_name": "Warm Color"},
+    {"node": "rate", "id": 3, "name": "速度", "english_name": "Speed", "range": [0, 10], "multiplier": true}
+  ]
+}

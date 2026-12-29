@@ -30,6 +30,16 @@ cargo test --locked -p bae-motion -p bae-ui-motion -p bae-shell --lib node_graph
 
 ## 兼容性记录
 
+- 在不含节点编辑器的 Windows BAE 0.2.5 本地构建上安装 9 个自动生成的插件。构建含效果控件右键菜单改动。对照桌面集成版测试默认工程和 32 bpc 线性 sRGB 工程，30 fps 下取第 15 帧全分辨率、第 0 帧半分辨率和第 30 帧四分之一分辨率。54 组 8 位 RGBA 预览中 40 组完全一致，光波、UV 映射和波浪扭曲部分像素的 RGB 最大差值为 1，Alpha 一致。预览不代表浮点缓冲逐位相同。
+- 在上述构建中逐项调整可调渐变的 5 个参数和时间混色的 3 个参数，均改变输出。用自动生成的时间混色 0.2.0 渲染原手写版示例工程，前 31 帧与原插件输出一致。
 - 在 Windows 上使用不含节点编辑器的 BAE 0.2.5 本地构建验证了 `plugins/time-mix` 的检查、打包、安装与渲染。这个构建另含效果控件右键菜单改动。速度为 1、30 fps 时，第 15 帧与桌面集成版节点图的 960 × 540 RGBA 输出一致。
 - 渐变、时间混色和波浪扭曲的第 15 帧与提取核心前的输出逐像素一致。此检查针对开发版本，未涵盖所有平台和所有节点组合。
 - 对上游 `dev` 的 `202ae04276b3ecad2a275c6d63e85094b504a164` 预演 Git 合并，节点提交和完整桌面分支均没有文本冲突。未构建合并后的版本。更新上游后需重新检查菜单顺序、命令注册和渲染结果。
+
+### 复测插件渲染
+
+[双宿主测试](tests/compare_hosts.py)需要 Python、Pillow 和两个支持标准输入输出 MCP 的 BAE 构建。脚本为两个宿主分别创建临时 `BAE_HOME`，自动导出、安装、应用和渲染示例。每组要求 RGB 各通道最大差值不超过 1，Alpha 完全一致。将下面的程序路径替换为本机构建路径。
+
+```sh
+python tests/compare_hosts.py --compiler target/release/bae-graph --bae /path/to/bae --enhanced /path/to/enhanced/bae
+```

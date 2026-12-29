@@ -6,6 +6,7 @@
 use serde::Deserialize;
 use serde_json::Value;
 use std::collections::{HashMap, HashSet, VecDeque};
+pub mod plugin;
 mod ports;
 mod wgsl;
 pub use ports::{ColorOp, MathOp, Operation, Ports, Type};
@@ -287,11 +288,20 @@ pub fn compile(bytes: &[u8]) -> Option<Plan> {
 /// Check every edge before sorting. Acyclic + one sink implies all nodes
 /// contribute to the output. A disconnected cycle still fails the count check.
 pub fn program(bytes: &[u8]) -> Option<Program> {
-    use Operation as Op;
+    Some(build(&parse(bytes)?)?.0)
+}
+
+fn parse(bytes: &[u8]) -> Option<Document> {
     if bytes.len() > 256 * 1024 {
         return None;
     }
-    let doc: Document = serde_json::from_slice(bytes).ok()?;
+    serde_json::from_slice(bytes).ok()
+}
+
+// Node indices can differ from instruction indices due to folded controls
+// and synthetic constants for unconnected mapping inputs.
+fn build(doc: &Document) -> Option<(Program, Vec<Option<usize>>)> {
+    use Operation as Op;
     let n = doc.nodes.len();
     if doc.format != "baegraph"
         || !(1..=3).contains(&doc.format_version)
@@ -499,5 +509,5 @@ pub fn program(bytes: &[u8]) -> Option<Program> {
             }
         }
     }
-    (visited == n).then_some(Program { plan, steps })
+    (visited == n).then_some((Program { plan, steps }, order))
 }
