@@ -21,9 +21,9 @@ pub(crate) fn compile(
     bindings: &[(&str, usize, &str)],
     clock: &'static str,
     expected: usize,
-) -> Result<(String, bool)> {
+) -> std::result::Result<(String, bool), String> {
     if source.len() > 2048 || !source.is_ascii() {
-        return Err("WGSL expects up to 2048 ASCII bytes");
+        return Err("WGSL expects up to 2048 ASCII bytes".into());
     }
     let mut p = Parser {
         rest: source,
@@ -32,17 +32,29 @@ pub(crate) fn compile(
         timed: false,
         budget: 128,
     };
-    let term = p.expr(0, 0)?;
+    let diagnostic = |msg: &str, rest: &str| {
+        let before = &source[..source.len() - rest.len()];
+        let line = 1 + before.matches('\n').count();
+        let column = 1 + before.rsplit('\n').next().unwrap_or_default().len();
+        format!("{line}:{column}: {msg}")
+    };
+    let term = p.expr(0, 0).map_err(|e| diagnostic(e, p.rest))?;
     if !p.rest.trim().is_empty() {
-        return Err("expected a single WGSL expression without semicolon");
+        return Err(diagnostic(
+            "expected a single WGSL expression without semicolon",
+            p.rest.trim_start(),
+        ));
     }
     if term.width != expected {
-        return Err(match expected {
-            1 => "WGSL output must be f32",
-            2 => "WGSL output must be vec2f",
-            3 => "WGSL output must be vec3f",
-            _ => "WGSL output must be vec4f",
-        });
+        return Err(diagnostic(
+            match expected {
+                1 => "WGSL output must be f32",
+                2 => "WGSL output must be vec2f",
+                3 => "WGSL output must be vec3f",
+                _ => "WGSL output must be vec4f",
+            },
+            source.trim_start(),
+        ));
     }
     Ok((term.code, p.timed))
 }
@@ -112,6 +124,7 @@ impl<'a> Parser<'a> {
                 code: format!("{num:?}f"),
             }
         } else {
+            let start = self.rest;
             let name = self.take(|b| b.is_ascii_alphanumeric() || b == b'_');
             match name {
                 "uv" => Term {
@@ -131,7 +144,10 @@ impl<'a> Parser<'a> {
                         .bindings
                         .iter()
                         .find(|(key, _, _)| *key == name)
-                        .ok_or("unknown WGSL input or identifier")?;
+                        .ok_or_else(|| {
+                        self.rest = start;
+                        "unknown WGSL input or identifier"
+                    })?;
                     Term {
                         width,
                         code: code.into(),

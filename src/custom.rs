@@ -12,12 +12,26 @@ pub enum PortValue {
     Color([f32; 4]),
 }
 
+#[derive(Default, Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WgslControl {
+    #[default]
+    Slider,
+    Angle,
+    Checkbox,
+    Popup,
+}
+
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct WgslInput {
     pub key: String,
     #[serde(rename = "type")]
     pub ty: Type,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub control: Option<WgslControl>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub choices: Option<Vec<String>>,
     pub default: Option<PortValue>,
     pub range: Option<[f32; 2]>,
     pub name: Option<String>,
@@ -99,7 +113,11 @@ impl WgslInput {
             )
         };
         if self.id.is_some_and(|v| v == 0 || v > i32::MAX as u32)
-            || self.range.is_some() && self.ty != Type::Float
+            || self.control.is_some() && self.ty != Type::Float
+            || self.range.is_some()
+                && (self.ty != Type::Float
+                    || self.control.unwrap_or_default() != WgslControl::Slider)
+            || self.choices.is_some() && self.control != Some(WgslControl::Popup)
             || [&self.name, &self.english_name]
                 .into_iter()
                 .flatten()
@@ -108,7 +126,7 @@ impl WgslInput {
             return Err(invalid());
         }
         let Some(op) = self.constant() else {
-            if self.expose == Some(true) || self.range.is_some() {
+            if self.expose == Some(true) || self.range.is_some() || self.control.is_some() {
                 return Err(format!("WGSL input '{}' needs a default", self.key));
             }
             return Ok(());
@@ -119,6 +137,27 @@ impl WgslInput {
             || ty == Type::Color && v.iter().any(|x| !(0.0..=1.).contains(x))
         {
             return Err(invalid());
+        }
+        match self.control.unwrap_or_default() {
+            WgslControl::Checkbox if v[0] != 0. && v[0] != 1. => {
+                return Err(format!("{}: checkbox default must be 0 or 1", self.key));
+            }
+            WgslControl::Popup => {
+                let choices = self.choices.as_deref().unwrap_or_default();
+                if choices.is_empty()
+                    || choices
+                        .iter()
+                        .any(|s| s.trim().is_empty() || s.chars().any(char::is_control))
+                    || v[0].fract() != 0.
+                    || !(1..=choices.len()).contains(&(v[0] as usize))
+                {
+                    return Err(format!(
+                        "{}: popup needs labels and a 1-based default",
+                        self.key
+                    ));
+                }
+            }
+            _ => {}
         }
         if let Some([lo, hi]) = self.range
             && (!lo.is_finite() || !hi.is_finite() || lo >= hi || !(lo..=hi).contains(&v[0]))

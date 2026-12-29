@@ -1,6 +1,6 @@
 //! Export a validated graph to a standalone BAE API 1.0 effect. This module
 //! does not need a filesystem, a BAE installation or a graphics device.
-use crate::{Control, Operation, Type, build, parse, wgsl};
+use crate::{Control, Operation, Type, WgslControl, build, parse, wgsl};
 use serde::Deserialize;
 use std::collections::{HashMap, HashSet};
 use std::fmt::Write;
@@ -331,8 +331,29 @@ fn graph_sample(p:vec2f)->vec4f {
                 .operation
                 .constant()
                 .ok_or("missing WGSL default")?;
+            let control = port.control.unwrap_or_default();
             let fields = match ty {
-                Type::Float => float_param(v[0], port.limits(v[0]))?,
+                Type::Float => match control {
+                    WgslControl::Slider => float_param(v[0], port.limits(v[0]))?,
+                    WgslControl::Angle => format!("type = \"angle\"\ndefault = {:?}", v[0]),
+                    WgslControl::Checkbox => {
+                        format!("type = \"checkbox\"\ndefault = {}", v[0] != 0.)
+                    }
+                    WgslControl::Popup => {
+                        let choices = port
+                            .choices
+                            .as_ref()
+                            .ok_or("missing choices")?
+                            .iter()
+                            .map(|s| quoted(s))
+                            .collect::<Result<Vec<_>, _>>()?
+                            .join(", ");
+                        format!(
+                            "type = \"popup\"\ndefault = {}\nchoices = [{choices}]",
+                            v[0] as usize
+                        )
+                    }
+                },
                 Type::Color => color_param(v),
                 Type::Vec2 => format!(
                     "type = \"point\"\ndefault = {:?}\nrelative = false",
@@ -349,6 +370,9 @@ fn graph_sample(p:vec2f)->vec4f {
             let arg = source.param(id, en, zh, &fields)?;
             // BAE scales point controls by the current render scale.
             let expr = match ty {
+                Type::Float if matches!(control, WgslControl::Checkbox | WgslControl::Popup) => {
+                    format!("f32({arg})")
+                }
                 Type::Vec2 => format!("bae_to_layer({arg})"),
                 Type::Vec3 => format!("vec3f(bae_to_layer({arg}.xy),bae_to_layer({arg}.zz).x)"),
                 _ => arg,
@@ -357,6 +381,7 @@ fn graph_sample(p:vec2f)->vec4f {
             source.wgsl_controls.push(serde_json::json!({
                 "node": node.id, "port": port.key, "id": id, "type": ty,
                 "name": zh, "english_name": en, "default": port.default,
+                "control": if ty==Type::Float {Some(control)} else {None},
             }));
         }
     }

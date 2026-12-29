@@ -111,3 +111,27 @@ fn reject_invalid_port_definitions_before_lowering() {
         assert!(plugin(&g).is_err());
     }
 }
+
+#[test]
+fn scalar_controls_match_the_bae_shader_abi() {
+    let mut g: Value =
+        serde_json::from_slice(include_bytes!("../examples/prism-dial.baegraph")).unwrap();
+    let src = plugin(&g).unwrap();
+    for kind in ["angle", "checkbox", "popup", "float"] {
+        assert!(src.manifest.contains(&format!("type = \"{kind}\"")));
+    }
+    assert!(src.manifest.contains("default = false"));
+    for key in ["flip", "bands"] {
+        assert!(
+            src.shader
+                .contains(&format!("f32(params.p{})", ids(&src)[key]))
+        );
+    }
+    for (i, v) in [(1, 2.0), (2, 0.), (2, 1.5), (2, 4.)] {
+        let mut copy = g.clone();
+        copy["nodes"][0]["operation"]["inputs"][i]["default"] = json!(v);
+        assert!(plugin(&copy).is_err());
+    }
+    g["nodes"][0]["operation"]["outputs"][1]["expression"] = json!("1.0 +\n  missing");
+    assert!(plugin(&g).unwrap_err().contains("'amount': 2:3:"));
+}

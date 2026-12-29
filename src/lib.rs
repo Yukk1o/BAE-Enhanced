@@ -7,7 +7,7 @@ use serde::Deserialize;
 use serde_json::Value;
 use std::collections::{HashMap, HashSet, VecDeque};
 mod custom;
-pub use custom::{PortValue, WgslInput, WgslOutput};
+pub use custom::{PortValue, WgslControl, WgslInput, WgslOutput};
 mod expression;
 pub mod plugin;
 mod ports;
