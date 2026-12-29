@@ -1,5 +1,6 @@
 use bae_graph_core::{
-    CAMERA_TARGET, Compiled, Operation, PRISM_DIAL, Preview, camera, compile, plugin, preview,
+    CAMERA_GRID, CAMERA_TARGET, Compiled, Operation, PRISM_DIAL, Preview, camera, compile, plugin,
+    preview,
 };
 use serde_json::{Value, json};
 
@@ -36,6 +37,22 @@ fn live_scene_is_separate_from_time_and_static_plugin_export() {
     let normal = preview(PRISM_DIAL, None).unwrap();
     assert!(!normal.plan.camera && !normal.shader.contains("camera_projection"));
     assert!(normal.values.len() < camera::SLOT);
+}
+
+#[test]
+fn grid_template_shares_the_camera_across_ray_and_ground_previews() {
+    let graph = Compiled::new(CAMERA_GRID).unwrap();
+    assert!(graph.plan.camera && !graph.plan.timed);
+    assert_eq!(graph.controls.len(), 5);
+    for port in [("rays", "dir"), ("ground", "coord")] {
+        let pass = Preview::for_layer(CAMERA_GRID, Some(port)).unwrap();
+        assert!(pass.plan.camera && !pass.sampled);
+        assert!(pass.shader.contains("camera_forward"));
+        assert_eq!(
+            &pass.values[camera::SLOT..],
+            &camera::default_values(Preview::SIZE)
+        );
+    }
 }
 
 #[test]

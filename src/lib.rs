@@ -35,6 +35,7 @@ pub const RIPPLES: &[u8] = include_bytes!("../assets/node-graphs/ripples.baegrap
 pub const PULSE_PORTS: &[u8] = include_bytes!("../examples/pulse-ports.baegraph");
 pub const PRISM_DIAL: &[u8] = include_bytes!("../examples/prism-dial.baegraph");
 pub const CAMERA_TARGET: &[u8] = include_bytes!("../examples/camera-target.baegraph");
+pub const CAMERA_GRID: &[u8] = include_bytes!("../examples/camera-grid.baegraph");
 pub const FORMAT_VERSION: u32 = 6;
 
 /// Gradient in normalized layer coordinates and straight sRGB.
