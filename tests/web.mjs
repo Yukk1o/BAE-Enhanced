@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { compiler } from '../_site/compiler.mjs';
 import { templates, loadTemplate } from '../_site/graph.mjs';
 import { editor } from '../_site/editor.mjs';
+import { prepareFrames } from '../_site/preview.mjs';
 import { tools } from '../_site/tools.mjs';
 
 const core = await compiler(await readFile('_site/graph.wasm'));
@@ -53,6 +54,12 @@ assert.equal(
 assert.ok((await call('plugin_export')).error);
 assert.match(app.preview().shader, /fn drawn_fs/);
 assert.throws(() => app.preview(['custom', 'color']), /missing inputs/);
+const gpu = { prepare: async (frame) => frame };
+const unwired = await prepareFrames(app, gpu, ['custom', 'color'], undefined, true);
+assert.equal(unwired.branch.status, 'rejected');
+assert.deepEqual(unwired.final, app.preview());
+const direct = await prepareFrames(app, gpu, [], undefined, true);
+assert.equal(direct.branch.value, direct.final);
 await call('node_connect', {
   from: { node: 'mix', port: 'color' },
   to: { node: 'custom', port: 'color' },
@@ -92,6 +99,20 @@ assert.doesNotMatch(app.preview().shader, /params\.p/);
 const request = { seconds: 1, output: { node: 'pulse', port: 'amount' }, divisor: 4 };
 assert.deepEqual(await call('graph_preview', request), { ...request, png: 'mock' });
 const mask = app.preview(['pulse', 'amount']);
+const brokenSink = await prepareFrames(
+  app,
+  {
+    async prepare(frame) {
+      if (frame.shader !== mask.shader) throw Error('sink pipeline failed');
+      return frame;
+    },
+  },
+  ['pulse', 'amount'],
+  undefined,
+  true,
+);
+assert.deepEqual(brokenSink.branch.value, mask);
+assert.equal(brokenSink.final, undefined);
 assert.match(mask.shader, /graph_output\(vec4f\(vec3f\(/);
 const transient = app.preview(['pulse', 'amount'], { id: 'pulse', key: 'rate', value: 3.75 });
 assert.equal(mask.shader, transient.shader);

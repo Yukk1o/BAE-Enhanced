@@ -1,3 +1,13 @@
+// A new, unwired node can fail while Color Output still renders, or vice
+// versa. Isolate synchronous graph errors as well as GPU rejections.
+export async function prepareFrames(app, gpu, port, edit, hasSink) {
+  const prepare = async (target) => gpu.prepare(app.preview(target, edit));
+  const jobs = [prepare(port)];
+  if (port.length && hasSink) jobs.push(prepare([]));
+  const [branch, sink] = await Promise.allSettled(jobs);
+  return { branch, final: port.length ? sink?.value : branch.value };
+}
+
 // The native monitor and WebGPU consume exactly the same WGSL, constants and
 // 32-byte frame header. Each pipeline keeps the same bind group while scrubbing.
 export async function renderer(canvas, lost) {

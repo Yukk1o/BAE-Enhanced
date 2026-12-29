@@ -1,6 +1,6 @@
 import { $, icon } from './board.mjs';
 import { title, visible } from './graph.mjs';
-import { renderer } from './preview.mjs';
+import { prepareFrames, renderer } from './preview.mjs';
 
 export function monitor(app) {
   const canvas = $('preview'),
@@ -52,9 +52,10 @@ export function monitor(app) {
     const seconds = Number(seek.value),
       divisor = Number(scale.value);
     $('time').textContent = seconds.toFixed(2) + ' s';
-    if (!gpu || !current) return;
-    gpu.draw(current, seconds, divisor);
+    if (!gpu) return;
     if (finalFrame && $('mini')) gpu.draw(finalFrame, seconds, 4, $('mini'));
+    if (!current) return;
+    gpu.draw(current, seconds, divisor);
     if ($('draft-preview')) gpu.draw(current, seconds, 4, $('draft-preview'));
     hasFrame = true;
     $('resolution').textContent = `${canvas.width} × ${canvas.height}`;
@@ -116,25 +117,20 @@ export function monitor(app) {
       }
       if (edit?.error) throw Error(edit.error);
       const port = target();
-      const next = await gpu.prepare(app.preview(port, edit));
+      const { branch, final } = await prepareFrames(app, gpu, port, edit, !!$('mini'));
       if (ticket !== sequence) return;
-      let final = next;
-      // The thumbnail on Color Output always represents the actual sink.
-      if (port.length) {
-        try {
-          final = await gpu.prepare(app.preview([], edit));
-        } catch {
-          final = undefined;
-        }
-      }
-      if (ticket !== sequence) return;
-      current = next;
       finalFrame = final;
-      if (!next.timed) stop();
-      play.disabled = !next.timed;
+      if (branch.status === 'rejected') {
+        report(branch.reason.message);
+        paint();
+        return;
+      }
+      current = branch.value;
+      if (!current.timed) stop();
+      play.disabled = !current.timed;
       paint();
       const note = [];
-      if (next.sampled) note.push('示例输入');
+      if (current.sampled) note.push('示例输入');
       if (output.value === 'follow' && port.length) note.push(port.join('.'));
       if (edit) note.push('草稿');
       hint(note.join(' · '));
@@ -173,6 +169,7 @@ export function monitor(app) {
       stop();
       hasFrame = false;
       current = undefined;
+      finalFrame = undefined;
       hint('正在编译预览…');
     }
     options(mode === 'load');

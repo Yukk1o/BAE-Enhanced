@@ -28,6 +28,19 @@ cargo test --locked -p bae-motion -p bae-ui-motion -p bae-shell --lib node_graph
 
 更新核心时，先在本仓库验证模板和编译结果，再将公开提交的完整哈希填入桌面 `crates/bae-model/Cargo.toml` 的 `bae-graph-core.rev`，同步 `Cargo.lock`。本地绝对路径不进入提交。
 
+## GPU 实时预览
+
+[桌面分支 e301fa935](https://github.com/Yukk1o/betterAfterEffects/commit/e301fa935bc289223513cfe0f95380b08c0302b2) 锁定[核心 f7e3aa0](https://github.com/Yukk1o/BAE-Enhanced/commit/f7e3aa09f9dcce097881c300bd597be1f1263dad)。从「窗口 → 节点图」选择「脉冲光环」，右键 `amount` 查看灰度遮罩。此时「颜色输出」节点仍应显示彩色结果。用法和预览范围见[实时预览](WEB.md#实时预览)。
+
+从网页导出「脉冲光环」和「棱镜旋钮」两个插件，在带有效果控件右键菜单、不含节点编辑器的 Windows BAE 0.2.5 本地构建中安装。以 30 fps 分别对比第 15 帧的 960 × 540、第 0 帧的 480 × 270 和第 30 帧的 240 × 135。以下结果来自 8 位 RGBA 输出。
+
+| 对比 | 工程 | 组数 | RGB 最大绝对差 | Alpha 最大绝对差 |
+|---|---|---|---|---|
+| 增强版图层效果与插件 | 默认、32 bpc 线性 sRGB | 12 | 1 | 0 |
+| WebGPU 最终预览与插件 | 默认 | 6 | 1 | 0 |
+
+两个示例均为生成器。依赖图层输入的滤镜在编辑器中使用内置测试图，实际素材、前序效果和关键帧需在合成窗口检查。
+
 ## 兼容性记录
 
 - 在不含节点编辑器的 Windows BAE 0.2.5 本地构建上安装 9 个自动生成的插件。构建含效果控件右键菜单改动。对照桌面集成版测试默认工程和 32 bpc 线性 sRGB 工程，30 fps 下取第 15 帧全分辨率、第 0 帧半分辨率和第 30 帧四分之一分辨率。54 组 8 位 RGBA 预览中 40 组完全一致，光波、UV 映射和波浪扭曲部分像素的 RGB 最大差值为 1，Alpha 一致。预览不代表浮点缓冲逐位相同。
