@@ -35,6 +35,14 @@ async function call(key, args) {
 assert.equal(Object.keys(api).length, 17);
 for (const name of Object.keys(templates)) {
   assert.equal((await call('graph_template', { name })).valid, true, name);
+  if (name === 'camera-grid') {
+    const result = await call('graph_validate');
+    assert.ok(result.nativeOnly);
+    assert.equal(result.controlCount, 5);
+    assert.match(app.preview().shader, /camera_forward/);
+    assert.equal(app.preview().timed, false);
+    continue;
+  }
   if (name === 'camera-target') {
     const result = await call('graph_validate');
     assert.ok(result.nativeOnly);

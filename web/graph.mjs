@@ -2,6 +2,7 @@ export const templates = {
   dusk: '暮光渐变',
   'prism-dial': '棱镜旋钮 · WGSL',
   'camera-target': '摄影机追踪标记 · 增强版',
+  'camera-grid': '摄影机透视网格 · 增强版',
   'pulse-ports': '脉冲光环 · WGSL',
   aurora: '极光 · WGSL',
   'compact-gradient': '三节点渐变',
