@@ -1,0 +1,12 @@
+[package]
+name = "bae-graph-core"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+repository = "https://github.com/Yukk1o/BAE-Enhanced"
+description = "Headless image graph validator and shader compiler for BAE Enhanced"
+publish = false
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

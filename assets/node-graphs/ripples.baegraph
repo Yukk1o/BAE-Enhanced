@@ -1,0 +1,493 @@
+{
+  "format": "baegraph",
+  "format_version": 2,
+  "id": "ripples",
+  "name": "光波",
+  "english_name": "Ripples",
+  "working_space": "srgb",
+  "alpha_mode": "straight",
+  "nodes": [
+    {
+      "id": "pos",
+      "operation": {
+        "kind": "position"
+      },
+      "version": 1,
+      "position": [
+        0,
+        300
+      ]
+    },
+    {
+      "id": "center",
+      "operation": {
+        "kind": "vec2",
+        "value": [
+          382,
+          264
+        ]
+      },
+      "version": 1,
+      "position": [
+        0,
+        400
+      ]
+    },
+    {
+      "id": "offset",
+      "operation": {
+        "kind": "math",
+        "operation": "subtract",
+        "value_type": "vec2"
+      },
+      "version": 1,
+      "position": [
+        235,
+        300
+      ]
+    },
+    {
+      "id": "radius",
+      "operation": {
+        "kind": "math",
+        "operation": "length",
+        "value_type": "vec2"
+      },
+      "version": 1,
+      "position": [
+        470,
+        300
+      ]
+    },
+    {
+      "id": "width",
+      "operation": {
+        "kind": "float",
+        "value": 42
+      },
+      "version": 1,
+      "position": [
+        470,
+        400
+      ]
+    },
+    {
+      "id": "radians",
+      "operation": {
+        "kind": "math",
+        "operation": "divide",
+        "value_type": "float"
+      },
+      "version": 1,
+      "position": [
+        705,
+        300
+      ]
+    },
+    {
+      "id": "clock",
+      "operation": {
+        "kind": "time"
+      },
+      "version": 1,
+      "position": [
+        470,
+        550.0
+      ]
+    },
+    {
+      "id": "speed",
+      "operation": {
+        "kind": "float",
+        "value": 1.5707963267948966
+      },
+      "version": 1,
+      "position": [
+        470,
+        650.0
+      ]
+    },
+    {
+      "id": "travel",
+      "operation": {
+        "kind": "math",
+        "operation": "multiply",
+        "value_type": "float"
+      },
+      "version": 1,
+      "position": [
+        705,
+        550.0
+      ]
+    },
+    {
+      "id": "angle",
+      "operation": {
+        "kind": "math",
+        "operation": "subtract",
+        "value_type": "float"
+      },
+      "version": 1,
+      "position": [
+        940,
+        300
+      ]
+    },
+    {
+      "id": "wave",
+      "operation": {
+        "kind": "math",
+        "operation": "cos",
+        "value_type": "float"
+      },
+      "version": 1,
+      "position": [
+        1175,
+        300
+      ]
+    },
+    {
+      "id": "soft",
+      "operation": {
+        "kind": "math",
+        "operation": "abs",
+        "value_type": "float"
+      },
+      "version": 1,
+      "position": [
+        1410,
+        300
+      ]
+    },
+    {
+      "id": "pulse",
+      "operation": {
+        "kind": "math",
+        "operation": "multiply",
+        "value_type": "float"
+      },
+      "version": 1,
+      "position": [
+        1645,
+        300
+      ]
+    },
+    {
+      "id": "light",
+      "operation": {
+        "kind": "math",
+        "operation": "multiply",
+        "value_type": "float"
+      },
+      "version": 1,
+      "position": [
+        1880,
+        300
+      ]
+    },
+    {
+      "id": "uv",
+      "operation": {
+        "kind": "uv"
+      },
+      "version": 1,
+      "position": [
+        1410,
+        0
+      ]
+    },
+    {
+      "id": "gradient",
+      "version": 1,
+      "operation": {
+        "kind": "gradient",
+        "mode": "linear"
+      },
+      "position": [
+        1645,
+        0
+      ],
+      "input_defaults": {
+        "start": {
+          "type": "vec2",
+          "value": [
+            0,
+            0.1
+          ]
+        },
+        "end": {
+          "type": "vec2",
+          "value": [
+            1,
+            0.8
+          ]
+        },
+        "falloff": {
+          "type": "float",
+          "value": 1
+        },
+        "a": {
+          "type": "color",
+          "value": [
+            0.025,
+            0.045,
+            0.17,
+            1.0
+          ]
+        },
+        "b": {
+          "type": "color",
+          "value": [
+            0.43,
+            0.1,
+            0.56,
+            1.0
+          ]
+        }
+      }
+    },
+    {
+      "id": "accent",
+      "operation": {
+        "kind": "color",
+        "value": [
+          0.18,
+          0.96,
+          0.89,
+          1
+        ]
+      },
+      "version": 1,
+      "position": [
+        1880,
+        160.0
+      ]
+    },
+    {
+      "id": "mix",
+      "operation": {
+        "kind": "color_math",
+        "operation": "mix"
+      },
+      "version": 1,
+      "position": [
+        2115,
+        120.0
+      ]
+    },
+    {
+      "id": "output",
+      "operation": {
+        "kind": "color_output"
+      },
+      "version": 1,
+      "position": [
+        2350,
+        120.0
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "from": {
+        "node": "pos",
+        "port": "value"
+      },
+      "to": {
+        "node": "offset",
+        "port": "a"
+      }
+    },
+    {
+      "from": {
+        "node": "center",
+        "port": "value"
+      },
+      "to": {
+        "node": "offset",
+        "port": "b"
+      }
+    },
+    {
+      "from": {
+        "node": "offset",
+        "port": "value"
+      },
+      "to": {
+        "node": "radius",
+        "port": "value"
+      }
+    },
+    {
+      "from": {
+        "node": "radius",
+        "port": "value"
+      },
+      "to": {
+        "node": "radians",
+        "port": "a"
+      }
+    },
+    {
+      "from": {
+        "node": "width",
+        "port": "value"
+      },
+      "to": {
+        "node": "radians",
+        "port": "b"
+      }
+    },
+    {
+      "from": {
+        "node": "clock",
+        "port": "value"
+      },
+      "to": {
+        "node": "travel",
+        "port": "a"
+      }
+    },
+    {
+      "from": {
+        "node": "speed",
+        "port": "value"
+      },
+      "to": {
+        "node": "travel",
+        "port": "b"
+      }
+    },
+    {
+      "from": {
+        "node": "radians",
+        "port": "value"
+      },
+      "to": {
+        "node": "angle",
+        "port": "a"
+      }
+    },
+    {
+      "from": {
+        "node": "travel",
+        "port": "value"
+      },
+      "to": {
+        "node": "angle",
+        "port": "b"
+      }
+    },
+    {
+      "from": {
+        "node": "angle",
+        "port": "value"
+      },
+      "to": {
+        "node": "wave",
+        "port": "value"
+      }
+    },
+    {
+      "from": {
+        "node": "wave",
+        "port": "value"
+      },
+      "to": {
+        "node": "soft",
+        "port": "value"
+      }
+    },
+    {
+      "from": {
+        "node": "soft",
+        "port": "value"
+      },
+      "to": {
+        "node": "pulse",
+        "port": "a"
+      }
+    },
+    {
+      "from": {
+        "node": "soft",
+        "port": "value"
+      },
+      "to": {
+        "node": "pulse",
+        "port": "b"
+      }
+    },
+    {
+      "from": {
+        "node": "pulse",
+        "port": "value"
+      },
+      "to": {
+        "node": "light",
+        "port": "a"
+      }
+    },
+    {
+      "from": {
+        "node": "pulse",
+        "port": "value"
+      },
+      "to": {
+        "node": "light",
+        "port": "b"
+      }
+    },
+    {
+      "from": {
+        "node": "uv",
+        "port": "value"
+      },
+      "to": {
+        "node": "gradient",
+        "port": "coordinate"
+      }
+    },
+    {
+      "from": {
+        "node": "gradient",
+        "port": "color"
+      },
+      "to": {
+        "node": "mix",
+        "port": "a"
+      }
+    },
+    {
+      "from": {
+        "node": "accent",
+        "port": "value"
+      },
+      "to": {
+        "node": "mix",
+        "port": "b"
+      }
+    },
+    {
+      "from": {
+        "node": "light",
+        "port": "value"
+      },
+      "to": {
+        "node": "mix",
+        "port": "factor"
+      }
+    },
+    {
+      "from": {
+        "node": "mix",
+        "port": "color"
+      },
+      "to": {
+        "node": "output",
+        "port": "color"
+      }
+    }
+  ],
+  "public_parameters": []
+}

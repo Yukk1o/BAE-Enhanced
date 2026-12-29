@@ -1,0 +1,173 @@
+//! Port signatures and numeric operations adapted from Kilonova motion-graph/compiler.rs.
+//! The editor and the executable graph use these same signatures, including port order.
+use super::Mode;
+use serde::{Deserialize, Serialize};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Type {
+    Float,
+    Vec2,
+    Vec3,
+    Color,
+    Image,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MathOp {
+    Add,
+    Subtract,
+    Multiply,
+    Divide,
+    Min,
+    Max,
+    Abs,
+    Sin,
+    Cos,
+    Sqrt,
+    Floor,
+    Fract,
+    Clamp,
+    Lerp,
+    Smoothstep,
+    Dot,
+    Length,
+    Normalize,
+    Modulo,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ColorOp {
+    Invert,
+    Mix,
+    Multiply,
+    Screen,
+    SrgbEncode,
+    SrgbDecode,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum Operation {
+    Uv {},
+    UvMapping {},
+    Time {},
+    FrameIndex {},
+    Position {},
+    Resolution {},
+    Float { value: f32 },
+    Vec2 { value: [f32; 2] },
+    Vec3 { value: [f32; 3] },
+    Color { value: [f32; 4] },
+    Math { operation: MathOp, value_type: Type },
+    Splat { value_type: Type },
+    CombineVec2 {},
+    CombineVec3 {},
+    SplitVec2 {},
+    SplitVec3 {},
+    CombineColor {},
+    SplitColor {},
+    Gradient { mode: Mode },
+    Parameter { parameter: String },
+    ColorOutput {},
+    Image { source: String },
+    SampleImage { coordinates: String },
+    ColorMath { operation: ColorOp },
+}
+
+pub type Ports = Vec<(&'static str, Type)>;
+impl Operation {
+    pub fn constant(&self) -> Option<([f32; 4], Type)> {
+        Some(match *self {
+            Self::Float { value: v } => ([v, 0., 0., 0.], Type::Float),
+            Self::Vec2 { value: [x, y] } => ([x, y, 0., 0.], Type::Vec2),
+            Self::Vec3 { value: [x, y, z] } => ([x, y, z, 0.], Type::Vec3),
+            Self::Color { value: v } => (v, Type::Color),
+            _ => return None,
+        })
+    }
+    pub fn ports(&self) -> Option<(Ports, Ports)> {
+        use Type::*;
+        let value = |ty| vec![("value", ty)];
+        let rgba = || vec![("r", Float), ("g", Float), ("b", Float), ("a", Float)];
+        let xy = || vec![("x", Float), ("y", Float)];
+        let xyz = || vec![("x", Float), ("y", Float), ("z", Float)];
+        let color = || vec![("color", Color)];
+        Some(match self {
+            Self::Uv {} | Self::Position {} | Self::Resolution {} => (vec![], value(Vec2)),
+            Self::Time {} | Self::FrameIndex {} => (vec![], value(Float)),
+            Self::Float { .. } | Self::Vec2 { .. } | Self::Vec3 { .. } | Self::Color { .. } => {
+                (vec![], value(self.constant()?.1))
+            }
+            Self::CombineColor {} => (rgba(), color()),
+            Self::SplitColor {} => (color(), rgba()),
+            Self::CombineVec2 {} => (xy(), value(Vec2)),
+            Self::SplitVec2 {} => (value(Vec2), xy()),
+            Self::CombineVec3 {} => (xyz(), value(Vec3)),
+            Self::SplitVec3 {} => (value(Vec3), xyz()),
+            Self::Gradient { .. } => (vec![("coordinate", Vec2)], color()),
+            Self::ColorOutput {} => (color(), vec![]),
+            Self::Image { source } if source == "input" => (vec![], vec![("image", Image)]),
+            Self::SampleImage { coordinates }
+                if matches!(coordinates.as_str(), "uv" | "pixels") =>
+            {
+                (vec![("image", Image), ("coordinate", Vec2)], color())
+            }
+            Self::UvMapping {} => (
+                vec![
+                    ("coordinate", Vec2),
+                    ("translation", Vec2),
+                    ("rotation", Float),
+                    ("scale", Vec2),
+                    ("pivot", Vec2),
+                ],
+                value(Vec2),
+            ),
+            Self::Splat {
+                value_type: t @ (Vec2 | Vec3),
+            } => (value(Float), value(*t)),
+            Self::Math {
+                operation: op,
+                value_type: t @ (Float | Vec2 | Vec3),
+            } => {
+                use MathOp::*;
+                let ty = *t;
+                if ty == Float && matches!(op, Dot | Length | Normalize) {
+                    return None;
+                }
+                let args = match op {
+                    Abs | Sin | Cos | Sqrt | Floor | Fract | Length | Normalize => value(ty),
+                    Clamp => vec![("value", ty), ("min", ty), ("max", ty)],
+                    Smoothstep => vec![("edge0", ty), ("edge1", ty), ("value", ty)],
+                    Lerp => vec![("a", ty), ("b", ty), ("factor", Float)],
+                    _ => vec![("a", ty), ("b", ty)],
+                };
+                (
+                    args,
+                    value(if matches!(op, Dot | Length) {
+                        Float
+                    } else {
+                        ty
+                    }),
+                )
+            }
+            Self::ColorMath { operation } => (
+                match operation {
+                    ColorOp::Mix => vec![("a", Color), ("b", Color), ("factor", Float)],
+                    ColorOp::Multiply | ColorOp::Screen => vec![("a", Color), ("b", Color)],
+                    _ => color(),
+                },
+                color(),
+            ),
+            _ => return None,
+        })
+    }
+
+    /// Only a direct coordinate in the matching space reads the current pixel.
+    pub fn samples_in_place(&self, coordinate: &Self) -> bool {
+        matches!(self, Self::SampleImage { coordinates }
+            if matches!((coordinates.as_str(), coordinate),
+                ("uv", Self::Uv {}) | ("pixels", Self::Position {})))
+    }
+}

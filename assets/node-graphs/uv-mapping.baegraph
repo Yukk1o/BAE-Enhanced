@@ -1,0 +1,124 @@
+{
+  "format": "baegraph",
+  "format_version": 2,
+  "id": "uv_mapping",
+  "name": "UV 变换",
+  "english_name": "UV Mapping",
+  "working_space": "srgb",
+  "alpha_mode": "straight",
+  "nodes": [
+    {
+      "id": "image",
+      "version": 1,
+      "position": [
+        242,
+        0
+      ],
+      "operation": {
+        "kind": "image",
+        "source": "input"
+      }
+    },
+    {
+      "id": "uv",
+      "version": 1,
+      "position": [
+        0,
+        115
+      ],
+      "operation": {
+        "kind": "uv"
+      }
+    },
+    {
+      "id": "mapping",
+      "version": 1,
+      "position": [
+        242,
+        115
+      ],
+      "operation": {
+        "kind": "uv_mapping"
+      },
+      "input_defaults": {
+        "rotation": {
+          "type": "float",
+          "value": 15.0
+        },
+        "scale": {
+          "type": "vec2",
+          "value": [
+            0.8,
+            0.8
+          ]
+        }
+      }
+    },
+    {
+      "id": "sample",
+      "version": 1,
+      "position": [
+        500,
+        64
+      ],
+      "operation": {
+        "kind": "sample_image",
+        "coordinates": "uv"
+      }
+    },
+    {
+      "id": "output",
+      "version": 1,
+      "position": [
+        750,
+        64
+      ],
+      "operation": {
+        "kind": "color_output"
+      }
+    }
+  ],
+  "connections": [
+    {
+      "from": {
+        "node": "uv",
+        "port": "value"
+      },
+      "to": {
+        "node": "mapping",
+        "port": "coordinate"
+      }
+    },
+    {
+      "from": {
+        "node": "mapping",
+        "port": "value"
+      },
+      "to": {
+        "node": "sample",
+        "port": "coordinate"
+      }
+    },
+    {
+      "from": {
+        "node": "image",
+        "port": "image"
+      },
+      "to": {
+        "node": "sample",
+        "port": "image"
+      }
+    },
+    {
+      "from": {
+        "node": "sample",
+        "port": "color"
+      },
+      "to": {
+        "node": "output",
+        "port": "color"
+      }
+    }
+  ],
+  "public_parameters": []
+}

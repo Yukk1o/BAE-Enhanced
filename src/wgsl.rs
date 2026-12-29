@@ -1,0 +1,169 @@
+//! Lower the checked graph to one WGSL function. No user-provided identifier,
+//! string or numeric literal is interpolated into shader source. Adapted from
+//! Kilonova motion-graph/compiler.rs (assets/licenses/Kilonova.txt).
+use crate::{ColorOp, MathOp, Operation as Op, Plan, Type};
+use std::fmt::Write;
+use std::sync::Arc;
+
+/// A desktop shader specialization. `None` in `body` selects the fixed
+/// gradient/invert shader. Constants occupy uniform slots starting at 6.
+pub struct Compiled {
+    pub plan: Plan,
+    pub body: Option<Arc<str>>,
+    pub constants: Vec<[f32; 4]>,
+}
+
+impl Compiled {
+    pub fn new(data: &[u8]) -> Option<Self> {
+        let program = crate::program(data)?;
+        let mut shader = Self {
+            plan: program.plan,
+            body: None,
+            constants: Vec::new(),
+        };
+        if !program.plan.general {
+            return Some(shader);
+        }
+        let mut body = String::from(
+            "\nfn evaluate(p:vec2f)->vec4f {\nlet graph_pos = p-vec2f(u.layer.xy);\nlet graph_uv = graph_pos/max(vec2f(u.layer.zw-u.layer.xy),vec2f(1.0));\n",
+        );
+        let mut names: Vec<Vec<String>> = Vec::new();
+        for (i, step) in program.steps.iter().enumerate() {
+            let mut args = step
+                .args
+                .iter()
+                .map(|&(index, row)| names[index][row].as_str());
+            let [a, b, c] = std::array::from_fn(|_| args.next().unwrap_or(""));
+            let op = &step.operation;
+            let expression = match op {
+                Op::Time {} => "u.time".into(),
+                Op::FrameIndex {} => "u.time*u.fps".into(),
+                Op::Resolution {} => "u.values[5].xy".into(),
+                Op::Position {} => "graph_pos/u.scale".into(),
+                Op::Uv {} => "graph_uv".into(),
+                Op::UvMapping {} => format!(
+                    "graph_mapping({a},{b},{c},{},{})",
+                    args.next()?,
+                    args.next()?
+                ),
+                Op::Float { .. } | Op::Vec2 { .. } | Op::Vec3 { .. } | Op::Color { .. } => {
+                    let (v, ty) = op.constant()?;
+                    let slot = shader.constants.len() + 6;
+                    shader.constants.push(v);
+                    let swizzle = match ty {
+                        Type::Float => ".x",
+                        Type::Vec2 => ".xy",
+                        Type::Vec3 => ".xyz",
+                        _ => "",
+                    };
+                    format!("u.values[{slot}]{swizzle}")
+                }
+                Op::CombineVec2 {} => format!("vec2f({a},{b})"),
+                Op::CombineVec3 {} => format!("vec3f({a},{b},{c})"),
+                Op::CombineColor {} => format!("vec4f({a},{b},{c},{})", args.next()?),
+                Op::SplitColor {} | Op::SplitVec2 {} | Op::SplitVec3 {} => {
+                    let len = match op {
+                        Op::SplitColor {} => 4,
+                        Op::SplitVec3 {} => 3,
+                        _ => 2,
+                    };
+                    names.push((0..len).map(|j| format!("{a}[{j}]")).collect());
+                    continue;
+                }
+                Op::Math {
+                    operation,
+                    value_type,
+                } => math(*operation, *value_type, a, b, c),
+                Op::Splat { value_type } => format!("{}({a})", numeric(*value_type)),
+                // An image is a handle. Read it only when the sample coordinate is known.
+                Op::Image { .. } => {
+                    names.push(vec!["graph_input".into()]);
+                    continue;
+                }
+                Op::SampleImage { coordinates } => {
+                    let coord = &program.steps[step.args[1].0].operation;
+                    if op.samples_in_place(coord) {
+                        format!("{a}(p)")
+                    } else if coordinates == "pixels" {
+                        format!("{a}(vec2f(u.layer.xy)+{b}*u.scale)")
+                    } else {
+                        format!("{a}(vec2f(u.layer.xy)+{b}*vec2f(u.layer.zw-u.layer.xy))")
+                    }
+                }
+                Op::Gradient { .. } => format!("mix(u.values[2],u.values[3],graph_factor({a}))"),
+                Op::ColorMath { operation } => match operation {
+                    ColorOp::Mix => format!("mix({a},{b},saturate({c}))"),
+                    ColorOp::Invert => format!("vec4f(vec3f(1.0)-{a}.rgb,{a}.a)"),
+                    ColorOp::Multiply => format!("{a}*{b}"),
+                    ColorOp::Screen => {
+                        format!("vec4f({a}.rgb+{b}.rgb-{a}.rgb*{b}.rgb,{a}.a*{b}.a)")
+                    }
+                    ColorOp::SrgbEncode => format!("vec4f(graph_srgb({a}.rgb),{a}.a)"),
+                    ColorOp::SrgbDecode => format!("vec4f(graph_linear({a}.rgb),{a}.a)"),
+                },
+                Op::ColorOutput {} => {
+                    writeln!(body, "return graph_output({a});\n}}").ok()?;
+                    shader.body = Some(body.into());
+                    return Some(shader);
+                }
+                Op::Parameter { .. } => return None,
+            };
+            writeln!(body, "let v{i} = {expression};").ok()?;
+            names.push(vec![format!("v{i}")]);
+        }
+        None
+    }
+}
+fn numeric(ty: Type) -> &'static str {
+    match ty {
+        Type::Vec2 => "vec2f",
+        Type::Vec3 => "vec3f",
+        _ => "f32",
+    }
+}
+fn math(op: MathOp, ty: Type, a: &str, b: &str, c: &str) -> String {
+    use MathOp::*;
+    let t = numeric(ty);
+    let expr = match op {
+        Add => format!("{a}+{b}"),
+        Subtract => format!("{a}-{b}"),
+        Multiply => format!("{a}*{b}"),
+        Divide | Modulo => {
+            let divisor = if op == Modulo {
+                format!("abs({b})")
+            } else {
+                b.to_owned()
+            };
+            let nz = format!("abs({b})>{t}(1e-6)");
+            let quotient = format!("{a}/select({t}(1.0),{divisor},{nz})");
+            let result = if op == Modulo {
+                format!("{a}-floor({quotient})*{divisor}")
+            } else {
+                quotient
+            };
+            format!("select({t}(0.0),{result},{nz})")
+        }
+        Min => format!("min({a},{b})"),
+        Max => format!("max({a},{b})"),
+        Dot => format!("dot({a},{b})"),
+        Length => format!("length({a})"),
+        Normalize => format!("{a}/max(length({a}),1e-6)"),
+        Abs => format!("abs({a})"),
+        Sin => format!("sin({a})"),
+        Cos => format!("cos({a})"),
+        Sqrt => format!("sqrt(max({a},{t}(0.0)))"),
+        Floor => format!("floor({a})"),
+        Fract => format!("fract({a})"),
+        Clamp => format!("clamp({a},min({b},{c}),max({b},{c}))"),
+        Lerp => format!("mix({a},{b},{c})"),
+        Smoothstep => {
+            let lo = format!("min({a},{b})");
+            let span = format!("abs({b}-{a})");
+            format!(
+                "select(step({lo},{c}),smoothstep({t}(0.0),max({span},{t}(1e-6)),{c}-{lo}),{span}>{t}(1e-6))"
+            )
+        }
+    };
+    let out = if matches!(op, Dot | Length) { "f32" } else { t };
+    format!("clamp({expr},{out}(-1e12),{out}(1e12))")
+}

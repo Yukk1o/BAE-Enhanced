@@ -1,0 +1,213 @@
+{
+  "format": "baegraph",
+  "format_version": 1,
+  "id": "pulse",
+  "name": "时间混色",
+  "english_name": "Time Mix",
+  "working_space": "srgb",
+  "alpha_mode": "straight",
+  "nodes": [
+    {
+      "id": "time",
+      "operation": {
+        "kind": "time"
+      },
+      "version": 1,
+      "position": [
+        0,
+        280
+      ]
+    },
+    {
+      "id": "rate",
+      "operation": {
+        "kind": "float",
+        "value": 1.57079633
+      },
+      "version": 1,
+      "position": [
+        0,
+        372
+      ]
+    },
+    {
+      "id": "phase",
+      "operation": {
+        "kind": "math",
+        "operation": "multiply",
+        "value_type": "float"
+      },
+      "version": 1,
+      "position": [
+        232,
+        280
+      ]
+    },
+    {
+      "id": "wave",
+      "operation": {
+        "kind": "math",
+        "operation": "sin",
+        "value_type": "float"
+      },
+      "version": 1,
+      "position": [
+        462,
+        280
+      ]
+    },
+    {
+      "id": "amount",
+      "operation": {
+        "kind": "math",
+        "operation": "abs",
+        "value_type": "float"
+      },
+      "version": 1,
+      "position": [
+        690,
+        280
+      ]
+    },
+    {
+      "id": "cold",
+      "operation": {
+        "kind": "color",
+        "value": [
+          0.08,
+          0.16,
+          0.6,
+          1
+        ]
+      },
+      "version": 1,
+      "position": [
+        690,
+        0
+      ]
+    },
+    {
+      "id": "warm",
+      "operation": {
+        "kind": "color",
+        "value": [
+          1,
+          0.35,
+          0.12,
+          1
+        ]
+      },
+      "version": 1,
+      "position": [
+        690,
+        118
+      ]
+    },
+    {
+      "id": "mix",
+      "operation": {
+        "kind": "color_math",
+        "operation": "mix"
+      },
+      "version": 1,
+      "position": [
+        920,
+        68
+      ]
+    },
+    {
+      "id": "output",
+      "operation": {
+        "kind": "color_output"
+      },
+      "version": 1,
+      "position": [
+        1150,
+        68
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "from": {
+        "node": "time",
+        "port": "value"
+      },
+      "to": {
+        "node": "phase",
+        "port": "a"
+      }
+    },
+    {
+      "from": {
+        "node": "rate",
+        "port": "value"
+      },
+      "to": {
+        "node": "phase",
+        "port": "b"
+      }
+    },
+    {
+      "from": {
+        "node": "phase",
+        "port": "value"
+      },
+      "to": {
+        "node": "wave",
+        "port": "value"
+      }
+    },
+    {
+      "from": {
+        "node": "wave",
+        "port": "value"
+      },
+      "to": {
+        "node": "amount",
+        "port": "value"
+      }
+    },
+    {
+      "from": {
+        "node": "cold",
+        "port": "value"
+      },
+      "to": {
+        "node": "mix",
+        "port": "a"
+      }
+    },
+    {
+      "from": {
+        "node": "warm",
+        "port": "value"
+      },
+      "to": {
+        "node": "mix",
+        "port": "b"
+      }
+    },
+    {
+      "from": {
+        "node": "amount",
+        "port": "value"
+      },
+      "to": {
+        "node": "mix",
+        "port": "factor"
+      }
+    },
+    {
+      "from": {
+        "node": "mix",
+        "port": "color"
+      },
+      "to": {
+        "node": "output",
+        "port": "color"
+      }
+    }
+  ],
+  "public_parameters": []
+}
