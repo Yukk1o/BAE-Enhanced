@@ -33,7 +33,13 @@ export function el(tag, cls = '', text = '') {
 export function icon(name) {
   return `<svg class="icon" aria-hidden="true" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.7" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="${icons[name] || icons.grid}"/></svg>`;
 }
-const tone = { color: '#ffc06d', float: '#91b8ff', vec2: '#51d0b9', vec3: '#c39cf7', image: '#e688ac' };
+const tone = {
+  color: '#ffc06d',
+  float: '#91b8ff',
+  vec2: '#51d0b9',
+  vec3: '#c39cf7',
+  image: '#e688ac',
+};
 const names = {
   value: '值',
   coordinate: '坐标',
@@ -135,10 +141,11 @@ export function board(editor, select, notify, add) {
     pending?.btn.classList.remove('active');
     pending = null;
   }
-  function port(id, def, dir) {
+  function port(id, def, dir, custom) {
     if (!def) return el('span');
     const [key, type] = def,
-      btn = el('button', 'port ' + dir, names[key] || key.toUpperCase());
+      btn = el('button', 'port ' + dir);
+    btn.append(el('span', '', custom ? key : names[key] || key.toUpperCase()));
     btn.style.setProperty('--tone', tone[type]);
     btn.title = `${id}.${key} · ${type}`;
     btn.dataset.port = key;
@@ -201,18 +208,25 @@ export function board(editor, select, notify, add) {
         }[k] || 'grid',
       );
       head.append(
-        document.createTextNode(title(op)),
+        document.createTextNode(op.outputs?.length ? 'WGSL' : title(op)),
         el('div', 'spacer'),
         el(
           'small',
           '',
-          { float: 'F', color: 'RGBA', vec2: 'XY', vec3: 'XYZ', image: 'IMG' }[outputs[0]?.[1]] || '',
+          op.outputs?.length
+            ? `${inputs.length} → ${outputs.length}`
+            : { float: 'F', color: 'RGBA', vec2: 'XY', vec3: 'XYZ', image: 'IMG' }[
+                outputs[0]?.[1]
+              ] || '',
         ),
       );
       box.append(head);
       for (let i = 0; i < Math.max(inputs.length, outputs.length); i++) {
         const row = el('div', 'row');
-        row.append(port(n.id, inputs[i], 'in'), port(n.id, outputs[i], 'out'));
+        row.append(
+          port(n.id, inputs[i], 'in', op.outputs),
+          port(n.id, outputs[i], 'out', op.outputs),
+        );
         box.append(row);
       }
       if (k === 'gradient') {
@@ -240,7 +254,14 @@ export function board(editor, select, notify, add) {
               .join('  '),
           ),
         );
-      if (k === 'wgsl') box.append(el('div', 'code-preview', op.expression));
+      if (k === 'wgsl')
+        box.append(
+          el(
+            'div',
+            'code-preview',
+            op.expression ?? op.outputs.map((o) => `${o.key} · ${o.type}`).join('\n'),
+          ),
+        );
       if (k === 'color_output') {
         const c = el('canvas');
         c.width = 312;

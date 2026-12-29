@@ -51,7 +51,12 @@ pub enum ColorOp {
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Operation {
     Wgsl {
-        expression: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        expression: Option<String>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        inputs: Vec<crate::WgslInput>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        outputs: Vec<crate::WgslOutput>,
         #[serde(default)]
         input: bool,
     },
@@ -104,11 +109,11 @@ pub enum Operation {
     },
 }
 
-pub type Ports = Vec<(&'static str, Type)>;
+pub type Ports<'a> = Vec<(&'a str, Type)>;
 impl Operation {
-    pub fn validate_expression(&self) -> Result<(), &'static str> {
-        if let Self::Wgsl { expression, input } = self {
-            crate::expression::compile(expression, input.then_some("color"), "time")?;
+    pub fn validate_expression(&self) -> Result<(), String> {
+        if matches!(self, Self::Wgsl { .. }) {
+            self.terms(None, "time")?;
         }
         Ok(())
     }
@@ -121,7 +126,7 @@ impl Operation {
             _ => return None,
         })
     }
-    pub fn ports(&self) -> Option<(Ports, Ports)> {
+    pub fn ports(&self) -> Option<(Ports<'_>, Ports<'_>)> {
         use Type::*;
         let value = |ty| vec![("value", ty)];
         let rgba = || vec![("r", Float), ("g", Float), ("b", Float), ("a", Float)];
@@ -129,6 +134,15 @@ impl Operation {
         let xyz = || vec![("x", Float), ("y", Float), ("z", Float)];
         let color = || vec![("color", Color)];
         Some(match self {
+            Self::Wgsl {
+                inputs,
+                outputs,
+                expression: None,
+                ..
+            } => (
+                inputs.iter().map(|p| (p.key.as_str(), p.ty)).collect(),
+                outputs.iter().map(|p| (p.key.as_str(), p.ty)).collect(),
+            ),
             Self::Wgsl { input, .. } => (if *input { color() } else { vec![] }, color()),
             Self::Uv {} | Self::Position {} | Self::Resolution {} => (vec![], value(Vec2)),
             Self::Time {} | Self::FrameIndex {} => (vec![], value(Float)),

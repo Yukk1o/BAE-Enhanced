@@ -18,19 +18,26 @@ const api = Object.fromEntries(
 async function call(key, args) {
   return JSON.parse(await api[key].execute(args));
 }
-assert.equal(Object.keys(api).length, 16);
+assert.equal(Object.keys(api).length, 17);
 for (const name of Object.keys(templates)) {
   assert.equal((await call('graph_template', { name })).valid, true, name);
   assert.ok((await call('plugin_export')).size > 500);
   assert.match(app.preview(), /fn graph_eval/);
-  assert.deepEqual([...new Uint8Array(await app.plugin().slice(0, 4).arrayBuffer())], [80, 75, 3, 4]);
+  assert.deepEqual(
+    [...new Uint8Array(await app.plugin().slice(0, 4).arrayBuffer())],
+    [80, 75, 3, 4],
+  );
 }
 for (const { operation } of await call('node_list')) assert.ok(core.ports(operation));
 await call('graph_template', { name: 'dusk' });
 const before = app.status().revision;
 assert.ok(
-  (await call('node_connect', { from: { node: 'mix', port: 'color' }, to: { node: 'mix', port: 'b' } }))
-    .error,
+  (
+    await call('node_connect', {
+      from: { node: 'mix', port: 'color' },
+      to: { node: 'mix', port: 'b' },
+    })
+  ).error,
 );
 assert.equal(app.status().revision, before);
 assert.equal(
@@ -77,4 +84,36 @@ assert.equal(
   (await call('graph_get')).graph.public_parameters.find((p) => p.id === 'falloff').default[0],
   1.75,
 );
+const pulse = await call('graph_template', { name: 'pulse-ports' });
+assert.equal(pulse.controlCount, 4);
+assert.doesNotMatch(app.preview(), /params\.p/);
+const spec = (await call('graph_get')).graph.nodes[0].operation;
+const { inputs, outputs } = spec;
+const patch = { id: 'pulse', inputs, outputs };
+const failed = await call('wgsl_set', { ...patch, outputs: outputs.slice(0, 1) });
+assert.ok(failed.error);
+assert.equal(failed.revision, pulse.revision);
+const updated = await call('wgsl_set', {
+  ...patch,
+  inputs: [...inputs, { key: 'gain', type: 'float', default: 0.6 }],
+  outputs: [{ ...outputs[0], expression: 'tint * gain' }, outputs[1]],
+});
+assert.equal(updated.controlCount, 5);
+assert.equal(updated.wgslControls[4].port, 'gain');
+assert.equal((await call('node_set', { id: 'pulse', key: 'gain', value: 0.75 })).valid, true);
+assert.match(app.preview(), /0\.75f/);
+await call('node_create', { id: 'clock', operation: { kind: 'time' }, position: [0, 0] });
+const to = { node: 'pulse', port: 'gain' };
+const wired = await call('node_connect', { from: { node: 'clock', port: 'value' }, to });
+assert.equal(wired.controlCount, 4);
+assert.deepEqual(wired.wgslControls, pulse.wgslControls);
+await call('node_disconnect', { to });
+await call('node_remove', { id: 'clock' });
+const restored = (await call('graph_validate')).wgslControls;
+assert.deepEqual(restored.slice(0, 4), pulse.wgslControls);
+assert.deepEqual(restored[4], { ...updated.wgslControls[4], default: 0.75 });
+assert.match(app.preview(), /0\.75f/);
+await call('wgsl_set', patch);
+assert.equal(app.status().controlCount, 4);
+assert.equal((await call('graph_undo')).controlCount, 5);
 console.log('Web graph, Wasm, exports and tool operations OK');

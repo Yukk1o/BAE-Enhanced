@@ -14,7 +14,12 @@ const output = '_site';
 mkdirSync(output, { recursive: true });
 cpSync('web', output, { recursive: true });
 cpSync('assets/node-graphs', join(output, 'graphs'), { recursive: true });
-for (const name of ['aurora.baegraph', 'published-gradient.baegraph', 'time-mix.export.json']) {
+for (const name of [
+  'pulse-ports.baegraph',
+  'aurora.baegraph',
+  'published-gradient.baegraph',
+  'time-mix.export.json',
+]) {
   copyFileSync(join('examples', name), join(output, 'graphs', name));
 }
 copyFileSync(

@@ -6,6 +6,8 @@
 use serde::Deserialize;
 use serde_json::Value;
 use std::collections::{HashMap, HashSet, VecDeque};
+mod custom;
+pub use custom::{PortValue, WgslInput, WgslOutput};
 mod expression;
 pub mod plugin;
 mod ports;
@@ -300,12 +302,12 @@ fn parse(bytes: &[u8]) -> Option<Document> {
 }
 
 // Node indices can differ from instruction indices due to folded controls
-// and synthetic constants for unconnected mapping inputs.
+// and synthetic constants for unconnected mapping and WGSL inputs.
 fn build(doc: &Document) -> Option<(Program, Vec<Option<usize>>)> {
     use Operation as Op;
     let n = doc.nodes.len();
     if doc.format != "baegraph"
-        || !(1..=4).contains(&doc.format_version)
+        || !(1..=5).contains(&doc.format_version)
         || !valid_id(&doc.id)
         || (doc.name.is_empty() && doc.english_name.is_empty())
         || doc.working_space != "srgb"
@@ -345,12 +347,11 @@ fn build(doc: &Document) -> Option<(Program, Vec<Option<usize>>)> {
         }
         let op = &node.operation;
         match op {
-            Op::Wgsl { expression, input } => {
-                if doc.format_version < 4 {
+            Op::Wgsl { expression, .. } => {
+                if doc.format_version < (if expression.is_some() { 4 } else { 5 }) {
                     return None;
                 }
-                let (_, timed) =
-                    expression::compile(expression, input.then_some("color"), "time").ok()?;
+                let (_, timed) = op.terms(None, "time").ok()?;
                 plan.timed |= timed;
                 plan.general = true;
             }
@@ -487,20 +488,25 @@ fn build(doc: &Document) -> Option<(Program, Vec<Option<usize>>)> {
                 if let Some((j, output)) = edge {
                     return Some((order[j]?, output));
                 }
-                // Lower unconnected mapping controls to ordinary uniform constants.
+                // Lower unconnected defaults to ordinary uniform constants.
                 // A connected port keeps its saved default for later disconnection.
-                if !matches!(op, Op::UvMapping {}) || constants >= 220 {
+                if constants >= 220 {
                     return None;
                 }
                 let port = signatures[i].0[row].0;
-                let value = doc.nodes[i]
-                    .input_defaults
-                    .get(port)
-                    .copied()
-                    .or_else(|| Input::mapping_default(port))?;
+                let default = match op {
+                    Op::Wgsl { inputs, .. } => inputs.get(row)?.constant()?,
+                    Op::UvMapping {} => doc.nodes[i]
+                        .input_defaults
+                        .get(port)
+                        .copied()
+                        .or_else(|| Input::mapping_default(port))?
+                        .mapping_constant(port)?,
+                    _ => return None,
+                };
                 let index = steps.len();
                 steps.push(Step {
-                    operation: value.mapping_constant(port)?,
+                    operation: default,
                     args: vec![],
                 });
                 constants += 1;

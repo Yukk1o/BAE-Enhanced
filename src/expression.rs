@@ -8,7 +8,7 @@ struct Term {
 }
 struct Parser<'a> {
     rest: &'a str,
-    input: Option<&'a str>,
+    bindings: &'a [(&'a str, usize, &'a str)],
     clock: &'static str,
     timed: bool,
     budget: usize,
@@ -18,15 +18,16 @@ type Result<T> = std::result::Result<T, &'static str>;
 
 pub(crate) fn compile(
     source: &str,
-    color: Option<&str>,
+    bindings: &[(&str, usize, &str)],
     clock: &'static str,
+    expected: usize,
 ) -> Result<(String, bool)> {
     if source.len() > 2048 || !source.is_ascii() {
         return Err("WGSL expects up to 2048 ASCII bytes");
     }
     let mut p = Parser {
         rest: source,
-        input: color,
+        bindings,
         clock,
         timed: false,
         budget: 128,
@@ -35,8 +36,13 @@ pub(crate) fn compile(
     if !p.rest.trim().is_empty() {
         return Err("expected a single WGSL expression without semicolon");
     }
-    if term.width != 4 {
-        return Err("WGSL output must be vec4f");
+    if term.width != expected {
+        return Err(match expected {
+            1 => "WGSL output must be f32",
+            2 => "WGSL output must be vec2f",
+            3 => "WGSL output must be vec3f",
+            _ => "WGSL output must be vec4f",
+        });
     }
     Ok((term.code, p.timed))
 }
@@ -119,14 +125,18 @@ impl<'a> Parser<'a> {
                         code: self.clock.into(),
                     }
                 }
-                "color" => Term {
-                    width: 4,
-                    code: self
-                        .input
-                        .ok_or("enable the WGSL color input first")?
-                        .into(),
-                },
-                _ => self.call(name, depth)?,
+                _ if self.rest.trim_start().starts_with('(') => self.call(name, depth)?,
+                _ => {
+                    let &(_, width, code) = self
+                        .bindings
+                        .iter()
+                        .find(|(key, _, _)| *key == name)
+                        .ok_or("unknown WGSL input or identifier")?;
+                    Term {
+                        width,
+                        code: code.into(),
+                    }
+                }
             }
         };
         while self.eat('.') {

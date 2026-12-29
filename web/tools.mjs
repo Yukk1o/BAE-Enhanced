@@ -1,6 +1,38 @@
 import { catalog, templates, loadTemplate, fields, title } from './graph.mjs';
 const str = { type: 'string' },
   pair = { type: 'array', items: { type: 'number' }, minItems: 2, maxItems: 2 };
+const portType = { type: 'string', enum: ['float', 'vec2', 'vec3', 'color'] },
+  key = { type: 'string', pattern: '^[a-zA-Z][a-zA-Z0-9_]{0,47}$' },
+  inputs = {
+    type: 'array',
+    maxItems: 32,
+    items: {
+      type: 'object',
+      properties: {
+        key,
+        type: portType,
+        default: { oneOf: [{ type: 'number' }, { ...pair, maxItems: 4 }] },
+        range: pair,
+        name: str,
+        english_name: str,
+        id: { type: 'integer', minimum: 1, maximum: 2147483647 },
+        expose: { type: 'boolean' },
+      },
+      required: ['key', 'type'],
+      additionalProperties: false,
+    },
+  },
+  outputs = {
+    type: 'array',
+    minItems: 1,
+    maxItems: 16,
+    items: {
+      type: 'object',
+      properties: { key, type: portType, expression: { ...str, maxLength: 2048 } },
+      required: ['key', 'type', 'expression'],
+      additionalProperties: false,
+    },
+  };
 const port = {
   type: 'object',
   properties: { node: str, port: str },
@@ -44,16 +76,20 @@ export function tools(editor, preview, download) {
   );
   tool(
     'node_list',
-    'List supported operations with example values and typed input/output ports. Math also accepts vec2 and vec3. WGSL accepts one vec4f expression with uv:vec2f, time:f32 and optionally color:vec4f (input:true), no statements.',
+    'List supported operations with example values and typed input/output ports. Math also accepts vec2 and vec3. Use kind wgsl with inputs and outputs as in wgsl_set. See pulse-ports template. Legacy single vec4f expression also supported.',
     {},
     () =>
-      catalog.map((operation) => ({ name: title(operation), operation, ...editor.ports(operation) })),
+      catalog.map((operation) => ({
+        name: title(operation),
+        operation,
+        ...editor.ports(operation),
+      })),
     [],
     true,
   );
   tool(
     'graph_validate',
-    'Check the current graph. Only valid graphs can render or export.',
+    'Check the current graph. Returns controlCount and wgslControls with stable BAE IDs for valid graphs.',
     {},
     editor.status,
     [],
@@ -89,8 +125,13 @@ export function tools(editor, preview, download) {
       ['operation', 'position'],
     ],
     [
+      'wgsl_set',
+      'Replace all named ports of a WGSL node atomically. Keep keys for existing wires. Each output is one typed expression using input keys, uv:vec2f or time:f32, no statements or output references. Unwired defaults become BAE controls unless expose:false. Omit default for required wires. Float range is [min,max], color is RGBA 0..1. Keep node and input keys stable or specify a unique integer id. Use node_set to change one default.',
+      { id: str, inputs, outputs },
+    ],
+    [
       'node_set',
-      'Change WGSL expression (key expression), a constant value, gradient mode/a/b/start/end/falloff, mapping input, coordinates or value_type. Colors are straight sRGB RGBA in 0..1.',
+      'Change a named WGSL input default by key, legacy WGSL expression (key expression), a constant value, gradient mode/a/b/start/end/falloff, mapping input, coordinates or value_type. Colors are straight sRGB RGBA in 0..1.',
       {
         id: str,
         key: str,

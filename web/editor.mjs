@@ -38,6 +38,19 @@ export function editor(core, initial, changed) {
       case 'node_create':
         selected = graph.create(g, params.operation, params.position, params.id);
         break;
+      case 'wgsl_set': {
+        const node = graph.node(g, params.id);
+        if (node.operation.kind !== 'wgsl') throw Error('请选择 WGSL 节点');
+        if (!Array.isArray(params.inputs) || !Array.isArray(params.outputs))
+          throw Error('请提供 inputs 与 outputs 数组');
+        node.operation = structuredClone({
+          kind: 'wgsl',
+          inputs: params.inputs,
+          outputs: params.outputs,
+        });
+        g.format_version = 5;
+        break;
+      }
       case 'node_set':
         graph.setValue(g, params.id, params.key, params.value);
         break;
@@ -79,7 +92,14 @@ export function editor(core, initial, changed) {
     return { id: selected, ...status() };
   }
   function status() {
-    return { revision, valid: !issue, issue, matchName: source?.matchName };
+    return {
+      revision,
+      valid: !issue,
+      issue,
+      matchName: source?.matchName,
+      controlCount: source?.controlCount,
+      wgslControls: structuredClone(source?.wgslControls ?? []),
+    };
   }
   function plugin() {
     if (issue) throw Error(issue);
@@ -87,9 +107,11 @@ export function editor(core, initial, changed) {
   }
   function preview() {
     if (issue) throw Error(issue);
-    if (!project.graph.public_parameters.length && !project.options.controls?.length)
-      return source.shader;
+    if (!source.controlCount) return source.shader;
     const g = structuredClone(project.graph);
+    for (const n of g.nodes)
+      if (n.operation.kind === 'wgsl')
+        for (const p of n.operation.inputs ?? []) if (p.default != null) p.expose = false;
     for (const p of [...g.public_parameters]) graph.publish(g, p.id, false);
     return core.compile(g, { id: project.options.id }).shader;
   }

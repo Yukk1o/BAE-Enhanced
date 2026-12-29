@@ -187,7 +187,12 @@ function exportDialog() {
     el(
       'p',
       '',
-      `${g.public_parameters.length + (options.controls?.length || 0)} 项公开参数。下载后使用 BAE 安装。新效果请分配独立的插件 ID。`,
+      `${app.status().controlCount} 项公开参数。${app
+        .status()
+        .wgslControls.map((c) => c.name)
+        .join(
+          '、',
+        )}${app.status().wgslControls.length ? '。' : ''}下载后使用 BAE 安装。新效果请分配独立的插件 ID。`,
     ),
     error,
     b,
@@ -205,8 +210,8 @@ function save() {
       'p',
       '',
       app.status().issue ||
-        (g.format_version === 4
-          ? '含 WGSL 节点的 v4 源图需要新版编译器，当前桌面面板请使用导出的插件。'
+        (g.format_version >= 4
+          ? `含 WGSL 节点的 v${g.format_version} 源图需要新版编译器，当前桌面面板请使用导出的插件。`
           : '节点图可在桌面增强版中打开。网页工程同时保留导出配置。'),
     ),
     button('保存 .baegraph', () => write(g.id + '.baegraph', g)),

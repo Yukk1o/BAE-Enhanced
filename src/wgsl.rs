@@ -53,14 +53,23 @@ pub(crate) fn lower(
         let [a, b, c] = std::array::from_fn(|_| args.next().unwrap_or(""));
         let op = &step.operation;
         let expression = match op {
-            Op::Wgsl { expression, input } => {
-                crate::expression::compile(
-                    expression,
-                    input.then_some(a),
-                    if plugin { "frame.time" } else { "u.time" },
-                )
-                .ok()?
-                .0
+            Op::Wgsl { .. } => {
+                let values: Vec<_> = step
+                    .args
+                    .iter()
+                    .map(|&(j, row)| names[j][row].as_str())
+                    .collect();
+                let (codes, _) = op
+                    .terms(Some(&values), if plugin { "frame.time" } else { "u.time" })
+                    .ok()?;
+                let mut outputs = Vec::new();
+                for (row, code) in codes.into_iter().enumerate() {
+                    let name = format!("v{i}_{row}");
+                    writeln!(body, "let {name} = {code};").ok()?;
+                    outputs.push(name);
+                }
+                names.push(outputs);
+                continue;
             }
             Op::Time {} if plugin => "frame.time".into(),
             Op::FrameIndex {} if plugin => "frame.time*frame.frame_rate".into(),

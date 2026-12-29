@@ -33,6 +33,8 @@ pub struct Source {
     pub manifest: String,
     pub shader: String,
     pub locale_zh: String,
+    pub wgsl_controls: Vec<serde_json::Value>,
+    pub control_count: usize,
 }
 
 pub(crate) fn literal([x, y, z, w]: [f32; 4], ty: Type) -> String {
@@ -125,6 +127,7 @@ fn color_param(value: [f32; 4]) -> String {
 impl Source {
     fn param(&mut self, id: u32, en: &str, zh: &str, fields: &str) -> Result<String, String> {
         let en = quoted(en)?;
+        self.control_count += 1;
         let zh = quoted(zh)?;
         writeln!(
             self.manifest,
@@ -173,6 +176,11 @@ impl Source {
 
 pub fn export(bytes: &[u8], options: &Options) -> Result<Source, String> {
     let doc = parse(bytes).ok_or("invalid .baegraph document (maximum 256 KiB)")?;
+    for node in &doc.nodes {
+        node.operation
+            .validate_expression()
+            .map_err(|e| format!("{}: {e}", node.id))?;
+    }
     let (program, order) =
         build(&doc).ok_or("invalid graph format, connections, types or parameters")?;
     let (id, effect, version) = identifiers(&doc.id, options)?;
@@ -196,6 +204,8 @@ pub fn export(bytes: &[u8], options: &Options) -> Result<Source, String> {
         ("generator", "Generate")
     };
     let mut source = Source {
+        wgsl_controls: vec![],
+        control_count: 0,
         match_name: format!("{id}/{effect}"),
         manifest: format!(
             r#"schema_version = 1
@@ -245,9 +255,7 @@ fn graph_sample(p:vec2f)->vec4f {
             .manifest
             .push_str("style = \"pixel\"\nentry = \"graph_pixel\"\n");
     }
-    if !doc.public_parameters.is_empty() || !options.controls.is_empty() {
-        writeln!(source.locale_zh, "[effect.{effect}.params]").unwrap();
-    }
+    let locale_start = source.locale_zh.len();
     if let Some(g) = program.plan.gradient {
         source.gradient(&doc, g)?;
     }
@@ -291,6 +299,71 @@ fn graph_sample(p:vec2f)->vec4f {
         if bindings.insert(index, expr).is_some() {
             return Err(format!("duplicate binding for {}", control.node));
         }
+    }
+    let wired: HashSet<_> = doc
+        .connections
+        .iter()
+        .map(|c| (c.to.node.as_str(), c.to.port.as_str()))
+        .collect();
+    for (i, node) in doc.nodes.iter().enumerate() {
+        let Operation::Wgsl { inputs, .. } = &node.operation else {
+            continue;
+        };
+        let step = &program.steps[order[i].ok_or("missing WGSL step")?];
+        for (row, port) in inputs.iter().enumerate() {
+            if !port.public() {
+                continue;
+            }
+            let id = port.disk_id(&node.id);
+            // Keep the ID reserved while connected so disconnecting stays safe.
+            if !ids.insert(id) || (program.plan.gradient.is_some() && id <= 5) {
+                return Err(format!(
+                    "{}.{}: reserved or duplicate control id {id}, set a unique id",
+                    node.id, port.key
+                ));
+            }
+            if wired.contains(&(node.id.as_str(), port.key.as_str())) {
+                continue;
+            }
+            // The compiler gives each unwired default its own constant step.
+            let index = step.args[row].0;
+            let (v, ty) = program.steps[index]
+                .operation
+                .constant()
+                .ok_or("missing WGSL default")?;
+            let fields = match ty {
+                Type::Float => float_param(v[0], port.limits(v[0]))?,
+                Type::Color => color_param(v),
+                Type::Vec2 => format!(
+                    "type = \"point\"\ndefault = {:?}\nrelative = false",
+                    &v[..2]
+                ),
+                Type::Vec3 => format!(
+                    "type = \"point3d\"\ndefault = {:?}\nrelative = false",
+                    &v[..3]
+                ),
+                Type::Image => return Err("invalid image control".into()),
+            };
+            let en = port.english_name.as_deref().unwrap_or(&port.key);
+            let zh = port.name.as_deref().unwrap_or(en);
+            let arg = source.param(id, en, zh, &fields)?;
+            // BAE scales point controls by the current render scale.
+            let expr = match ty {
+                Type::Vec2 => format!("bae_to_layer({arg})"),
+                Type::Vec3 => format!("vec3f(bae_to_layer({arg}.xy),bae_to_layer({arg}.zz).x)"),
+                _ => arg,
+            };
+            bindings.insert(index, expr);
+            source.wgsl_controls.push(serde_json::json!({
+                "node": node.id, "port": port.key, "id": id, "type": ty,
+                "name": zh, "english_name": en, "default": port.default,
+            }));
+        }
+    }
+    if source.control_count > 0 {
+        source
+            .locale_zh
+            .insert_str(locale_start, &format!("[effect.{effect}.params]\n"));
     }
     source.shader.push_str(
         r#"

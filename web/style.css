@@ -295,6 +295,26 @@ main {
   color: #d5d7dc;
   overflow: visible;
 }
+.port {
+  max-width: 51%;
+}
+.port > span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.port:before {
+  flex-shrink: 0;
+}
+#properties details > summary {
+  cursor: pointer;
+  color: #a6d7ff;
+  padding-block: 6px;
+}
+#properties .field > span,
+#properties summary {
+  overflow-wrap: anywhere;
+}
 .port.in {
   margin-left: -6px;
 }

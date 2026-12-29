@@ -1,5 +1,6 @@
 export const templates = {
   dusk: '暮光渐变',
+  'pulse-ports': '脉冲光环 · WGSL',
   aurora: '极光 · WGSL',
   'compact-gradient': '三节点渐变',
   'published-gradient': '可调渐变',
@@ -75,12 +76,30 @@ const defaults = {
   falloff: 1,
 };
 export const title = (op) =>
-  op.kind === 'wgsl' && op.input
-    ? 'WGSL 滤镜'
-    : op.kind === 'color_math' && op.operation === 'multiply'
-      ? '颜色正片叠底'
-      : labels[op.operation || op.kind];
+  op.kind === 'wgsl' && op.outputs?.length
+    ? 'WGSL 自定义端口'
+    : op.kind === 'wgsl' && op.input
+      ? 'WGSL 滤镜'
+      : op.kind === 'color_math' && op.operation === 'multiply'
+        ? '颜色正片叠底'
+        : labels[op.operation || op.kind];
 export const catalog = [
+  {
+    kind: 'wgsl',
+    inputs: [
+      {
+        key: 'rate',
+        type: 'float',
+        name: '速度',
+        english_name: 'Speed',
+        default: 1,
+        range: [0, 6],
+      },
+    ],
+    outputs: [
+      { key: 'color', type: 'color', expression: 'vec4f(uv, 0.5 + 0.5 * sin(time * rate), 1.0)' },
+    ],
+  },
   { kind: 'wgsl', input: false, expression: 'vec4f(uv, 0.5 + 0.5 * sin(time), 1.0)' },
   {
     kind: 'wgsl',
@@ -154,7 +173,11 @@ export function unique(g, base) {
 }
 export function create(g, operation, position, id = unique(g, operation.kind)) {
   if (operation.kind === 'parameter') throw Error('请通过 parameter_publish 公开参数');
-  if (typeof id !== 'string' || !/^[a-zA-Z0-9_.-]{1,128}$/.test(id) || g.nodes.some((n) => n.id === id))
+  if (
+    typeof id !== 'string' ||
+    !/^[a-zA-Z0-9_.-]{1,128}$/.test(id) ||
+    g.nodes.some((n) => n.id === id)
+  )
     throw Error('节点 ID 无效或重复');
   if (
     ['gradient', 'color_output'].includes(operation.kind) &&
@@ -162,10 +185,14 @@ export function create(g, operation, position, id = unique(g, operation.kind)) {
   )
     throw Error('当前仅支持一个渐变和一个颜色输出');
   const n = { id, version: 1, operation: structuredClone(operation), position };
-  if (operation.kind === 'wgsl') g.format_version = 4;
+  if (operation.kind === 'wgsl')
+    g.format_version = Math.max(g.format_version, operation.outputs?.length ? 5 : 4);
   if (operation.kind === 'gradient')
     n.input_defaults = Object.fromEntries(
-      Object.entries(defaults).map(([k, v]) => [k, { type: fields[k][2], value: structuredClone(v) }]),
+      Object.entries(defaults).map(([k, v]) => [
+        k,
+        { type: fields[k][2], value: structuredClone(v) },
+      ]),
     );
   if (['uv_mapping', 'gradient'].includes(operation.kind))
     g.format_version = Math.max(2, g.format_version);
@@ -175,7 +202,11 @@ export function create(g, operation, position, id = unique(g, operation.kind)) {
 export function setValue(g, id, key, value) {
   const n = node(g, id),
     op = n.operation;
-  if (key === 'expression' && op.kind === 'wgsl') op.expression = value;
+  if (op.kind === 'wgsl' && op.outputs?.length) {
+    const port = op.inputs?.find((p) => p.key === key);
+    if (!port) throw Error('WGSL 输入不存在');
+    port.default = value;
+  } else if (key === 'expression' && op.kind === 'wgsl') op.expression = value;
   else if (key === 'value' && Object.hasOwn(op, 'value')) op.value = value;
   else if (key === 'mode' && op.kind === 'gradient') op.mode = value;
   else if (key === 'coordinates' && op.kind === 'sample_image') op.coordinates = value;
@@ -267,10 +298,13 @@ export function checkDraft(g, ports) {
       const v = input.value,
         expect = defs[key];
       if (
-        Array.isArray(expect) ? !Array.isArray(v) || v.length !== expect.length : typeof v !== 'number'
+        Array.isArray(expect)
+          ? !Array.isArray(v) || v.length !== expect.length
+          : typeof v !== 'number'
       )
         throw Error('无效的参数维度');
-      if (![v].flat().every((x) => Number.isFinite(x) && Math.abs(x) <= 1e7)) throw Error('无效的数值');
+      if (![v].flat().every((x) => Number.isFinite(x) && Math.abs(x) <= 1e7))
+        throw Error('无效的数值');
     }
   }
   for (const { from, to } of g.connections) {
@@ -295,7 +329,14 @@ export function checkDraft(g, ports) {
   if (!g.nodes.some((n) => n.operation.kind === 'color_output')) return '请添加颜色输出';
   for (const n of visible(g)) {
     for (const [k] of io.get(n.id).inputs)
-      if (!incoming.has(n.id + ':' + k) && !(n.operation.kind === 'uv_mapping' && k !== 'coordinate'))
+      if (
+        !incoming.has(n.id + ':' + k) &&
+        !(
+          n.operation.kind === 'wgsl' &&
+          n.operation.inputs?.some((p) => p.key === k && p.default != null)
+        ) &&
+        !(n.operation.kind === 'uv_mapping' && k !== 'coordinate')
+      )
         return `等待连接 ${n.id} · ${k}`;
     if (!out.get(n.id).length && n.operation.kind !== 'color_output')
       return `节点 ${n.id} 尚未连接到输出`;

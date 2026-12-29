@@ -74,13 +74,98 @@ export function inspect(app, selected, action) {
     if (publish) {
       const check = el('input');
       check.type = 'checkbox';
-      check.checked = g.public_parameters.some((v) => v.id === key);
-      check.onchange = () => action('parameter_publish', { key, enabled: check.checked });
+      if (op.kind === 'wgsl') {
+        check.checked = publish.expose !== false;
+        check.setAttribute('aria-label', '公开 ' + key);
+        check.onchange = () =>
+          action('wgsl_set', {
+            id: n.id,
+            inputs: op.inputs.map((i) => (i.key === key ? { ...i, expose: check.checked } : i)),
+            outputs: op.outputs,
+          });
+      } else {
+        check.checked = g.public_parameters.some((v) => v.id === key);
+        check.onchange = () => action('parameter_publish', { key, enabled: check.checked });
+      }
       const label = el('label');
       label.append(check, '公开');
       controls.push(label);
     }
     p.append(field(name, ...controls));
+  }
+  if (op.kind === 'wgsl' && op.outputs?.length) {
+    const inputs = op.inputs ?? [],
+      outputs = op.outputs;
+    p.append(el('span', 'subtle', '公开的输入会出现在 BAE 效果控件中。接线后由连线控制。'));
+    for (const input of inputs) {
+      const key = input.key,
+        label = input.name || input.english_name || key;
+      const c = g.connections.find((c) => c.to.node === n.id && c.to.port === key);
+      const text = `${label} · ${input.type}`;
+      if (c)
+        p.append(
+          field(
+            text,
+            button(`${c.from.node}.${c.from.port} ×`, () =>
+              action('node_disconnect', { to: c.to }),
+            ),
+          ),
+        );
+      else if (input.default == null) p.append(field(text, el('small', '', '等待接线')));
+      else valueField(key, text, input.default, input);
+    }
+    p.append(el('strong', '', '输出表达式'));
+    function edit(definition) {
+      const body = dialog(definition ? '编辑端口' : '编辑输出表达式'),
+        msg = el('div', 'invalid');
+      const fields = definition
+        ? [{ key: '端口定义', expression: JSON.stringify({ inputs, outputs }, null, 2) }]
+        : outputs;
+      body.append(
+        el(
+          'p',
+          'subtle',
+          definition
+            ? '保留已接线的 key 和类型。输入的 default 为默认值，expose 设为 false 可隐藏控件。'
+            : '每个输出使用一条表达式，可引用输入名、uv 和 time。',
+        ),
+      );
+      const codes = fields.map((o) => {
+        const t = el('textarea');
+        t.rows = definition ? 18 : 4;
+        t.spellcheck = false;
+        t.value = o.expression;
+        t.setAttribute('aria-label', o.key);
+        t.onkeydown = (e) => {
+          if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') apply.click();
+        };
+        if (!definition) body.append(el('span', '', `${o.key} · ${o.type}`));
+        body.append(t);
+        return t;
+      });
+      const revision = app.status().revision;
+      const apply = button('应用更改', () => {
+        try {
+          if (app.status().revision !== revision) throw Error('节点图已更改，请重新打开编辑器。');
+          const ports = definition
+            ? JSON.parse(codes[0].value)
+            : { inputs, outputs: outputs.map((o, i) => ({ ...o, expression: codes[i].value })) };
+          app.apply('wgsl_set', { id: n.id, inputs: ports.inputs, outputs: ports.outputs });
+          $('info').close();
+        } catch (e) {
+          msg.textContent = e.message;
+        }
+      });
+      apply.className = 'primary';
+      body.append(msg, apply);
+    }
+    for (const o of outputs)
+      p.append(field(`${o.key} · ${o.type}`, el('div', 'code-preview', o.expression)));
+    p.append(
+      button('编辑输出表达式', () => edit(false)),
+      button('编辑端口 JSON', () => edit(true)),
+    );
+    return;
   }
   if (op.kind === 'wgsl') {
     const code = el('textarea');
@@ -111,14 +196,20 @@ export function inspect(app, selected, action) {
       code,
       msg,
       apply,
-      el('span', 'subtle', '输入一条返回 vec4f 的表达式，不加分号。按 Ctrl + Enter 应用，支持撤销。'),
+      el(
+        'span',
+        'subtle',
+        '输入一条返回 vec4f 的表达式，不加分号。按 Ctrl + Enter 应用，支持撤销。',
+      ),
     );
   }
   if (op.kind === 'gradient') {
     p.append(
       field(
         '渐变模式',
-        dropdown({ linear: '线性', radial: '径向', conic: '角向' }, op.mode, (v) => send('mode', v)),
+        dropdown({ linear: '线性', radial: '径向', conic: '角向' }, op.mode, (v) =>
+          send('mode', v),
+        ),
       ),
     );
     for (const [key, [name]] of Object.entries(graph.fields))

@@ -27,13 +27,14 @@
 
 如果浏览器未提供 [WebMCP API](https://developer.chrome.com/docs/ai/webmcp/imperative-api)，仍可手动操作。请确认客户端启动参数、页面 ID 和标签页一致。`execute_webmcp_tool` 的 `input` 是字符串化的 JSON。WebMCP 只在页面打开时可用，工具调用不需要远程后端。
 
-## 16 个工具
+## 17 个工具
 
 | 用途 | 工具 |
 |---|---|
 | 读取图、检查连线、列出带类型的端口 | `graph_get`、`graph_validate`、`node_list` |
 | 切换示例、替换完整有效图、撤销 | `graph_template`、`graph_replace`、`graph_undo` |
 | 创建、改属性、移动、删除 | `node_create`、`node_set`、`node_move`、`node_remove` |
+| 定义 WGSL 输入和输出 | `wgsl_set` |
 | 连接、断开输入 | `node_connect`、`node_disconnect` |
 | 发布渐变参数、设置常量控件和插件身份 | `parameter_publish`、`profile_set` |
 | 指定秒数返回 PNG 缩略图、请求浏览器下载 | `graph_preview`、`plugin_export` |
@@ -42,7 +43,40 @@
 
 ## WGSL 节点
 
-「添加节点」提供两种形式。WGSL 表达式以 `uv` 和 `time` 为输入，WGSL 滤镜还可以读取上游 `color`。表达式可以分行写，返回直通 Alpha 的 sRGB `vec4f`，末尾不加分号。例如，下面的滤镜保留透明度并随时间调节亮度。
+### 自定义端口与效果控件
+
+打开「脉冲光环 · WGSL」示例或调用 `graph_template` 并传入 `{"name":"pulse-ports"}`。使用 `graph_get` 读取节点图，在 `pulse` 节点上调用 `wgsl_set`。下面这组参数保留了示例的两个输出和全部下游连线，换成速度与颜色两个输入。
+
+```json
+{
+  "id": "pulse",
+  "inputs": [
+    {"key":"rate", "type":"float", "default":1.5, "range":[0,6], "name":"速度", "english_name":"Speed"},
+    {"key":"tint", "type":"color", "default":[0.1,0.8,1,1], "name":"光色", "english_name":"Tint"}
+  ],
+  "outputs": [
+    {"key":"light", "type":"color", "expression":"tint"},
+    {"key":"amount", "type":"float", "expression":"0.5 + 0.5 * cos(uv.x * 12.0 - time * rate)"}
+  ]
+}
+```
+
+`wgsl_set` 一次替换全部端口。已有连线的端口必须保留原键名和类型，错误修改不会生效。只改一个默认值可用 `node_set` 传入 `{"id":"pulse","key":"rate","value":2}`。创建节点时在 `node_create.operation` 内填入 `kind: "wgsl"` 和同样的 `inputs`、`outputs`。每个节点允许 0 到 32 个输入和 1 到 16 个输出。键名用英文字母开头，仅含英文字母、数字和下划线，最长 48 个字符，同一方向不能重名。`uv` 与 `time` 为保留名。输出表达式只能引用输入与内置变量。
+
+| 类型 | 默认值 | 导出的 BAE 控件 |
+|---|---|---|
+| `float` | 数字，可指定包含默认值的 `range` | 浮点滑块 |
+| `vec2` | 两个数字 | 二维点 |
+| `vec3` | 三个数字 | 三维点 |
+| `color` | 0 到 1 的 RGBA 数组 | 带 Alpha 的颜色 |
+
+有默认值的未接线输入会自动公开，`expose: false` 可以隐藏它。无默认值的输入必须接线。接线会暂停导出该控件，断线后恢复先前的默认值和编号。点控件使用图层像素数值，表达式自行决定坐标含义。示例将中心设为 `[0.5,0.5]` 并按 UV 解释。
+
+`graph_validate` 返回控件总数 `controlCount` 和自动公开的 `wgslControls`。生成的编号取决于节点 ID 和输入键名，修改显示名称或排序不影响编号。需要更换键名时可把旧编号填入输入的 `id`，取值 1 至 2147483647。含渐变的图保留 1 至 5，编号冲突会中止导出。在 `graph_preview` 中检查效果后用 `plugin_export` 下载插件。
+
+### 单表达式节点
+
+WGSL 表达式以 `uv` 和 `time` 为输入，WGSL 滤镜还可以读取上游 `color`。表达式可以分行写，返回直通 Alpha 的 sRGB `vec4f`，末尾不加分号。例如，下面的滤镜保留透明度并随时间调节亮度。
 
 ```wgsl
 vec4f(color.rgb * (0.7 + 0.3 * cos(time + uv.x * 8.0)), color.a)
@@ -56,7 +90,7 @@ vec4f(color.rgb * (0.7 + 0.3 * cos(time + uv.x * 8.0)), color.a)
 
 `uv` 是归一化二维坐标，`time` 以秒为单位。支持四则运算、负号、括号、向量分量、`vec2f`、`vec3f`、`vec4f`，以及 `sin`、`cos`、`abs`、`fract`、`floor`、`ceil`、`sqrt`、`saturate`、`exp`、`sign`、`round`、`length`、`normalize`、`dot`、`distance`、`min`、`max`、`pow`、`step`、`atan2`、`mix`、`clamp`、`smoothstep`。单条表达式限 2048 ASCII 字节，嵌套和运算数量受限。暂不支持语句、函数定义、循环、纹理操作和自定义绑定。避免除零和无效数学定义域。
 
-含 WGSL 节点的 `.baegraph` 使用 v4 格式。当前桌面增强版分支仍锁定旧核心，使用导出的 `.baeplugin` 即可运行效果。完整连线请在网页中编辑。原有模板的格式保持不变。
+单表达式 WGSL 节点使用 v4 格式，自定义端口使用 v5 格式。当前桌面增强版分支仍锁定旧核心，使用导出的 `.baeplugin` 即可运行效果。完整连线请在网页中编辑。原有模板的格式保持不变。
 
 ## 本地构建
 
