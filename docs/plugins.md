@@ -45,7 +45,7 @@ bae plugin check Wave
 
 ### 为常量设置效果控件
 
-图内已公开的渐变参数会自动导出。其他常量默认固定。可用[时间混色配置](../examples/time-mix.export.json)给颜色和浮点常量指定参数。配置里的 `node` 指向节点 ID，`id` 是工程保存的参数编号。浮点参数需要 `range`，`multiplier` 为 `true` 时控件默认值为 1，按倍率调整原常量。
+已公开的渐变参数和[未接线的 WGSL 公开输入](controls.md#哪些端口会出现)会自动导出。其他常量默认固定。可用[时间混色配置](../examples/time-mix.export.json)给颜色和浮点常量指定参数。配置里的 `node` 指向节点 ID，`id` 是工程保存的参数编号。浮点参数需要 `range`，`multiplier` 为 `true` 时控件默认值为 1，按倍率调整原常量。
 
 ```sh
 target/release/bae-graph export assets/node-graphs/time-mix.baegraph --profile examples/time-mix.export.json -o TimeMix-v2.baeplugin
