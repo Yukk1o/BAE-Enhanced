@@ -6,6 +6,25 @@
 2. **可独立运行的制作工具。** 在本仓库实现编译和模板逻辑。向原版交付效果时，明确说明插件依赖。含有原生节点实例的 `.bae` 工程目前仍需桌面集成版，原版兼容性按具体插件验证。
 3. **宿主缺少能力时。** 在桌面集成分支集中维护必要的注册、命令和 GPU 调度。通用接口从上游 `dev` 单独开分支，先给出原版能复现的场景和回归测试。保留原有行为和依赖边界，单独讨论上游是否接受扩展点。
 
+## 单独验证节点图
+
+本仓库的 Rust 库 `bae-graph-core` 只依赖 Serde 和 serde_json。无需启动桌面应用或创建 GPU 设备。
+
+```sh
+cargo test --locked
+cargo run --locked --example check -- assets/node-graphs/time-mix.baegraph assets/node-graphs/wave.baegraph
+```
+
+- [端口定义](src/ports.rs)规定每种运算可连接的输入与输出。
+- [编译器](src/lib.rs)校验 `.baegraph`，按依赖排序，同时识别时间变化和跨区域采样。
+- [WGSL 生成器](src/wgsl.rs)为桌面渲染器生成函数和常量表。简单渐变和反相走固定着色器。生成的函数需要宿主提供采样和颜色转换接口。
+
+## 和上游协作
+
+独立仓库维护节点语义、编译和模板。桌面分支负责原生面板、命令、关键帧和渲染。核心升级时在桌面分支固定新的完整提交号，更新锁文件，验证示例和渲染结果。品牌、打包与功能改动分开提交。
+
+通用问题从上游 `dev` 单独开分支，附最小复现和回归测试。增强版的节点依赖和品牌变更留在集成分支。网页工具通过浏览器 WebMCP 接入。独立 MCP 服务仍在规划中。
+
 ## 第一组可复现的开发版本
 
 | 内容 | 提交 |
@@ -30,6 +49,18 @@ cargo test --locked -p bae-motion -p bae-ui-motion -p bae-shell --lib node_graph
 
 ## GPU 实时预览
 
+### 图层输入与合成时间
+
+[桌面分支 eb9b66ece](https://github.com/Yukk1o/betterAfterEffects/commit/eb9b66ece01261b49346c095b5c87f331834acd4) 锁定[核心 aac059c](https://github.com/Yukk1o/BAE-Enhanced/commit/aac059c4496e144dfbb07616fa68f45fa85d379b)。[图层预览](docs/desktop.md#图层预览)在工作线程按效果路径读取前序结果，分支和最终输出共享 GPU 输入。只有依赖图像的分支才需要取图。预览跟随图层时间、合成帧率及实例中公开的渐变参数。
+
+定向回归覆盖蒙版、同一图层的多个效果、调整图层、预合成、关键帧与时间拉伸、透明边缘、线性颜色和纹理有效区域。在 320 × 160 测试图上，完整、半分辨率和四分之一分辨率均能取得正确的前序画面。在同一帧连续调节 24 次 WGSL 默认值，输入帧版本和两条管线均保持不变。
+
+```sh
+cargo test --locked -p bae-ui-motion --lib -- node_graph live_preview_prepares_ahead_of_the_first_drag --test-threads=1
+```
+
+### 示例输入与插件对照
+
 [桌面分支 e301fa935](https://github.com/Yukk1o/betterAfterEffects/commit/e301fa935bc289223513cfe0f95380b08c0302b2) 锁定[核心 f7e3aa0](https://github.com/Yukk1o/BAE-Enhanced/commit/f7e3aa09f9dcce097881c300bd597be1f1263dad)。从「窗口 → 节点图」选择「脉冲光环」，右键 `amount` 查看灰度遮罩。此时「颜色输出」节点仍应显示彩色结果。用法和预览范围见[实时预览](WEB.md#实时预览)。
 
 从网页导出「脉冲光环」和「棱镜旋钮」两个插件，在带有效果控件右键菜单、不含节点编辑器的 Windows BAE 0.2.5 本地构建中安装。以 30 fps 分别对比第 15 帧的 960 × 540、第 0 帧的 480 × 270 和第 30 帧的 240 × 135。以下结果来自 8 位 RGBA 输出。
@@ -39,9 +70,11 @@ cargo test --locked -p bae-motion -p bae-ui-motion -p bae-shell --lib node_graph
 | 增强版图层效果与插件 | 默认、32 bpc 线性 sRGB | 12 | 1 | 0 |
 | WebGPU 最终预览与插件 | 默认 | 6 | 1 | 0 |
 
-两个示例均为生成器。依赖图层输入的滤镜在编辑器中使用内置测试图，实际素材、前序效果和关键帧需在合成窗口检查。
+这组测试的两个示例均为生成器。该版本的滤镜输入为内置测试图。
 
 ## 兼容性记录
+
+- [摄影机示例](docs/camera.md)在 Windows BAE 0.2.5 本地构建上分别保存、重开原生工程和插件工程。插件宿主包含效果控件右键菜单改动，不含节点编辑器。在 960 × 640、24 fps 的第 0、48、96、144 帧，光环中心和大小均随摄影机变化。8 位输出的 RGB 最大绝对差为 1，Alpha 完全一致。复现方法见[工程生成脚本](tests/compare_camera.py)。
 
 - 在不含节点编辑器的 Windows BAE 0.2.5 本地构建上安装 9 个自动生成的插件。构建含效果控件右键菜单改动。对照桌面集成版测试默认工程和 32 bpc 线性 sRGB 工程，30 fps 下取第 15 帧全分辨率、第 0 帧半分辨率和第 30 帧四分之一分辨率。54 组 8 位 RGBA 预览中 40 组完全一致，光波、UV 映射和波浪扭曲部分像素的 RGB 最大差值为 1，Alpha 一致。预览不代表浮点缓冲逐位相同。
 - 在上述构建中逐项调整可调渐变的 5 个参数和时间混色的 3 个参数，均改变输出。用自动生成的时间混色 0.2.0 渲染原手写版示例工程，前 31 帧与原插件输出一致。
