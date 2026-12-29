@@ -1,3 +1,4 @@
 /target/
 /*.baeplugin
 /bae-plugin.json
+/_site/

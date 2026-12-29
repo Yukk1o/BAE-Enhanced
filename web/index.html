@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="dark" />
+    <title>BAE 增强版 · 节点编辑器</title>
+    <link rel="icon" href="./mark.svg" />
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <header>
+      <img src="./mark.svg" alt="" width="29" height="29" /><strong>BAE <span>增强版</span></strong
+      ><i></i>
+      <button id="templates" title="切换示例">
+        <span id="name">节点编辑器</span><b data-i="down"></b>
+      </button>
+      <div class="spacer"></div>
+      <button id="open" aria-label="打开节点图" title="打开节点图或网页工程" data-i="open"></button
+      ><input id="file" type="file" accept=".baegraph,.json" hidden />
+      <button id="save" aria-label="保存节点图" title="保存节点图" data-i="save"></button>
+      <i></i><button id="webmcp"><span class="led"></span>WebMCP</button>
+      <button class="primary" id="export"><b data-i="download"></b>导出<span>插件</span></button>
+    </header>
+    <main>
+      <section id="workspace">
+        <nav>
+          <button id="add"><b data-i="plus"></b>添加节点<b data-i="down"></b></button><i></i>
+          <button id="undo" data-i="undo" aria-label="撤销" title="撤销 Ctrl+Z"></button
+          ><button id="redo" data-i="redo" aria-label="重做" title="重做 Ctrl+Y"></button>
+          <button id="remove" data-i="trash" title="删除选中节点" aria-label="删除选中节点"></button>
+          <div class="spacer"></div>
+          <button id="minus" data-i="minus" aria-label="缩小"></button
+          ><button id="scale" title="原始大小">100%</button
+          ><button id="plus" data-i="plus" aria-label="放大"></button>
+          <button id="fit" data-i="fit" title="适应画布 F" aria-label="适应画布"></button>
+        </nav>
+        <div id="board" tabindex="0" aria-label="节点图画布">
+          <div id="world">
+            <svg id="wires" width="1" height="1"></svg>
+            <div id="nodes"></div>
+          </div>
+          <div id="hint">拖动画布平移　·　滚轮缩放　·　单击端口连线　·　右键断开</div>
+        </div>
+      </section>
+      <aside>
+        <section class="monitor">
+          <h2>
+            <b data-i="monitor"></b>输出预览
+            <div class="spacer"></div>
+            <small id="resolution">960 × 540</small>
+          </h2>
+          <div id="screen">
+            <canvas width="960" height="540" id="preview"></canvas><span id="empty">正在加载预览…</span>
+          </div>
+          <div class="transport">
+            <button data-i="play" id="play" aria-label="播放或暂停"></button
+            ><input
+              aria-label="预览时间"
+              id="seek"
+              type="range"
+              min="0"
+              max="10"
+              step="0.01"
+              value="0.18"
+            /><output id="time">0.18 s</output>
+          </div>
+        </section>
+        <section class="inspector">
+          <h2>
+            <b data-i="tune"></b>节点属性
+            <div class="spacer"></div>
+            <small id="kind"></small>
+          </h2>
+          <div id="properties"></div>
+        </section>
+      </aside>
+    </main>
+    <footer>
+      <span class="led"></span><span id="status">正在初始化编译器…</span>
+      <div class="spacer"></div>
+      <span id="counts"></span><i></i
+      ><a href="https://github.com/Yukk1o/BAE-Enhanced" target="_blank" rel="noopener">GitHub ↗</a>
+    </footer>
+    <dialog id="picker">
+      <div class="dialogtitle"><strong></strong><button data-i="close" aria-label="关闭"></button></div>
+      <input type="search" placeholder="搜索节点或运算…" aria-label="搜索" />
+      <div class="list"></div>
+    </dialog>
+    <dialog id="info">
+      <div class="dialogtitle">
+        <strong>WebMCP</strong><button data-i="close" aria-label="关闭"></button>
+      </div>
+      <div class="body"></div>
+    </dialog>
+    <div id="toast" role="status" hidden></div>
+    <script type="module" src="./app.mjs"></script>
+  </body>
+</html>

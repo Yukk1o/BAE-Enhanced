@@ -1,0 +1,152 @@
+import { catalog, templates, loadTemplate, fields, title } from './graph.mjs';
+const str = { type: 'string' },
+  pair = { type: 'array', items: { type: 'number' }, minItems: 2, maxItems: 2 };
+const port = {
+  type: 'object',
+  properties: { node: str, port: str },
+  required: ['node', 'port'],
+  additionalProperties: false,
+};
+export function tools(editor, preview, download) {
+  const list = [];
+  function tool(
+    name,
+    description,
+    properties,
+    run,
+    required = Object.keys(properties),
+    readOnly = false,
+  ) {
+    list.push({
+      name,
+      description,
+      inputSchema: { type: 'object', properties, required, additionalProperties: false },
+      annotations: { readOnlyHint: readOnly, untrustedContentHint: true },
+      async execute(args = {}, ctx = {}) {
+        try {
+          if (ctx.signal?.aborted) throw Error('操作已取消');
+          for (const key of required) if (!Object.hasOwn(args, key)) throw Error('缺少参数 ' + key);
+          const result = await run(structuredClone(args), ctx);
+          return JSON.stringify(result);
+        } catch (e) {
+          return JSON.stringify({ error: e.message, ...editor.status() });
+        }
+      },
+    });
+  }
+  tool(
+    'graph_get',
+    'Read the current editable BAE graph, export profile and revision.',
+    {},
+    () => ({ ...editor.status(), ...editor.current }),
+    [],
+    true,
+  );
+  tool(
+    'node_list',
+    'List supported operations with example values and typed input/output ports. Math also accepts vec2 and vec3. WGSL accepts one vec4f expression with uv:vec2f, time:f32 and optionally color:vec4f (input:true), no statements.',
+    {},
+    () =>
+      catalog.map((operation) => ({ name: title(operation), operation, ...editor.ports(operation) })),
+    [],
+    true,
+  );
+  tool(
+    'graph_validate',
+    'Check the current graph. Only valid graphs can render or export.',
+    {},
+    editor.status,
+    [],
+    true,
+  );
+  tool(
+    'graph_template',
+    'Replace the canvas with a built-in template. Undo is available.',
+    { name: { type: 'string', enum: Object.keys(templates) } },
+    async ({ name }, { signal }) => {
+      const rev = editor.status().revision,
+        next = await loadTemplate(name);
+      if (signal?.aborted || rev !== editor.status().revision) throw Error('图已更改或操作已取消');
+      editor.load(next);
+      return editor.status();
+    },
+  );
+  tool(
+    'graph_replace',
+    'Atomically replace the canvas with a complete valid .baegraph object and optional export options.',
+    { graph: { type: 'object' }, options: { type: 'object' } },
+    ({ graph, options = {} }) => {
+      editor.load({ graph, options });
+      return editor.status();
+    },
+    ['graph'],
+  );
+  for (const [name, desc, props, required] of [
+    [
+      'node_create',
+      'Add a node using an operation from node_list and [x,y]. A disconnected draft is allowed.',
+      { id: str, operation: { type: 'object' }, position: pair },
+      ['operation', 'position'],
+    ],
+    [
+      'node_set',
+      'Change WGSL expression (key expression), a constant value, gradient mode/a/b/start/end/falloff, mapping input, coordinates or value_type. Colors are straight sRGB RGBA in 0..1.',
+      {
+        id: str,
+        key: str,
+        value: { oneOf: [{ type: 'number' }, str, { type: 'array', items: { type: 'number' } }] },
+      },
+    ],
+    ['node_move', 'Move a node to [x,y].', { id: str, position: pair }],
+    ['node_remove', 'Remove a node and its attached wires.', { id: str }],
+    [
+      'node_connect',
+      'Connect typed ports, replacing the wire entering the destination.',
+      { from: port, to: port },
+    ],
+    ['node_disconnect', 'Disconnect an input.', { to: port }],
+    [
+      'parameter_publish',
+      'Show or hide a gradient control on the exported BAE effect.',
+      { key: { type: 'string', enum: Object.keys(fields) }, enabled: { type: 'boolean' } },
+    ],
+    [
+      'profile_set',
+      'Set export options. Example {"id":"com.example.demo","version":"1.0.0","controls":[{"node":"rate","id":6,"name":"速度","english_name":"Speed","range":[0,10],"multiplier":true}]}',
+      { options: { type: 'object' } },
+    ],
+  ])
+    tool(name, desc, props, (args) => editor.apply(name, args), required);
+  tool('graph_undo', 'Undo the last graph edit.', {}, () => {
+    editor.undo();
+    return editor.status();
+  });
+  tool(
+    'graph_preview',
+    'Render at seconds (0..10), returning a PNG thumbnail as a data URL. Image filters use a demonstration input.',
+    { seconds: { type: 'number', minimum: 0, maximum: 10 } },
+    ({ seconds }) => preview(seconds),
+    [],
+  );
+  tool(
+    'plugin_export',
+    'Download the current validated .baeplugin in this browser. Does not install or publish it.',
+    {},
+    () => download(),
+  );
+  return list;
+}
+export async function register(list) {
+  const api = document.modelContext ?? navigator.modelContext;
+  if (!api?.registerTool) return 0;
+  let count = 0;
+  for (const spec of list) {
+    try {
+      await api.registerTool(spec);
+      count++;
+    } catch (err) {
+      console.warn(spec.name, err.message);
+    }
+  }
+  return count;
+}

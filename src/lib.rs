@@ -6,6 +6,7 @@
 use serde::Deserialize;
 use serde_json::Value;
 use std::collections::{HashMap, HashSet, VecDeque};
+mod expression;
 pub mod plugin;
 mod ports;
 mod wgsl;
@@ -304,7 +305,7 @@ fn build(doc: &Document) -> Option<(Program, Vec<Option<usize>>)> {
     use Operation as Op;
     let n = doc.nodes.len();
     if doc.format != "baegraph"
-        || !(1..=3).contains(&doc.format_version)
+        || !(1..=4).contains(&doc.format_version)
         || !valid_id(&doc.id)
         || (doc.name.is_empty() && doc.english_name.is_empty())
         || doc.working_space != "srgb"
@@ -344,6 +345,15 @@ fn build(doc: &Document) -> Option<(Program, Vec<Option<usize>>)> {
         }
         let op = &node.operation;
         match op {
+            Op::Wgsl { expression, input } => {
+                if doc.format_version < 4 {
+                    return None;
+                }
+                let (_, timed) =
+                    expression::compile(expression, input.then_some("color"), "time").ok()?;
+                plan.timed |= timed;
+                plan.general = true;
+            }
             Op::UvMapping {} => {
                 plan.general = true;
                 for (port, value) in &node.input_defaults {

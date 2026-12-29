@@ -1,5 +1,5 @@
-//! Lower the checked graph to one WGSL function. No user-provided identifier,
-//! string or raw numeric token is copied to shader source. Adapted from
+//! Lower the checked graph to one WGSL function. Expressions are restricted
+//! to validated built-ins and compiler-owned bindings. Adapted from
 //! Kilonova motion-graph/compiler.rs (assets/licenses/Kilonova.txt).
 use crate::{ColorOp, MathOp, Operation as Op, Plan, Type};
 use std::fmt::Write;
@@ -53,6 +53,15 @@ pub(crate) fn lower(
         let [a, b, c] = std::array::from_fn(|_| args.next().unwrap_or(""));
         let op = &step.operation;
         let expression = match op {
+            Op::Wgsl { expression, input } => {
+                crate::expression::compile(
+                    expression,
+                    input.then_some(a),
+                    if plugin { "frame.time" } else { "u.time" },
+                )
+                .ok()?
+                .0
+            }
             Op::Time {} if plugin => "frame.time".into(),
             Op::FrameIndex {} if plugin => "frame.time*frame.frame_rate".into(),
             Op::Resolution {} if plugin => "bae_to_layer(graph_size)".into(),

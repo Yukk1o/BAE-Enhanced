@@ -50,34 +50,68 @@ pub enum ColorOp {
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Operation {
+    Wgsl {
+        expression: String,
+        #[serde(default)]
+        input: bool,
+    },
     Uv {},
     UvMapping {},
     Time {},
     FrameIndex {},
     Position {},
     Resolution {},
-    Float { value: f32 },
-    Vec2 { value: [f32; 2] },
-    Vec3 { value: [f32; 3] },
-    Color { value: [f32; 4] },
-    Math { operation: MathOp, value_type: Type },
-    Splat { value_type: Type },
+    Float {
+        value: f32,
+    },
+    Vec2 {
+        value: [f32; 2],
+    },
+    Vec3 {
+        value: [f32; 3],
+    },
+    Color {
+        value: [f32; 4],
+    },
+    Math {
+        operation: MathOp,
+        value_type: Type,
+    },
+    Splat {
+        value_type: Type,
+    },
     CombineVec2 {},
     CombineVec3 {},
     SplitVec2 {},
     SplitVec3 {},
     CombineColor {},
     SplitColor {},
-    Gradient { mode: Mode },
-    Parameter { parameter: String },
+    Gradient {
+        mode: Mode,
+    },
+    Parameter {
+        parameter: String,
+    },
     ColorOutput {},
-    Image { source: String },
-    SampleImage { coordinates: String },
-    ColorMath { operation: ColorOp },
+    Image {
+        source: String,
+    },
+    SampleImage {
+        coordinates: String,
+    },
+    ColorMath {
+        operation: ColorOp,
+    },
 }
 
 pub type Ports = Vec<(&'static str, Type)>;
 impl Operation {
+    pub fn validate_expression(&self) -> Result<(), &'static str> {
+        if let Self::Wgsl { expression, input } = self {
+            crate::expression::compile(expression, input.then_some("color"), "time")?;
+        }
+        Ok(())
+    }
     pub fn constant(&self) -> Option<([f32; 4], Type)> {
         Some(match *self {
             Self::Float { value: v } => ([v, 0., 0., 0.], Type::Float),
@@ -95,6 +129,7 @@ impl Operation {
         let xyz = || vec![("x", Float), ("y", Float), ("z", Float)];
         let color = || vec![("color", Color)];
         Some(match self {
+            Self::Wgsl { input, .. } => (if *input { color() } else { vec![] }, color()),
             Self::Uv {} | Self::Position {} | Self::Resolution {} => (vec![], value(Vec2)),
             Self::Time {} | Self::FrameIndex {} => (vec![], value(Float)),
             Self::Float { .. } | Self::Vec2 { .. } | Self::Vec3 { .. } | Self::Color { .. } => {
