@@ -142,7 +142,7 @@ void run() {
         AEGP_StreamType type{};
         check(ae.streams->AEGP_GetStreamType(stream.h, &type), L"rate type");
         verify(type == AEGP_StreamType_OneD, L"rate is not a scalar");
-        Suite<AEGP_KeyframeSuite5> keys(ae.basic, kAEGPKeyframeSuite, kAEGPKeyframeSuiteVersion5);
+        Suite<AEGP_KeyframeSuite4> keys(ae.basic, kAEGPKeyframeSuite, kAEGPKeyframeSuiteVersion4);
         A_long n{};
         check(keys->AEGP_GetStreamNumKFs(stream.h, &n), L"keys");
         if (task == L"high" || task == L"restore") {

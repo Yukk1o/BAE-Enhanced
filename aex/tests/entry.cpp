@@ -3,6 +3,7 @@
 
 #include <AE_EffectCB.h>
 #include <AE_EffectSuites.h>
+#include <AE_PluginData.h>
 
 #include <cstdio>
 #include <cstdlib>
@@ -21,11 +22,14 @@ AEGP_RegisterSuite5 hooks{};
 AEGP_CommandSuite1 commands{};
 AEGP_PanelSuite1 panels{};
 AEGP_UtilitySuite6 utility{};
-AEGP_LayerSuite9 layers{};
-AEGP_EffectSuite5 effects{};
+AEGP_LayerSuite8 layers{};
+AEGP_EffectSuite4 effects{};
 AEGP_DynamicStreamSuite4 groups{};
-AEGP_StreamSuite6 streams{};
-AEGP_CompSuite12 comps{};
+AEGP_StreamSuite5 streams{};
+AEGP_StreamSuite6 stream_ids{};
+bool modern{};
+int identity_requests{};
+AEGP_CompSuite10 comps{};
 AEGP_MemorySuite1 memory{};
 AEGP_CollectionSuite2 collections{};
 PF_ParamUtilsSuite3 param_utils{};
@@ -46,11 +50,18 @@ SPErr SPAPI acquire(const char* key, int32 rev, const void** out) {
     MAP(kAEGPCommandSuite, kAEGPCommandSuiteVersion1, commands)
     MAP(kAEGPPanelSuite, kAEGPPanelSuiteVersion1, panels)
     MAP(kAEGPUtilitySuite, kAEGPUtilitySuiteVersion6, utility)
-    MAP(kAEGPLayerSuite, kAEGPLayerSuiteVersion9, layers)
-    MAP(kAEGPEffectSuite, kAEGPEffectSuiteVersion5, effects)
+    MAP(kAEGPLayerSuite, kAEGPLayerSuiteVersion8, layers)
+    MAP(kAEGPEffectSuite, kAEGPEffectSuiteVersion4, effects)
     MAP(kAEGPDynamicStreamSuite, kAEGPDynamicStreamSuiteVersion4, groups)
-    MAP(kAEGPStreamSuite, kAEGPStreamSuiteVersion6, streams)
-    MAP(kAEGPCompSuite, kAEGPCompSuiteVersion12, comps)
+    if (!std::strcmp(key, kAEGPStreamSuite) && rev == kAEGPStreamSuiteVersion6) {
+        ++identity_requests;
+        if (!modern) return 1;
+        *out = &stream_ids;
+        ++acquired;
+        return 0;
+    }
+    MAP(kAEGPStreamSuite, kAEGPStreamSuiteVersion5, streams)
+    MAP(kAEGPCompSuite, kAEGPCompSuiteVersion10, comps)
     MAP(kAEGPMemorySuite, kAEGPMemorySuiteVersion1, memory)
     MAP(kAEGPCollectionSuite, kAEGPCollectionSuiteVersion2, collections)
     MAP(kPFParamUtilsSuite, kPFParamUtilsSuiteVersion3, param_utils)
@@ -79,6 +90,38 @@ void controller_labels(SPBasicSuite& basic) {
     PF_OutData out{};
     in.pica_basicP = &basic;
     in.utils = &utils;
+    CHECK(!effect(PF_Cmd_GLOBAL_SETUP, &in, &out, nullptr, nullptr, nullptr));
+#ifdef BAE_AE2020
+    CHECK(out.out_flags2 == 0);
+    const auto pipl = FindResourceW(dll, MAKEINTRESOURCEW(16000), L"PiPL");
+    CHECK(pipl);
+    const auto* data = static_cast<const char*>(LockResource(LoadResource(dll, pipl)));
+    CHECK(data);
+    const std::string_view props(data, SizeofResource(dll, pipl));
+    // Windows PiPL properties store the reversed key, ID, byte count and value.
+    const auto spec = props.find("MIB8RVSe");
+    CHECK(spec != props.npos && spec + 20 <= props.size());
+    std::uint16_t api[2]{};
+    std::memcpy(api, data + spec + 16, sizeof api);
+    CHECK(api[0] == 13 && api[1] == 18 && props.find("MIB8LRUe") == props.npos);
+    auto entry = reinterpret_cast<PluginDataEntryFunctionPtr>(GetProcAddress(dll, "PluginDataEntryFunction"));
+    CHECK(entry && !GetProcAddress(dll, "PluginDataEntryFunction2"));
+    static bool registered = false;
+    PF_PluginDataCB callback = [](PF_PluginDataPtr, const A_u_char*, const A_u_char* match,
+                                  const A_u_char*, const A_u_char* main, A_long kind,
+                                  A_long major, A_long minor, A_long) -> A_Err {
+        CHECK(!std::strcmp(reinterpret_cast<const char*>(match), "BAE Enhanced Controls"));
+        CHECK(!std::strcmp(reinterpret_cast<const char*>(main), "EffectMain"));
+        CHECK(kind == 'eFKT' && major == 13 && minor == 18);
+        registered = true;
+        return 0;
+    };
+    CHECK(!entry(nullptr, callback, &basic, "After Effects", "17.0") && registered);
+    std::puts("PASS: AE 17.0 controller entry, API 13.18, no threaded render flag");
+#else
+    CHECK(out.out_flags2 == PF_OutFlag2_SUPPORTS_THREADED_RENDERING);
+    CHECK(GetProcAddress(dll, "PluginDataEntryFunction2"));
+#endif
     static PF_ParamDef defs[slots::limit]{};
     static int next = 1;
     in.inter.add_param = [](PF_ProgPtr, PF_ParamIndex i, PF_ParamDefPtr p) -> PF_Err {
@@ -180,7 +223,9 @@ int main() {
     CHECK(entry(&basic, 1, 0, 42, &state) != 0);
     CHECK(!state && acquired == released && acquired > 0);
     reject = false;
+    // AE 17 has the required legacy tables, but no stream ID suite.
     CHECK(!entry(&basic, 1, 0, 42, &state) && state);
+    CHECK(identity_requests == 1);
     CHECK(command && update && death && create && idle);
     A_Boolean handled{};
     CHECK(!command(state, nullptr, 195, AEGP_HP_BeforeAE, false, &handled) && handled);
@@ -210,6 +255,11 @@ int main() {
         CHECK(wakeups == 2 * i + 2);
     }
     CHECK(!death(state, nullptr) && acquired == released && detached == 1);
+    state = nullptr;
+    modern = true;
+    CHECK(!entry(&basic, 1, 0, 42, &state) && state);
+    CHECK(identity_requests == 2);
+    CHECK(!death(state, nullptr) && acquired == released && detached == 2);
     CHECK(FreeLibrary(dll));
-    std::puts("PASS: x64 PiPL, DLL callbacks, 3 panel lifetimes, 30000 idle ticks, 0 idle project reads");
+    std::puts("PASS: legacy and modern suite acquisition, x64 PiPL, DLL callbacks, 3 panel lifetimes, 30000 idle ticks, 0 idle project reads");
 }

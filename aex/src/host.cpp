@@ -162,7 +162,8 @@ class Session final : public Host {
     }
     std::int32_t session_id(AEGP_StreamRefH ref) const {
         std::int32_t id{};
-        check(ae.streams->AEGP_GetUniqueStreamID(ref, &id), L"读取实例标识失败");
+        if (!ae.stream_ids || !ae.stream_ids->AEGP_GetUniqueStreamID) return 0;
+        check(ae.stream_ids->AEGP_GetUniqueStreamID(ref, &id), L"读取实例标识失败");
         return id;
     }
     Text name(AEGP_StreamRefH stream) const {
@@ -543,7 +544,7 @@ public:
         const auto param = parameter(ref, index);
         require(slot_type(ref, param, index), corrupt_data);
         if (formula(param) != Formula{}) return false;
-        Suite<AEGP_KeyframeSuite5> keys(ae.basic, kAEGPKeyframeSuite, kAEGPKeyframeSuiteVersion5);
+        Suite<AEGP_KeyframeSuite4> keys(ae.basic, kAEGPKeyframeSuite, kAEGPKeyframeSuiteVersion4);
         A_long count{};
         check(keys->AEGP_GetStreamNumKFs(param, &count), L"检查偏移关键帧失败");
         if (count != 0) return false;

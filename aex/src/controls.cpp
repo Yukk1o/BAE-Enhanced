@@ -12,9 +12,15 @@ namespace {
 
 constexpr PF_OutFlags flags = PF_OutFlag_NOP_RENDER | PF_OutFlag_DEEP_COLOR_AWARE |
                               PF_OutFlag_SEND_UPDATE_PARAMS_UI;
+#ifdef BAE_AE2020
+constexpr PF_OutFlags2 flags2 = 0;
+static_assert(PF_AE170_PLUG_IN_VERSION == 13 && PF_AE170_PLUG_IN_SUBVERS == 18);
+#else
 constexpr PF_OutFlags2 flags2 = PF_OutFlag2_SUPPORTS_THREADED_RENDERING;
+static_assert(flags2 == 0x08000000);
+#endif
 constexpr auto version = PF_VERSION(0, 1, 0, PF_Stage_DEVELOP, 1);
-static_assert(flags == 0x06040000 && flags2 == 0x08000000 && version == 32769);
+static_assert(flags == 0x06040000 && version == 32769);
 
 PF_Err setup(PF_InData* in, PF_OutData* out) {
     PF_ParamDef data{};
@@ -161,6 +167,16 @@ PF_Err update(PF_InData* in, PF_ParamDef* params[]) {
 } // namespace
 } // namespace bae::ae
 
+#ifdef BAE_AE2020
+// PF_REGISTER_EFFECT would advertise the build SDK's API instead of the PiPL baseline.
+extern "C" __declspec(dllexport) A_Err PluginDataEntryFunction(
+    PF_PluginDataPtr data, PF_PluginDataCB registration, SPBasicSuite*, const char*, const char*) {
+    const auto text = [](const char* s) { return reinterpret_cast<const A_u_char*>(s); };
+    return registration(data, text("BAE Controls"), text("BAE Enhanced Controls"), text("BAE Enhanced"),
+                        text(AE_ENTRY_POINT), 'eFKT', PF_AE170_PLUG_IN_VERSION, PF_AE170_PLUG_IN_SUBVERS,
+                        AE_RESERVED_INFO);
+}
+#else
 extern "C" __declspec(dllexport) PF_Err PluginDataEntryFunction2(
     PF_PluginDataPtr data, PF_PluginDataCB2 registration, SPBasicSuite*, const char*, const char*) {
     PF_Err result{};
@@ -169,6 +185,7 @@ extern "C" __declspec(dllexport) PF_Err PluginDataEntryFunction2(
                             "https://github.com/Yukk1o/BAE-Enhanced");
     return result;
 }
+#endif
 
 extern "C" __declspec(dllexport) PF_Err EffectMain(
     PF_Cmd command, PF_InData* in, PF_OutData* out, PF_ParamDef* params[],

@@ -22,10 +22,14 @@ def main() -> None:
     parser.add_argument("--linker", default="link.exe", help="link.exe or lld-link.exe")
     parser.add_argument("--rc", default="rc.exe", help="rc.exe or llvm-rc.exe")
     parser.add_argument("--test", action="store_true", help="run model and Win32 panel tests")
+    parser.add_argument("--ae2020", action="store_true",
+                        help="build the AE 17.0 controller and panel in an isolated ae2020 directory")
     parser.add_argument("--frame-probe", action="store_true",
                         help="only build the opt-in AE frame test in a separate folder")
     parser.add_argument("--tests-only", action="store_true", help="run SDK-free tests only")
     args = parser.parse_args()
+    if args.ae2020 and (args.tests_only or args.frame_probe):
+        parser.error("Use --ae2020 for a full build, optionally with --test.")
     if args.frame_probe and (args.tests_only or args.test):
         parser.error("Use --frame-probe on its own.")
     if sys.platform != "win32":
@@ -33,6 +37,8 @@ def main() -> None:
     out = args.out.resolve()
     if args.frame_probe:
         out /= "frame-test"
+    elif args.ae2020:
+        out /= "ae2020"
     out.mkdir(exist_ok=True, parents=True)
 
     def tool(name: str) -> str:
@@ -54,6 +60,8 @@ def main() -> None:
              "/DWIN32_LEAN_AND_MEAN", "/DUNICODE", "/D_UNICODE"]
     if "clang-cl" in Path(cxx).name.lower():
         flags.append("--target=x86_64-pc-windows-msvc")
+    if args.ae2020:
+        flags.append("/DBAE_AE2020")
     common = [*flags, "/c", "/std:c++20", "/utf-8", "/EHsc", "/W4", "/WX", "/O2",
               "/MT", "/GS", "/Gy", "/DNDEBUG", f"/I{ROOT / 'src'}"]
     link = ["/nologo", "/MACHINE:X64", "/INCREMENTAL:NO", "/DYNAMICBASE", "/NXCOMPAT",

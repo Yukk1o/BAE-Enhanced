@@ -20,16 +20,17 @@ template<class T> class Suite {
     int version;
     const T* table;
 public:
-    Suite(SPBasicSuite* basic, const char* name, int rev)
+    Suite(SPBasicSuite* basic, const char* name, int rev, bool optional = false)
         : broker(basic), key(name), version(rev) {
         const void* p{};
-        require(broker && !broker->AcquireSuite(key, version, &p) && p,
-                L"当前 After Effects 版本缺少所需的插件接口。");
-        table = static_cast<const T*>(p);
+        const bool acquired = broker && !broker->AcquireSuite(key, version, &p) && p;
+        require(acquired || optional, L"当前 After Effects 版本缺少所需的插件接口。");
+        table = acquired ? static_cast<const T*>(p) : nullptr;
     }
     Suite(const Suite&) = delete;
     Suite& operator=(const Suite&) = delete;
-    ~Suite() { broker->ReleaseSuite(key, version); }
+    ~Suite() { if (table) broker->ReleaseSuite(key, version); }
+    explicit operator bool() const noexcept { return table != nullptr; }
     const T* operator->() const noexcept { return table; }
 };
 
@@ -38,10 +39,12 @@ public:
 struct Services {
     SPBasicSuite* basic;
     AEGP_PluginID id;
-    Suite<AEGP_LayerSuite9> layers{basic, kAEGPLayerSuite, kAEGPLayerSuiteVersion9};
-    Suite<AEGP_CompSuite12> comps{basic, kAEGPCompSuite, kAEGPCompSuiteVersion12};
-    Suite<AEGP_EffectSuite5> effects{basic, kAEGPEffectSuite, kAEGPEffectSuiteVersion5};
-    Suite<AEGP_StreamSuite6> streams{basic, kAEGPStreamSuite, kAEGPStreamSuiteVersion6};
+    Suite<AEGP_LayerSuite8> layers{basic, kAEGPLayerSuite, kAEGPLayerSuiteVersion8};
+    Suite<AEGP_CompSuite10> comps{basic, kAEGPCompSuite, kAEGPCompSuiteVersion10};
+    Suite<AEGP_EffectSuite4> effects{basic, kAEGPEffectSuite, kAEGPEffectSuiteVersion4};
+    Suite<AEGP_StreamSuite5> streams{basic, kAEGPStreamSuite, kAEGPStreamSuiteVersion5};
+    // The optional session identity is not part of the saved project format.
+    Suite<AEGP_StreamSuite6> stream_ids{basic, kAEGPStreamSuite, kAEGPStreamSuiteVersion6, true};
     Suite<AEGP_DynamicStreamSuite4> groups{
         basic, kAEGPDynamicStreamSuite, kAEGPDynamicStreamSuiteVersion4};
     Suite<AEGP_CollectionSuite2> collections{
