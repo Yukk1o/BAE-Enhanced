@@ -51,6 +51,8 @@ def host(exe, env, path, native, reopen=False):
             yield client.call
         finally:
             process.stdin.close()
+    if process.returncode:
+        raise subprocess.CalledProcessError(process.returncode, process.args)
 
 
 def delta(a, b):

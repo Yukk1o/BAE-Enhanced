@@ -1,0 +1,149 @@
+{
+  "format": "baegraph",
+  "format_version": 6,
+  "id": "effect_filter",
+  "name": "效果调色",
+  "english_name": "Effect Tint",
+  "working_space": "srgb",
+  "alpha_mode": "straight",
+  "nodes": [
+    {
+      "id": "image",
+      "version": 1,
+      "operation": {
+        "kind": "image",
+        "source": "input"
+      },
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "id": "uv",
+      "version": 1,
+      "operation": {
+        "kind": "uv"
+      },
+      "position": [
+        0,
+        132
+      ]
+    },
+    {
+      "id": "sample",
+      "version": 1,
+      "operation": {
+        "kind": "sample_image",
+        "coordinates": "uv"
+      },
+      "position": [
+        246,
+        0
+      ]
+    },
+    {
+      "id": "filter",
+      "version": 1,
+      "operation": {
+        "kind": "wgsl",
+        "inputs": [
+          {
+            "key": "source",
+            "type": "color",
+            "name": "画面",
+            "english_name": "Frame"
+          },
+          {
+            "key": "gain",
+            "type": "float",
+            "name": "增益",
+            "english_name": "Gain",
+            "default": 1.0,
+            "range": [
+              0.0,
+              4.0
+            ]
+          },
+          {
+            "key": "tint",
+            "type": "color",
+            "name": "着色",
+            "english_name": "Tint",
+            "default": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ]
+          }
+        ],
+        "outputs": [
+          {
+            "key": "color",
+            "type": "color",
+            "expression": "vec4f(source.rgb*tint.rgb*gain,source.a)"
+          }
+        ]
+      },
+      "position": [
+        494,
+        0
+      ]
+    },
+    {
+      "id": "output",
+      "version": 1,
+      "operation": {
+        "kind": "color_output"
+      },
+      "position": [
+        764,
+        0
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "from": {
+        "node": "image",
+        "port": "image"
+      },
+      "to": {
+        "node": "sample",
+        "port": "image"
+      }
+    },
+    {
+      "from": {
+        "node": "uv",
+        "port": "value"
+      },
+      "to": {
+        "node": "sample",
+        "port": "coordinate"
+      }
+    },
+    {
+      "from": {
+        "node": "sample",
+        "port": "color"
+      },
+      "to": {
+        "node": "filter",
+        "port": "source"
+      }
+    },
+    {
+      "from": {
+        "node": "filter",
+        "port": "color"
+      },
+      "to": {
+        "node": "output",
+        "port": "color"
+      }
+    }
+  ],
+  "public_parameters": []
+}

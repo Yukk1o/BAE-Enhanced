@@ -1,0 +1,417 @@
+{
+  "format": "baegraph",
+  "format_version": 6,
+  "id": "stardust_glow",
+  "name": "星尘辉光",
+  "english_name": "Stardust Glow",
+  "working_space": "srgb",
+  "alpha_mode": "straight",
+  "nodes": [
+    {
+      "id": "image",
+      "version": 1,
+      "operation": {
+        "kind": "image",
+        "source": "input"
+      },
+      "position": [
+        0,
+        0
+      ],
+      "display_name": "粒子画面"
+    },
+    {
+      "id": "coords",
+      "version": 1,
+      "operation": {
+        "kind": "uv"
+      },
+      "position": [
+        0,
+        92
+      ],
+      "display_name": "中心坐标"
+    },
+    {
+      "id": "offset",
+      "version": 1,
+      "operation": {
+        "kind": "wgsl",
+        "inputs": [],
+        "outputs": [
+          {
+            "key": "west",
+            "type": "vec2",
+            "expression": "uv + vec2f(-0.0018,0.0)"
+          },
+          {
+            "key": "east",
+            "type": "vec2",
+            "expression": "uv + vec2f(0.0018,0.0)"
+          },
+          {
+            "key": "north",
+            "type": "vec2",
+            "expression": "uv + vec2f(0.0,-0.0032)"
+          },
+          {
+            "key": "south",
+            "type": "vec2",
+            "expression": "uv + vec2f(0.0,0.0032)"
+          }
+        ]
+      },
+      "position": [
+        0,
+        238
+      ],
+      "display_name": "辉光采样位置"
+    },
+    {
+      "id": "base",
+      "version": 1,
+      "operation": {
+        "kind": "sample_image",
+        "coordinates": "uv"
+      },
+      "position": [
+        246,
+        0
+      ],
+      "display_name": "中心采样"
+    },
+    {
+      "id": "west",
+      "version": 1,
+      "operation": {
+        "kind": "sample_image",
+        "coordinates": "uv"
+      },
+      "position": [
+        246,
+        108
+      ],
+      "display_name": "左采样"
+    },
+    {
+      "id": "east",
+      "version": 1,
+      "operation": {
+        "kind": "sample_image",
+        "coordinates": "uv"
+      },
+      "position": [
+        246,
+        216
+      ],
+      "display_name": "右采样"
+    },
+    {
+      "id": "north",
+      "version": 1,
+      "operation": {
+        "kind": "sample_image",
+        "coordinates": "uv"
+      },
+      "position": [
+        246,
+        324
+      ],
+      "display_name": "上采样"
+    },
+    {
+      "id": "south",
+      "version": 1,
+      "operation": {
+        "kind": "sample_image",
+        "coordinates": "uv"
+      },
+      "position": [
+        246,
+        432
+      ],
+      "display_name": "下采样"
+    },
+    {
+      "id": "gather",
+      "version": 1,
+      "operation": {
+        "kind": "wgsl",
+        "inputs": [
+          {
+            "key": "west",
+            "type": "color"
+          },
+          {
+            "key": "east",
+            "type": "color"
+          },
+          {
+            "key": "north",
+            "type": "color"
+          },
+          {
+            "key": "south",
+            "type": "color"
+          }
+        ],
+        "outputs": [
+          {
+            "key": "radiance",
+            "type": "vec3",
+            "expression": "0.25 * (west.rgb * west.a + east.rgb * east.a + north.rgb * north.a + south.rgb * south.a)"
+          },
+          {
+            "key": "coverage",
+            "type": "float",
+            "expression": "0.25 * (west.a + east.a + north.a + south.a)"
+          }
+        ]
+      },
+      "position": [
+        504,
+        188
+      ],
+      "display_name": "邻域亮度"
+    },
+    {
+      "id": "glow",
+      "version": 1,
+      "operation": {
+        "kind": "wgsl",
+        "inputs": [
+          {
+            "key": "gain",
+            "type": "float",
+            "default": 0.0,
+            "name": "辉光强度",
+            "english_name": "Glow Intensity",
+            "range": [
+              0,
+              5
+            ]
+          },
+          {
+            "key": "pixel",
+            "type": "color"
+          },
+          {
+            "key": "radiance",
+            "type": "vec3"
+          },
+          {
+            "key": "coverage",
+            "type": "float"
+          }
+        ],
+        "outputs": [
+          {
+            "key": "color",
+            "type": "color",
+            "expression": "vec4f(pixel.rgb + ((vec3f(1.0) - pixel.rgb * pixel.a) * (vec3f(1.0) - exp(-gain * radiance)) - pixel.rgb * (1.0 - pixel.a) * (1.0 - exp(-gain * coverage))) / max(0.00001, (pixel.a + (1.0 - pixel.a) * (1.0 - exp(-gain * coverage)))), (pixel.a + (1.0 - pixel.a) * (1.0 - exp(-gain * coverage))))"
+          }
+        ]
+      },
+      "position": [
+        755,
+        70
+      ],
+      "display_name": "星尘辉光"
+    },
+    {
+      "id": "output",
+      "version": 1,
+      "operation": {
+        "kind": "color_output"
+      },
+      "position": [
+        996,
+        70
+      ],
+      "display_name": "颜色输出"
+    }
+  ],
+  "connections": [
+    {
+      "from": {
+        "node": "image",
+        "port": "image"
+      },
+      "to": {
+        "node": "base",
+        "port": "image"
+      }
+    },
+    {
+      "from": {
+        "node": "coords",
+        "port": "value"
+      },
+      "to": {
+        "node": "base",
+        "port": "coordinate"
+      }
+    },
+    {
+      "from": {
+        "node": "image",
+        "port": "image"
+      },
+      "to": {
+        "node": "west",
+        "port": "image"
+      }
+    },
+    {
+      "from": {
+        "node": "offset",
+        "port": "west"
+      },
+      "to": {
+        "node": "west",
+        "port": "coordinate"
+      }
+    },
+    {
+      "from": {
+        "node": "image",
+        "port": "image"
+      },
+      "to": {
+        "node": "east",
+        "port": "image"
+      }
+    },
+    {
+      "from": {
+        "node": "offset",
+        "port": "east"
+      },
+      "to": {
+        "node": "east",
+        "port": "coordinate"
+      }
+    },
+    {
+      "from": {
+        "node": "image",
+        "port": "image"
+      },
+      "to": {
+        "node": "north",
+        "port": "image"
+      }
+    },
+    {
+      "from": {
+        "node": "offset",
+        "port": "north"
+      },
+      "to": {
+        "node": "north",
+        "port": "coordinate"
+      }
+    },
+    {
+      "from": {
+        "node": "image",
+        "port": "image"
+      },
+      "to": {
+        "node": "south",
+        "port": "image"
+      }
+    },
+    {
+      "from": {
+        "node": "offset",
+        "port": "south"
+      },
+      "to": {
+        "node": "south",
+        "port": "coordinate"
+      }
+    },
+    {
+      "from": {
+        "node": "west",
+        "port": "color"
+      },
+      "to": {
+        "node": "gather",
+        "port": "west"
+      }
+    },
+    {
+      "from": {
+        "node": "east",
+        "port": "color"
+      },
+      "to": {
+        "node": "gather",
+        "port": "east"
+      }
+    },
+    {
+      "from": {
+        "node": "north",
+        "port": "color"
+      },
+      "to": {
+        "node": "gather",
+        "port": "north"
+      }
+    },
+    {
+      "from": {
+        "node": "south",
+        "port": "color"
+      },
+      "to": {
+        "node": "gather",
+        "port": "south"
+      }
+    },
+    {
+      "from": {
+        "node": "base",
+        "port": "color"
+      },
+      "to": {
+        "node": "glow",
+        "port": "pixel"
+      }
+    },
+    {
+      "from": {
+        "node": "gather",
+        "port": "radiance"
+      },
+      "to": {
+        "node": "glow",
+        "port": "radiance"
+      }
+    },
+    {
+      "from": {
+        "node": "gather",
+        "port": "coverage"
+      },
+      "to": {
+        "node": "glow",
+        "port": "coverage"
+      }
+    },
+    {
+      "from": {
+        "node": "glow",
+        "port": "color"
+      },
+      "to": {
+        "node": "output",
+        "port": "color"
+      }
+    }
+  ],
+  "public_parameters": []
+}

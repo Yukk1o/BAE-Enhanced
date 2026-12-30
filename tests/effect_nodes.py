@@ -47,7 +47,7 @@ def frame(call, comp, path):
     return image
 
 
-def author(call, project):
+def particles(call, *, parameters=None, speed=BASE):
     comp = call('comp_create', name=COMP, width=SIZE[0], height=SIZE[1],
                 fps=24, duration=4 * TICKS)['path']
     call('layer_create', comp=comp, name='Background', kind='solid', size=list(SIZE),
@@ -59,15 +59,21 @@ def author(call, project):
     by_id = {row['param']['id']: row for row in ports}
     assert by_id[1]['offset'] and by_id[10]['offset']
     assert not by_id[2]['offset'] and by_id[25]['kind']['type'] == 'color'
-    for number, value in {
+    values = {
         1: .6, 2: 1.45, 5: 1., 6: 1., 9: 3, 11: 0., 12: .02, 15: 1.,
         18: 1, 19: .038, 20: .012, 21: .6, 23: .95,
         25: [1., .94, .61, 1.], 26: [1., .18, .06, 1.],
-    }.items():
+    }
+    for number, value in (values | (parameters or {})).items():
         kind = {int: 'int', float: 'float', list: 'color'}[type(value)]
         call('attr_set', path=fx, attr=f'param:{number:04}', value=dict(type=kind, value=value))
-    keys(call, fx, SPEED, BASE)
-    check(call, fx, SPEED, BASE)
+    keys(call, fx, SPEED, speed)
+    check(call, fx, SPEED, speed)
+    return comp, layer, fx
+
+
+def author(call, project):
+    comp, _, fx = particles(call)
     before = frame(call, comp, project.with_name('original.png'))
     call('effect_node_inputs', effect=fx, inputs=[1, 10, 2, 25])
     assert not any(delta(before, frame(call, comp, project.with_name('exposed.png'))))
