@@ -22,11 +22,17 @@ def main() -> None:
     parser.add_argument("--linker", default="link.exe", help="link.exe or lld-link.exe")
     parser.add_argument("--rc", default="rc.exe", help="rc.exe or llvm-rc.exe")
     parser.add_argument("--test", action="store_true", help="run model and Win32 panel tests")
+    parser.add_argument("--frame-probe", action="store_true",
+                        help="only build the opt-in AE frame test in a separate folder")
     parser.add_argument("--tests-only", action="store_true", help="run SDK-free tests only")
     args = parser.parse_args()
+    if args.frame_probe and (args.tests_only or args.test):
+        parser.error("Use --frame-probe on its own.")
     if sys.platform != "win32":
         parser.error("Use a Windows x64 developer command prompt.")
     out = args.out.resolve()
+    if args.frame_probe:
+        out /= "frame-test"
     out.mkdir(exist_ok=True, parents=True)
 
     def tool(name: str) -> str:
@@ -58,7 +64,7 @@ def main() -> None:
         return f"{obj}.obj"
 
     core = [compile_cpp(f"src/{module}.cpp", module) for module in ("graph", "edit")]
-    panel = [compile_cpp(f"src/{module}.cpp", module) for module in ("view", "panel")]
+    panel = [] if args.frame_probe else [compile_cpp(f"src/{module}.cpp", module) for module in ("view", "panel")]
     if args.test or args.tests_only:
         for test, objects in [("core", core), ("view", [*core, *panel])]:
             runner = f"test-{test}.exe"
@@ -78,14 +84,21 @@ def main() -> None:
         parser.error("The SDK needs Examples/Headers and Examples/Resources/PiPLtool.exe.")
     extra = [f"/external:I{headers}", f"/external:I{headers / 'SP'}",
              f"/external:I{examples / 'Util'}", "/external:W0"]
-    control = compile_cpp("src/controls.cpp", "controls", *extra)
-    host = [compile_cpp(f"src/{name}.cpp", name, *extra) for name in ("host", "plugin")]
+    host = compile_cpp("src/host.cpp", "host", *extra)
+    if args.frame_probe:
+        fixture = compile_cpp("tests/frames.cpp", "frames", *extra)
+        targets = [("frames", [*core, host, fixture])]
+    else:
+        plugin_entry = compile_cpp("src/plugin.cpp", "plugin", *extra)
+        control = compile_cpp("src/controls.cpp", "controls", *extra)
+        targets = [("BAE Enhanced", [*core, *panel, host, plugin_entry]),
+                   ("BAE Controls", [core[0], control])]
 
     rc = tool(args.rc)
-    for name, objects in [("BAE Enhanced", [*core, *panel, *host]),
-                          ("BAE Controls", [core[0], control])]:
+    for name, objects in targets:
         stem = name.replace(" ", "")
-        run(cxx, *flags, "/EP", "/TC", f"/I{headers}", ROOT / "resources" / f"{stem}.r",
+        resources = ROOT / ("tests" if args.frame_probe else "resources")
+        run(cxx, *flags, "/EP", "/TC", f"/I{headers}", resources / f"{stem}.r",
             redirect=f"{stem}.rr")
         run(pipl, f"{stem}.rr", f"{stem}.rrc")
         run(cxx, *flags, "/EP", "/TC", f"{stem}.rrc", redirect=f"{stem}.rc")

@@ -2,7 +2,7 @@
 
 [能力索引](index.md) · [宿主接口](host.md) · [现有摄影机约定](../camera.md)
 
-**状态**　已有 BAE 图像节点、网页预览和原版效果导出路径。AE 新插件的 GPU 运行时、摄影机和效果控件尚未实测。
+**状态**　已有 BAE 图像节点、网页预览和原版效果导出路径。AE 26.0 已验证编辑时读取指定效果的画面。新插件的 GPU 运行时、摄影机和渲染时实时分支未验证。
 
 ## 1. 共用图契约
 
@@ -17,6 +17,28 @@
 Smart Pre-Render 根据当前输出区域和采样半径扩大输入区域。模糊、位移和图像实例需要邻域。不能可靠推导范围时先获取完整输入。生成器不依赖源图像时跳过源图读取。将图像边界、行跨度、颜色空间、位深、Alpha 约定和原始尺寸传到共享渲染器。
 
 AE 输入与内部纹理的通道顺序、16 位数值范围、线性和非线性色彩、透明像素处的 RGB 处理必须分别测试。只在边界转换一次。对 8、16、32 位输入分别测试非零原点、半分辨率、部分区域与半透明边缘。关闭辉光应与原像素一致，若有量化误差须单列。
+
+### 效果链中间画面验证
+
+**编辑时取帧**　独立 AEGP 从主线程菜单命令发起请求。SDK 27.0.0 的 `AE_GeneralPlug.h` 在 `AEGP_LayerRenderOptionsSuite2` 中明确限定 `AEGP_NewFromDownstreamOfEffect` 只能从 UI 线程调用。将已应用的效果引用传入该函数，得到包含该效果输出的选项。用 `AEGP_RenderAndCheckoutLayerFrame_Async` 请求指定图层时间的帧，按行跨度复制，及时归还帧并释放选项和效果引用。失败时记录具体调用，不以整层结果替代中间帧。参见 [AEGP 套件](https://ae-plugins.docsforadobe.dev/aegps/aegp-suites/)。
+
+**图层参数的采样点**　[SDK 26.5 变更记录](https://ae-plugins.docsforadobe.dev/intro/whats-new/)列出 `AEGP_StreamSuite7`。测试插件在启动时独立探测 `kAEGPStreamSuiteVersion7`，检查五个入口并释放套件。缺失时仍能用已有的 `StreamSuite6` 和效果引用测试单帧。不要把套件的版本号 7 直接传给 `AcquireSuite`。SDK 27 的该常量值为 12。
+
+若要让 AE 持续为 `PF_Param_LAYER` 输入取指定阶段，应保存目标实例与采样语义。提交时才把实例解算成当前的 1 起始序号，正数 N 表示经过第 N 个效果。0、−2、−1 分别代表源、仅遮罩、全部效果，不能把哨兵值按整数大小比较。每次设置前用 `AEGP_GetStreamInputStageCycleSafeLimit` 检查当前绑定。源层变化时旧上限不能复用。目标与阶段同时变化可用 `AEGP_SetStreamLayerParamAndStageValue` 一次提交，立即在新绑定上复查上限、回读并释放流值。失败时恢复原绑定。增删或重排时重新定位目标与检查环路。缺套件、目标不明确或无法安全采样时保留未解析连线，可显式选择调整顺序或预合成，不得静默换成整层输出。该路径需在支持套件的 AE 上用同一组反相对照验证实际画面、保存重开、撤销和重排，目前未验证。
+
+**图作为效果参与渲染**　自研运算可以在图内执行。Particular 仍由用户安装并作为 AE 效果实例运算。只驱动发射量时可复用控制器，无需回读粒子图像。若图需要处理粒子像素，优先把图效果放在 Particular 下方，在 [SmartFX](https://ae-plugins.docsforadobe.dev/smartfx/smartfx/) 预渲染阶段声明输入，在渲染阶段读取 AE 提供的上游像素。控制与像素依赖分别检查循环，避免图的输出被用作自己的输入。不能在渲染回调里调用上述 UI 接口或等待预览完成。任意分支实时接线、跨层取图、多帧渲染和其他位深未验证。
+
+**复测步骤**　使用 Windows x64、SDK 27、AE 26.0x67、Particular 2027.0.0 和现有 Pillow 测试环境。只在空白的独立测试会话运行。关闭其他 AE 会话，测试时不要编辑临时工程。
+
+1. 在仓库根目录执行 `python aex/build.py --frame-probe --sdk <AfterEffectsSDK>`，只将生成的 `target/aex/frame-test/frames.aex` 临时放到 AE 插件目录的独立子目录。该目标不随正常构建输出。
+2. 给测试进程设置 `BAE_FRAME_TEST` 为新建空目录的绝对路径，运行 `AfterFX.exe -m -r <aex/tests/frames.jsx 的绝对路径>`。脚本创建临时工程，菜单命令异步取帧。确认 `jsx.txt` 以 `DONE` 结束，`native.txt` 无失败，AE 正常退出后移除测试插件。运行结果须另查进程退出码和崩溃报告，帧比对通过只代表输出符合预期。
+3. 运行 `python aex/tests/verify_frames.py <AE 输出目录> --bae <BAE 输出目录>`，BAE 侧生成步骤见 [Particular 对照](effects.md#particular-2027-发射量对照)。省略 `--bae` 只验证 AE。不要把测试输出加入工程或缓存。
+
+**实测结果**　AE 26.0x67 的 `StreamSuite6` 可用，申请 `StreamSuite7` 返回 `kSPSuiteNotFoundError`（`S!Fd`）。使用 640 × 360、24 fps、8 bpc、无变换的纯色层，图层时间与合成时间一致。第 24 帧对照填充改色、Particular 发射量变化、恢复、打键与重开。每组首项效果输出与 `AEGP_NewFromUpstreamOfEffect` 读取的下一项反相输入逐像素 RGBA 一致，反相输出与 `AEGP_NewFromLayer` 结果一致。复制合成并依次移除效果后渲染的黑底参考图也与对应阶段合成到黑底的画面一致。删除反相后只保留 Particular，其输出与删除前的中间帧以及删除后的整层结果 RGBA 一致。
+
+查看器仍在第 24 帧时，只向这个 Particular 请求第 37 帧，不同时请求整层，也不添加下游效果。拿到的帧与第 24 帧不同，在黑底上与随后创建的独立参考合成逐像素一致。此测试未禁用 AE 内部缓存，不能推断实际计算次数。
+
+**稳定性未通过**　含第 24 帧全部对照的一轮正常退出。追加第 37 帧的一轮输出 39 份 RGBA 和 24 张黑底参考图，重合的 38 份 RGBA 与正常退出的一轮逐字节一致，但宿主报错，不能视为整轮通过。五轮中三轮出现 `dvacore.dll` 访问冲突（`0xc0000005`，偏移 `0x25390a`），另有一轮窗口切换后中断。推迟首次请求和退出仍有异常。尚不能区分宿主、环境与探针的影响。此工具仅限隔离测试，不随发布包安装。
 
 ## 3. 摄影机
 
