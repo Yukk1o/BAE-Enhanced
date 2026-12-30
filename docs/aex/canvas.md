@@ -135,6 +135,14 @@ BAE 预览复用 `LayerDependency::before_effect`，以目标实例为界取完�
 - AE 由主线程按 10.1 的实际顺序读取，结合 `AEGP_GetEffectFlags` 的 `ACTIVE` 和 `MISSING`、图层总效果开关、已安装插件匹配名与已解析实例键检查。仅对既有明确的效果约束给出通过、旁通、缺失、来源变化或身份不明。`PF_Cmd_SMART_RENDER` 不调用这些接口。普通表达式或无约束的滤镜继续按栈工作。预览要标明被检查的时间和目标，新版本开关、身份变化或插件失败时重新评估。
 - 分别插入控制器、同类型第二个实例、其他未公开的渲染效果，再依次关掉相邻实例、关掉图层效果总开关、移除中间效果、撤销和重开。每一步记录上游身份和下游顺序。类型匹配且实例错误时必须报告不符。对 `A → B → C` 中的 B 同时核对 A、C。此检查在 AE 未验证。
 
+### 10.4 分开核对直通颜色、透明度与合成结果
+
+使用 256 × 128 的 8 位色块图。每行 Alpha 从 0 到 255，间隔插入不透明行。保留旁路、中性、零增益与副本三键的参考。`Effect Tint` 在 sRGB 下以直通 RGB 乘颜色与增益，输出 Alpha 等于源 Alpha。AE 的渲染实现需要按宿主输入表示进行一次相应转换。全透明像素避免除零，不比较其未定义的直通 RGB。
+
+1. BAE 从 `render --alpha straight` 导出的 PNG 直接读取 Alpha。对照原始 256 级梯度。MCP 的黑白底合成图单独比较 RGB，不从预览推断原始 Alpha。
+2. 用输入 `(200,100,50,128)` 的旁路点识别保存形式。[本次 AE 参考](https://github.com/Yukk1o/BAE-Enhanced/discussions/3#discussioncomment-20920812)的 `EdgeA` 旁路读数为 `(100,50,25,128)`，该批 RGB 已预乘。将 BAE 直通颜色按 `floor((RGB × A + 127) / 255)` 转换一次，比较两端对应通道。先校验旁路，不能假设所有 PNG 都采用同一约定。
+3. 实际黑白底对照分别记录最大差异和差异像素数，先列出旁路误差。[原始复核](https://github.com/Yukk1o/BAE-Enhanced/discussions/3#discussioncomment-20920886)中的 AE 路径为原生通道混合器参考。AEX 自身执行 WGSL 仍未验证。
+
 ## 11. 复制图层时的强度与图像输入
 
 沿用 [#2 的双层例子](https://github.com/Yukk1o/BAE-Enhanced/issues/2)。[对照约定](https://github.com/Yukk1o/BAE-Enhanced/discussions/3#discussioncomment-20919860)由桌面和 AEX 共同维护。
