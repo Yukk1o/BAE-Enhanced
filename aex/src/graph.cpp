@@ -1,0 +1,312 @@
+#include "graph.hpp"
+
+#include <algorithm>
+#include <limits>
+#include <unordered_set>
+
+namespace bae {
+
+void require(bool ok, View message) {
+    if (!ok) throw Error{Text(message)};
+}
+
+View Type::control() const {
+    switch (kind) {
+    case Kind::scalar:
+    case Kind::integer: return L"ADBE Slider Control";
+    case Kind::angle: return L"ADBE Angle Control";
+    case Kind::point: return L"ADBE Point Control";
+    case Kind::point3: return L"ADBE Point3D Control";
+    default: return {};
+    }
+}
+
+View Type::label() const {
+    switch (kind) {
+    case Kind::scalar: return L"数值";
+    case Kind::integer: return L"整数";
+    case Kind::angle: return L"角度";
+    case Kind::point: return L"二维点";
+    case Kind::point3: return L"三维点";
+    case Kind::color: return L"颜色";
+    case Kind::toggle: return L"开关";
+    case Kind::menu: return L"选项";
+    case Kind::layer: return L"图层";
+    default: return L"未知";
+    }
+}
+
+namespace {
+
+template<class T, class F>
+const T* find(const std::vector<T>& rows, F predicate) {
+    const auto it = std::find_if(rows.begin(), rows.end(), predicate);
+    return it == rows.end() ? nullptr : &*it;
+}
+
+constexpr View magic = L"// BAE-PORTS 1 ";
+constexpr View tail = L"\nvalue;";
+constexpr View invalid = L"接口记录不完整或版本不兼容，已保留原数据。";
+constexpr View too_large = L"接口记录太大，请减少公开的端口。";
+constexpr View digits = L"0123456789abcdef";
+
+void validate(const Store& s) {
+    require(s.nodes.size() <= max_effects && s.sources.size() <= max_effects, too_large);
+    std::unordered_set<Id> ids;
+    std::unordered_set<View> names;
+    names.insert(storage_name);
+    for (const auto& src : s.sources) {
+        require(src.id && !src.name.empty() && !src.type.control().empty() &&
+                ids.insert(src.id).second && names.insert(src.name).second, invalid);
+    }
+    for (const auto& node : s.nodes) {
+        require(node.id && !node.match.empty() && !node.name.empty() &&
+                ids.insert(node.id).second && names.insert(node.name).second, invalid);
+        require(!node.pins.empty() && node.pins.size() <= max_ports, invalid);
+        std::unordered_set<View> keys;
+        for (const auto& pin : node.pins) {
+            require(!pin.key.empty() && keys.insert(pin.key).second &&
+                    pin.type.kind >= Kind::scalar && pin.type.kind <= Kind::layer, invalid);
+            if (pin.source) {
+                const auto* src = s.source(pin.source);
+                require(src && src->type == pin.type, invalid);
+            }
+        }
+    }
+}
+
+struct Writer {
+    Text text{magic};
+    void number(std::uint64_t v) {
+        text += std::to_wstring(v);
+        text += L' ';
+        require(text.size() <= max_record, too_large);
+    }
+    void string(View s) {
+        require(s.size() <= 512, too_large);
+        number(s.size());
+        for (wchar_t c : s) {
+            require(c != 0 && static_cast<std::uint32_t>(c) <= 0xffffu, invalid);
+            for (int shift = 12; shift >= 0; shift -= 4)
+                text += digits[(static_cast<unsigned>(c) >> shift) & 15];
+        }
+        text += L' ';
+    }
+    void type(const Type& t) {
+        number(static_cast<unsigned>(t.kind));
+        string(t.unit);
+    }
+};
+
+struct Reader {
+    View rest;
+    Id number(std::size_t limit = std::numeric_limits<Id>::max()) {
+        const auto pos = rest.find(L' ');
+        require(pos > 0 && pos <= 10, invalid);
+        std::uint64_t v = 0;
+        for (wchar_t c : rest.substr(0, pos)) {
+            require(c >= L'0' && c <= L'9', invalid);
+            v = v * 10 + static_cast<unsigned>(c - L'0');
+        }
+        require(v <= limit, invalid);
+        rest.remove_prefix(pos + 1);
+        return static_cast<Id>(v);
+    }
+    Text string() {
+        const auto count = number(512);
+        const auto len = 4 * count;
+        require(rest.size() > len && rest[len] == L' ', invalid);
+        Text out;
+        out.reserve(count);
+        for (unsigned i = 0; i < len; i += 4) {
+            unsigned value = 0;
+            for (unsigned j = 0; j < 4; ++j) {
+                const auto digit = digits.find(rest[i + j]);
+                require(digit != View::npos, invalid);
+                value = value * 16 + static_cast<unsigned>(digit);
+            }
+            require(value != 0, invalid);
+            out += static_cast<wchar_t>(value);
+        }
+        rest.remove_prefix(len + 1);
+        return out;
+    }
+    Type type() {
+        const auto kind = number(static_cast<unsigned>(Kind::layer));
+        require(kind != 0, invalid);
+        return {static_cast<Kind>(kind), string()};
+    }
+};
+
+bool offset_name(View s) {
+    if (!s.starts_with(L"Δ ")) return false;
+    const auto dot = s.rfind(L" · ");
+    if (dot == View::npos || dot <= 2 || dot + 3 >= s.size()) return false;
+    const auto serial = s.substr(dot + 3);
+    return serial.front() != L'0' && serial.size() <= 8 &&
+           serial.find_first_not_of(L"0123456789") == View::npos;
+}
+
+} // namespace
+
+const Pin* Node::pin(View key) const {
+    return find(pins, [&](const Pin& p) { return p.key == key; });
+}
+const Source* Store::source(Id id) const {
+    return find(sources, [id](const Source& s) { return s.id == id; });
+}
+const Node* Store::node(Id id) const {
+    return find(nodes, [id](const Node& n) { return n.id == id; });
+}
+const Effect* Snapshot::effect(Id id) const {
+    return find(effects, [id](const Effect& e) { return e.id == id; });
+}
+Id Snapshot::assign_ids() {
+    // The effect's match name is shared by all instances. Allocate ephemeral
+    // IDs around *all* saved IDs, including records with a missing dependency.
+    std::unordered_set<Id> reserved;
+    std::unordered_map<View, std::pair<View, Id>> saved;
+    std::unordered_map<View, unsigned> counts;
+    for (const auto& n : store.nodes) {
+        reserved.insert(n.id);
+        saved.emplace(n.name, std::pair<View, Id>{n.match, n.id});
+    }
+    for (const auto& src : store.sources) {
+        reserved.insert(src.id);
+        saved.emplace(src.name, std::pair<View, Id>{src.type.control(), src.id});
+    }
+    for (const auto& e : effects) ++counts[e.name];
+    Id next = 1;
+    storage = 0;
+    for (auto& e : effects) {
+        auto it = saved.find(e.name);
+        if (it != saved.end() && counts[e.name] == 1 && e.match == it->second.first)
+            e.id = it->second.second;
+        else {
+            while (reserved.contains(next)) ++next;
+            e.id = next++;
+        }
+        if (e.name == storage_name) {
+            require(!storage && e.match == storage_type && e.available, invalid);
+            storage = e.id;
+        }
+    }
+    while (reserved.contains(next)) ++next;
+    return next;
+}
+const Property* Snapshot::property(View key) const {
+    return find(properties, [&](const Property& p) { return p.key == key; });
+}
+const Node* Snapshot::node() const {
+    const auto* e = effect(target);
+    const auto* n = store.node(target);
+    return e && n && e->match == n->match && e->name == n->name ? n : nullptr;
+}
+bool Snapshot::unique(View name) const {
+    return std::count_if(effects.begin(), effects.end(),
+                         [name](const Effect& e) { return e.name == name; }) == 1;
+}
+bool Snapshot::usable(const Source& src) const {
+    const auto* e = effect(src.id);
+    return e && e->available && e->id != target && e->id != storage &&
+           e->match == src.type.control() && e->name == src.name && unique(e->name);
+}
+bool Snapshot::owns(const Pin& pin) const {
+    const auto* p = property(pin.key);
+    const auto* s = store.source(pin.source);
+    return s && p && p->type == pin.type && pin.type == s->type &&
+           p->expression == expression(*s);
+}
+std::optional<Source> Snapshot::imported(const Property& p) const {
+    if (!p.enabled || !p.connectable || !p.expression_on || p.expression.empty() ||
+        p.type.control().empty()) return {};
+    for (const auto& e : effects) {
+        if (e.match != p.type.control() || !offset_name(e.name)) continue;
+        Source src{e.id, e.name, p.type};
+        if (expression(src) == p.expression && usable(src)) return src;
+    }
+    return {};
+}
+Text Snapshot::next_name(View label) const {
+    Text base;
+    for (const wchar_t c : label) {
+        if (base.size() == 18) break;
+        if (c >= 32 && c != 0x2028 && c != 0x2029) base += c;
+    }
+    if (!base.empty() && base.back() >= 0xd800 && base.back() <= 0xdbff) base.pop_back();
+    if (base.empty()) base = L"Offset";
+    for (std::size_t i = 1; i <= effects.size() + store.sources.size() + 1; ++i) {
+        Text name = L"Δ " + base + L" · " + std::to_wstring(i);
+        if (!find(effects, [&](const Effect& e) { return e.name == name; }) &&
+            !find(store.nodes, [&](const Node& n) { return n.name == name; }) &&
+            !find(store.sources, [&](const Source& s) { return s.name == name; })) return name;
+    }
+    throw Error{L"无法分配唯一控制器名称。"};
+}
+
+Text encode(const Store& s) {
+    validate(s);
+    Writer w;
+    w.number(s.sources.size());
+    for (const auto& src : s.sources) {
+        w.number(src.id);
+        w.string(src.name);
+        w.type(src.type);
+    }
+    w.number(s.nodes.size());
+    for (const auto& node : s.nodes) {
+        w.number(node.id);
+        w.string(node.match);
+        w.string(node.name);
+        w.number(node.pins.size());
+        for (const auto& pin : node.pins) {
+            w.string(pin.key);
+            w.type(pin.type);
+            w.number(pin.source);
+        }
+    }
+    w.text += tail;
+    require(w.text.size() <= max_record, too_large);
+    return std::move(w.text);
+}
+
+Store decode(View raw) {
+    require(raw.size() <= max_record && raw.starts_with(magic) && raw.ends_with(tail), invalid);
+    Reader r{raw.substr(magic.size(), raw.size() - magic.size() - tail.size())};
+    Store s;
+    for (auto count = r.number(max_effects); count; --count)
+        s.sources.push_back({r.number(), r.string(), r.type()});
+    for (auto count = r.number(max_effects); count; --count) {
+        Node node{r.number(), r.string(), r.string(), {}};
+        for (auto n = r.number(max_ports); n; --n)
+            node.pins.push_back({r.string(), r.type(), r.number()});
+        s.nodes.push_back(std::move(node));
+    }
+    require(r.rest.empty(), invalid);
+    require(encode(s) == raw, invalid);
+    return s;
+}
+
+Text expression(const Source& src) {
+    require(!src.type.control().empty() && !src.name.empty() && src.name.size() <= 512, invalid);
+    Text code = L"effect(\"";
+    for (const wchar_t c : src.name) {
+        if (c == L'\\' || c == L'"') code += L'\\';
+        if (c < 32 || c == 0x2028 || c == 0x2029) {
+            code += L"\\u";
+            for (int shift = 12; shift >= 0; shift -= 4)
+                code += digits[(static_cast<unsigned>(c) >> shift) & 15];
+        } else {
+            code += c;
+        }
+    }
+    code += L"\")(1)";
+    switch (src.type.kind) {
+    case Kind::point:
+    case Kind::point3: return L"add(value, " + code + L");";
+    case Kind::integer: return L"value + Math.round(" + code + L");";
+    default: return L"value + " + code + L";";
+    }
+}
+
+} // namespace bae

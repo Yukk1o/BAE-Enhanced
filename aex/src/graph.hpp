@@ -1,0 +1,161 @@
+#pragma once
+
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <unordered_map>
+#include <vector>
+
+namespace bae {
+
+using Text = std::wstring;
+using View = std::wstring_view;
+using Id = std::uint32_t;
+constexpr std::size_t max_ports = 256;
+constexpr std::size_t max_effects = 1024;
+constexpr std::size_t max_params = 4096;
+constexpr std::size_t max_record = 30000;
+inline constexpr View storage_name = L"BAE - Ports";
+inline constexpr View storage_type = L"ADBE Checkbox Control";
+
+struct Error {
+    Text message;
+};
+void require(bool ok, View message);
+
+enum class Kind : unsigned {
+    scalar = 1, integer, angle, point, point3, color, toggle, menu, layer
+};
+
+struct Type {
+    Kind kind{};
+    Text unit;
+    bool operator==(const Type&) const = default;
+    View control() const;
+    View label() const;
+};
+
+struct Pin {
+    Text key;
+    Type type;
+    Id source{};
+    bool operator==(const Pin&) const = default;
+};
+
+struct Node {
+    Id id{};
+    Text match;
+    Text name;
+    std::vector<Pin> pins;
+    const Pin* pin(View key) const;
+    bool operator==(const Node&) const = default;
+};
+
+struct Source {
+    Id id{};
+    Text name;
+    Type type;
+    bool operator==(const Source&) const = default;
+};
+
+struct Store {
+    std::vector<Node> nodes;
+    std::vector<Source> sources;
+    const Node* node(Id id) const;
+    const Source* source(Id id) const;
+    bool operator==(const Store&) const = default;
+};
+
+// The record is a bounded ASCII comment and a constant expression. No user
+// source code is ever evaluated to decode a project.
+Text encode(const Store&);
+Store decode(View);
+Text expression(const Source&);
+
+struct Effect {
+    Id id{};
+    Text name;
+    Text match;
+    bool available{true};
+    // Extra stale-edit check only. AE can return zero for every effect group.
+    std::int32_t session{};
+};
+
+struct Property {
+    Text key;
+    Text label;
+    Text group;
+    Type type;
+    int index{};
+    bool connectable{};
+    bool enabled{};
+    bool expression_on{};
+    Text expression;
+    Text value;
+    std::optional<std::uint32_t> rgb;
+};
+
+struct Snapshot {
+    Id layer{};
+    Text layer_name;
+    bool locked{};
+    Id target{};
+    Id storage{};
+    Text raw;
+    Store store;
+    std::vector<Effect> effects;
+    std::vector<Property> properties;
+    // A sample of each referenced controller, never persisted to the project.
+    std::unordered_map<Id, Text> offsets;
+    Text issue;
+
+    const Effect* effect(Id) const;
+    Id assign_ids();
+    const Property* property(View) const;
+    const Node* node() const;
+    bool unique(View name) const;
+    bool usable(const Source&) const;
+    bool owns(const Pin&) const;
+    std::optional<Source> imported(const Property&) const;
+    Text next_name(View label) const;
+};
+
+enum class Action {
+    read, choose, save, connect, disconnect, forget, adopt, reveal
+};
+
+struct Request {
+    Action action{Action::read};
+    Text key;
+    Id source{};
+    std::vector<Text> inputs;
+};
+
+struct Formula {
+    Text text;
+    bool enabled{};
+    bool operator==(const Formula&) const = default;
+};
+
+// Called synchronously by the AE main-thread callback. The interface contains
+// no AE handles, frame pointers, script arguments or per-frame callbacks.
+class Host {
+public:
+    virtual ~Host() = default;
+    virtual Snapshot read(Id layer, Id target) = 0;
+    virtual void begin() = 0;
+    virtual void end() = 0;
+    // A throwing create must remove its own partially initialized effect.
+    virtual Id create(View match, View name) = 0;
+    virtual void remove(Id effect) = 0;
+    virtual Formula get(Id effect, int index) = 0;
+    virtual void set(Id effect, int index, const Formula&) = 0;
+    virtual void reveal(Id effect, int index) = 0;
+};
+
+// On failure, keep the displayed snapshot and any draft selection. A retry
+// must successfully compare that snapshot against the current host again.
+Snapshot execute(Host&, const Snapshot&, const Request&);
+
+} // namespace bae
