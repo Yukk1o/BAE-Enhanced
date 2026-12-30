@@ -76,3 +76,15 @@
 ## 6. 最小验收
 
 两份相同定义的效果分别置于 A、B 图层。A 的「内径」在 0 秒为 0.2，1 秒为 0.8，线性插值。B 固定为 0.4。改名、交换端口顺序、保存、关闭、清空临时缓存并重开。A 在半秒应为 0.5，B 仍为 0.4。删除带动画端口、取消、撤销、重复打开和缺失资源都不得把原关键帧迁移到另一个控件。逐项记录宿主版本、磁盘 ID、关键帧、实际画面与错误信息。
+
+## SDK 与运行时兼容
+
+编译使用 SDK 27。按[版本记录](https://ae-plugins.docsforadobe.dev/history/)和 [SDK 26.5 的新增接口](https://ae-plugins.docsforadobe.dev/intro/whats-new/#stream-suite)，Stream Suite 7 首发于 2026 年 9 月 2 日的 SDK 26.5，SDK 27 沿用。插件加载与连接特定图像阶段分别验收。
+
+| 路径 | 宿主条件 | 验证范围 |
+| --- | --- | --- |
+| 现有 AEGP 面板和参数控制 | Stream Suite 6 及其他基础套件 | Windows x64 的 AE 26.0x67 已验证[数值接线](effects.md#6-windows-效果节点面板)。更早版本未验证 |
+| 同层相邻效果串联 | 宿主正常效果顺序和 SmartFX 输入 0 | 无需 Suite 7。新滤镜在 AE 未验证 |
+| 指定第 N 个效果后的图像 | AE 26.5 及以上，取得 Stream Suite 7 且目标是可用的 `PF_Param_LAYER` 流 | AE 26.0 不提供该路径。AE 26.5 和 27.x 的运行时探测及渲染未验证 |
+
+启动时保留基础路径。读取[指定取样阶段](texture-layers.md#图层的取样阶段与宿主版本)时独立尝试 `AcquireSuite(kAEGPStreamSuite, kAEGPStreamSuiteVersion7, …)`。检查结果及返回指针，失败时回退到已获取的旧套件并隐藏需要新套件的可接端口。不得把 Suite 6 的指针转换为 Suite 7 使用。按成功取得的版本分别释放。核对 PiPL 声明与目标宿主支持的效果 API。用基础套件存在但新版缺失的测试宿主验证加载、接线、保存和重开，再分别记录真实宿主版本与获取结果。参考[多版本兼容说明](https://ae-plugins.docsforadobe.dev/intro/compatibility-across-multiple-versions/)与[套件取得方式](https://ae-plugins.docsforadobe.dev/effect-details/accessing-function-suites/)。

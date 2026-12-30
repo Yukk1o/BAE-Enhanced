@@ -60,9 +60,11 @@ BAE 已区分图层开关 `enabled`、图层的羞怯标记 `shy` 和合成级�
 
 ## 图层的取样阶段与宿主版本
 
-SDK 27 头文件 `AE_GeneralPlug.h` 和 [AEGP Stream Suite 7](https://ae-plugins.docsforadobe.dev/aegps/aegp-suites/#aegp_streamsuite7)将 `PF_Param_LAYER` 的图层身份与渲染阶段分开。`0` 取原始源，`-2` 取遮罩后、效果前的画面，`-1` 取所有效果后的画面。正数 `N` 表示包含该层前 `N` 个效果的画面。它指向当前顺序，不能直接作为持久的实例 ID。
+[SDK 26.5 新增](https://ae-plugins.docsforadobe.dev/intro/whats-new/#stream-suite)、SDK 27 沿用的 [AEGP Stream Suite 7](https://ae-plugins.docsforadobe.dev/aegps/aegp-suites/#aegp_streamsuite7)将 `PF_Param_LAYER` 的图层身份与渲染阶段分开。`0` 取原始源，`-2` 取遮罩后、效果前的画面，`-1` 取所有效果后的画面。正数 `N` 表示包含该层前 `N` 个效果的画面。它指向当前顺序，不能直接作为持久的实例 ID。
 
-1. 主线程按实际宿主探测套件和目标流类型。取得 Stream Suite 7 才使用阶段入口。本机 AE 26.0 是否提供该套件**未验证**。老宿主只允许已实测的输入方式，不能把缺少接口解释成默认包含效果。
-2. 重新枚举目标实例，读取当前阶段和图层，对候选图层先检查 `AEGP_GetStreamInputStageCycleSafeLimit`，再检查项目依赖和采样时间。用 `AEGP_SetStreamLayerParamAndStageValue` 一次写入，回读验证。在效果增删、重排、导入和重开后复查阶段。若不匹配，保留原始信息并报告异常。不要在效果的渲染线程里调用这些写操作。
+1. 主线程按实际宿主探测套件和目标流类型。按[版本条件](host.md#sdk-与运行时兼容)，AE 26.5 及以上成功取得 Stream Suite 7 才使用阶段入口。AE 26.0 保留普通参数控制和同层相邻输入的设计。读取旧工程中不支持的阶段时保留原记录并提示版本要求，不自动改取源或全部效果。
+2. 重新枚举实例。用 `AEGP_GetStreamLayerParamAndStageValue` 读当前层和阶段，释放返回的 `AEGP_StreamValue2`。每次使用前调用 `AEGP_GetStreamInputStageCycleSafeLimit`，分别处理命名常量和从 1 开始的序号。该调用只接收当前流，不能用旧源的上限推断新源安全。先检查依赖和采样时间，使用 `AEGP_SetStreamLayerParamAndStageValue` 一次写入，复查上限与实际值。仅改阶段时使用 `AEGP_GetStreamLayerParamStageValue` 和 `AEGP_SetStreamLayerParamStageValue`。图层切换、效果增删、重排、导入和重开后重新解析。拒绝、越界或回读不一致时回滚并提示。渲染线程不写工程。
 3. [Particular 的 Sprite](https://help.maxon.net/rg/en-us/Content/html/24-Trapcode-Particular-particle-sprite-controls.html)需要图层与时间采样语义。用同一张带透明度的图，分别检查当前帧、出生帧与循环取样。使用粒子效果渲染出的图像与向模拟器提供粒子贴图是两种独立能力。前者成功不说明后者可用，更不能证明可访问第三方内部粒子数据。
 4. 验收记录 AE 版本、可用套件、插件版本、实际获取的阶段、源图层是否可见。分别测试中间效果变序、删除、循环和取消。效果拒绝阶段设置时，不回退到其他画面，必要时询问用户是否愿意显式建立纹理源层。以上跨层阶段操作在 AE 和 BAE 都未验证。
+
+[AE 13.5 的 UI 取帧接口](https://ae-plugins.docsforadobe.dev/intro/whats-new/#whats-new-in-cc-2015-135) `AEGP_NewFromDownstreamOfEffect` 接收特定 `AEGP_EffectRefH`，只在 UI 线程创建包含该效果输出的渲染选项。可用来检查画面，不能持久设置下游图层参数的取样点。禁止把同步取帧放进效果渲染回调，或假定得到的一定是全栈末尾的画面。
