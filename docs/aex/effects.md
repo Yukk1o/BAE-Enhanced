@@ -311,3 +311,5 @@ AE 端由已安装的 CC 效果负责粒子模拟。面板只在编辑事务中�
 | 持续发射 `mixed` | 8 | 70 | 10 | 0 |
 
 [本轮结果](https://github.com/Yukk1o/BAE-Enhanced/discussions/3#discussioncomment-20926310)还复用了先前三路接线的普通 AEP。桌面分别在第 16、5、11、12、14、21、28、44 帧比较，`Direct` 与 `Linked` 一致，三份原生工程与各自的普通 AEP 回读画面也一致。取样超过约 3,904 帧时仍可能遗漏短脉冲。两端随机粒子的位置存在差异。验收失败时同时保留原工程、同宿主基准和首次及跳帧后的输出，分别排查取值、采样与模拟。
+
+[AEX 端补测](https://github.com/Yukk1o/BAE-Enhanced/discussions/3#discussioncomment-20927302)在 AE 26.0x67 将 `Velocity` 的偏移移到专用控制效果的第 2 槽。`Particle Type` 和 `Birth Color` 仍用普通 AEP 的内置控制。两种构建重开、编辑副本和断开重连等 36 组 AE 内 16 位 RGBA 对照差异均为零。只改 `Early` 第 0 帧的速度偏移，第 15 帧有 107,997 个像素变化。三路同时迁移、面板操作以及 AE 17.0 仍未验证。
