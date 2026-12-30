@@ -1,6 +1,8 @@
-// Load the actual DLL. Only the callbacks needed to open an empty panel are
-// provided. Calling a project API from paint or an idle tick is a failure.
-#include "ae.hpp"
+// Load both plugins. Calling a project API from paint or idle is a failure.
+#include "record.hpp"
+
+#include <AE_EffectCB.h>
+#include <AE_EffectSuites.h>
 
 #include <cstdio>
 #include <cstdlib>
@@ -26,6 +28,7 @@ AEGP_StreamSuite6 streams{};
 AEGP_CompSuite12 comps{};
 AEGP_MemorySuite1 memory{};
 AEGP_CollectionSuite2 collections{};
+PF_ParamUtilsSuite3 param_utils{};
 
 AEGP_CommandHook command{};
 AEGP_DeathHook death{};
@@ -50,11 +53,72 @@ SPErr SPAPI acquire(const char* key, int32 rev, const void** out) {
     MAP(kAEGPCompSuite, kAEGPCompSuiteVersion12, comps)
     MAP(kAEGPMemorySuite, kAEGPMemorySuiteVersion1, memory)
     MAP(kAEGPCollectionSuite, kAEGPCollectionSuiteVersion2, collections)
+    MAP(kPFParamUtilsSuite, kPFParamUtilsSuiteVersion3, param_utils)
 #undef MAP
     return 1;
 }
 
 SPErr SPAPI release(const char*, int32) { ++released; return 0; }
+
+void controller_labels(SPBasicSuite& basic) {
+    using namespace bae;
+    using Main = PF_Err (*)(PF_Cmd, PF_InData*, PF_OutData*, PF_ParamDef*[], PF_LayerDef*, void*);
+    HMODULE dll = LoadLibraryW(L".\\BAE Controls.aex");
+    CHECK(dll);
+    auto effect = reinterpret_cast<Main>(GetProcAddress(dll, "EffectMain"));
+    CHECK(effect);
+    PF_UtilCallbacks utils{};
+    utils.host_new_handle = [](A_u_longlong n) {
+        return reinterpret_cast<PF_Handle>(GlobalAlloc(GMEM_MOVEABLE, n));
+    };
+    utils.host_dispose_handle = [](PF_Handle h) { GlobalFree(reinterpret_cast<HGLOBAL>(h)); };
+    utils.host_lock_handle = [](PF_Handle h) { return GlobalLock(reinterpret_cast<HGLOBAL>(h)); };
+    utils.host_unlock_handle = [](PF_Handle h) { GlobalUnlock(reinterpret_cast<HGLOBAL>(h)); };
+    utils.host_get_handle_size = [](PF_Handle h) { return GlobalSize(reinterpret_cast<HGLOBAL>(h)); };
+    PF_InData in{};
+    PF_OutData out{};
+    in.pica_basicP = &basic;
+    in.utils = &utils;
+    static PF_ParamDef defs[slots::limit]{};
+    static int next = 1;
+    in.inter.add_param = [](PF_ProgPtr, PF_ParamIndex i, PF_ParamDefPtr p) -> PF_Err {
+        CHECK(i == -1 && next < slots::limit);
+        CHECK(!!(p->flags & PF_ParamFlag_SUPERVISE) == (next == slots::record));
+        defs[next++] = *p;
+        return PF_Err_NONE;
+    };
+    CHECK(!effect(PF_Cmd_PARAMS_SETUP, &in, &out, nullptr, nullptr, nullptr));
+    CHECK(next == slots::limit && out.num_params == next);
+    PF_ParamDef* params[slots::limit]{};
+    for (int i = 1; i < next; ++i) params[i] = &defs[i];
+    auto& record = defs[slots::record].u.arb_d;
+    utils.host_dispose_handle(record.dephault);
+    static std::string label;
+    param_utils.PF_UpdateParamUI = [](PF_ProgPtr, PF_ParamIndex index, const PF_ParamDef* p) -> PF_Err {
+        CHECK(index == slots::first && p != &defs[index]);
+        label = p->PF_DEF_NAME;
+        return PF_Err_NONE;
+    };
+    Store store;
+    store.sources.push_back({slots::id(slots::first), L"喷射速度", {Kind::scalar, {}}});
+    record.value = ae::make_record(&utils, ae::narrow_record(encode(store)));
+    PF_UserChangedParamExtra extra{slots::first};
+    CHECK(!effect(PF_Cmd_USER_CHANGED_PARAM, &in, &out, params, nullptr, &extra));
+    CHECK(label.empty());
+    extra.param_index = slots::record;
+    CHECK(!effect(PF_Cmd_USER_CHANGED_PARAM, &in, &out, params, nullptr, &extra));
+    CHECK(label == "喷射速度");
+    utils.host_dispose_handle(record.value);
+    store.sources[0].name = L"Particle speed";
+    record.value = ae::make_record(&utils, ae::narrow_record(encode(store)));
+    CHECK(!effect(PF_Cmd_UPDATE_PARAMS_UI, &in, &out, params, nullptr, nullptr));
+    CHECK(label == "Particle speed");
+    CHECK(!std::strcmp(defs[slots::first].PF_DEF_NAME, "Offset 1"));
+    utils.host_dispose_handle(record.value);
+    CHECK(acquired == released && FreeLibrary(dll));
+    std::puts("PASS: controller supervision, immediate rename and restored slot labels");
+}
+
 void install() {
     hooks.AEGP_RegisterCommandHook = [](AEGP_PluginID, AEGP_HookPriority, AEGP_Command id,
                                         AEGP_CommandHook fn, AEGP_CommandRefcon) -> A_Err {
@@ -109,6 +173,7 @@ int main() {
     SPBasicSuite basic{};
     basic.AcquireSuite = acquire;
     basic.ReleaseSuite = release;
+    controller_labels(basic);
     AEGP_GlobalRefcon state{};
     install();
     reject = true;

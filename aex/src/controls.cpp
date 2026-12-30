@@ -21,7 +21,9 @@ PF_Err setup(PF_InData* in, PF_OutData* out) {
     data.param_type = PF_Param_ARBITRARY_DATA;
     data.uu.id = slots::record;
     data.u.arb_d.id = slots::record;
-    data.flags = PF_ParamFlag_CANNOT_TIME_VARY;
+    // AEGP writes the per-instance record. AE may defer its next UI pass
+    // until another command, especially with the Effect Controls tab hidden.
+    data.flags = PF_ParamFlag_CANNOT_TIME_VARY | PF_ParamFlag_SUPERVISE;
     data.ui_flags = PF_PUI_INVISIBLE;
     std::snprintf(data.PF_DEF_NAME, sizeof data.PF_DEF_NAME, "BAE interfaces");
     data.u.arb_d.dephault = make_record(in->utils, {});
@@ -183,6 +185,11 @@ extern "C" __declspec(dllexport) PF_Err EffectMain(
         case PF_Cmd_ARBITRARY_CALLBACK:
             if (!extra) return PF_Err_BAD_CALLBACK_PARAM;
             return arbitrary(in, *static_cast<PF_ArbParamsExtra*>(extra));
+        case PF_Cmd_USER_CHANGED_PARAM: {
+            const auto* change = static_cast<const PF_UserChangedParamExtra*>(extra);
+            if (!change || change->param_index != bae::slots::record) return PF_Err_NONE;
+            return update(in, params);
+        }
         case PF_Cmd_UPDATE_PARAMS_UI: return update(in, params);
         case PF_Cmd_RENDER:
             // NOP_RENDER normally bypasses this selector. No project access,

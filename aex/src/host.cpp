@@ -224,6 +224,16 @@ class Session final : public Host {
         } cleanup{ae, value};
         return widen_record(read_record(handles.operator->(), reinterpret_cast<PF_Handle>(value.val.arbH)));
     }
+    void refresh_labels(AEGP_EffectRefH ref, const Store& store) const {
+        // Opening an AEP can leave default slot names until AE's first UI pass.
+        // Request that pass only for our own controller on an explicit read.
+        if (std::none_of(store.sources.begin(), store.sources.end(),
+                         [](const Source& src) { return src.slot() != 0; })) return;
+        A_Time time{};
+        if (ae.layers->AEGP_GetLayerCurrentTime(layer, AEGP_LTimeMode_LayerTime, &time)) return;
+        // Cosmetic only. On unsupported hosts the normal UI pass still runs.
+        (void)ae.effects->AEGP_EffectCallGeneric(ae.id, ref, &time, PF_Cmd_UPDATE_PARAMS_UI, nullptr);
+    }
     void store_record(AEGP_EffectRefH ref, const Text& text) const {
         const auto data = text.empty() ? Store{} : decode(text);
         require(data.dedicated, corrupt_data);
@@ -444,6 +454,7 @@ public:
                 if (!s.raw.empty()) {
                     s.store = decode(s.raw);
                     require(s.store.dedicated, corrupt_data);
+                    if (!expected_layer && !target) refresh_labels(ref, s.store);
                 }
             }
             if (e.match == storage_type && e.available) {

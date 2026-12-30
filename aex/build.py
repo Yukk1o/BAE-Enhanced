@@ -96,7 +96,7 @@ def main() -> None:
         print(f"{hashlib.sha256(plugin.read_bytes()).hexdigest()}  {plugin}", flush=True)
     if args.test:
         entry = compile_cpp("tests/entry.cpp", "test-entry", *extra)
-        run(linker, *link, entry, *SYS_LIBS, "/out:test-entry.exe")
+        run(linker, *link, entry, core[0], *SYS_LIBS, "/out:test-entry.exe")
         run(out / "test-entry.exe")
 
 
