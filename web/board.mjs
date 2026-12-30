@@ -1,5 +1,14 @@
 import { visible, title } from './graph.mjs';
+import { columns, gestures } from './canvas.mjs';
 const icons = {
+  copy: 'M9 9h11v12H9zM5 16H3V3h12v3',
+  paste: 'M8 5H5v16h14V5h-3M9 3h6v4H9z',
+  search: 'M18 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0M15 15l6 6',
+  graph: 'M3 6h5v5H3zM3 15h5v5H3zM16 10h5v5h-5zM8 8h2q2 0 2 2v5q0 2-2 2H8m4-5h4',
+  marquee: 'M7 4H4v3m7-3h2m4 0h3v3m0 4v2m0 4v3h-3m-4 0h-2m-4 0H4v-3m0-4v-2',
+  arrange: 'M3 4h6v6H3zM3 14h6v6H3zM16 9h5v6h-5zM9 7h3v10H9m3-5h4',
+  help: 'M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0ZM9 9a3 3 0 1 1 5 2c-1.5 1-2 1.5-2 3m0 3v.2',
+  swap: 'M4 8h16l-5-4M20 16H4l5 4',
   float: 'M10 4 6 20M18 4l-4 16M4 9h17M3 15h17',
   vec2: 'M5 19 19 5M8 5h11v11',
   vec3: 'M4 18 17 5M8 5h9v9M7 21 20 8',
@@ -31,6 +40,25 @@ const icons = {
   math: 'M2 13q5-16 10 0t10 0',
   color: 'M12 3Q6 10 6 15a6 6 0 0 0 12 0q0-5-6-12',
 };
+export function nodeIcon(kind) {
+  const alternate = {
+    position: 'project_point',
+    resolution: 'monitor',
+    frame_index: 'time',
+    sample_image: 'image',
+    color_output: 'monitor',
+    color_math: 'mix',
+    combine_color: 'color',
+    split_color: 'color',
+    uv_mapping: 'vec2',
+    combine_vec2: 'vec2',
+    split_vec2: 'vec2',
+    combine_vec3: 'vec3',
+    split_vec3: 'vec3',
+    splat: 'vec2',
+  };
+  return icon(alternate[kind] || kind);
+}
 export const $ = (id) => document.getElementById(id);
 export function el(tag, cls = '', text = '') {
   const e = document.createElement(tag);
@@ -117,7 +145,22 @@ export function insertionPoint([cx, cy], boxes) {
   return best;
 }
 
-export function board(editor, select, notify, add, draft, pin) {
+export function gradientMode(current, onChange) {
+  const modes = el('div', 'gradient-mode');
+  modes.setAttribute('role', 'group');
+  modes.setAttribute('aria-label', '渐变模式');
+  for (const [mode, name] of Object.entries({ linear: '线性', radial: '径向', conic: '角向' })) {
+    const b = el('button', '', name);
+    b.setAttribute('aria-pressed', String(mode === current));
+    b.onclick = () => {
+      if (mode !== current) onChange(mode);
+    };
+    modes.append(b);
+  }
+  return modes;
+}
+
+export function board(editor, select, notify, add, draft, pin, scope) {
   const root = $('board'),
     world = $('world'),
     nodes = $('nodes'),
@@ -125,7 +168,6 @@ export function board(editor, select, notify, add, draft, pin) {
   let x = 0,
     y = 0,
     z = 1,
-    drag,
     pending,
     autoFit = true;
   const positions = new Map(),
@@ -141,11 +183,7 @@ export function board(editor, select, notify, add, draft, pin) {
   function fit() {
     autoFit = true;
     if (!positions.size) return;
-    const all = [...positions.values()];
-    const left = Math.min(...all.map((n) => n.offsetLeft)),
-      top = Math.min(...all.map((n) => n.offsetTop)),
-      right = Math.max(...all.map((n) => n.offsetLeft + n.offsetWidth)),
-      bottom = Math.max(...all.map((n) => n.offsetTop + n.offsetHeight));
+    const { left, top, right, bottom } = bounds();
     const margin = root.clientWidth > 600 ? 68 : 24;
     z = Math.max(
       0.02,
@@ -161,13 +199,19 @@ export function board(editor, select, notify, add, draft, pin) {
   }
   function zoom(value, cx = root.clientWidth / 2, cy = root.clientHeight / 2) {
     autoFit = false;
-    const next = Math.min(2.5, Math.max(0.08, value));
+    const next = Math.min(2.5, Math.max(0.02, value));
     x = cx - ((cx - x) * next) / z;
     y = cy - ((cy - y) * next) / z;
     z = next;
     update();
   }
   function point(btn) {
+    const closed = btn.closest('.collapsed');
+    if (closed)
+      return [
+        closed.offsetLeft + (btn.classList.contains('in') ? 0 : closed.offsetWidth),
+        closed.offsetTop + closed.offsetHeight / 2,
+      ];
     const box = btn.getBoundingClientRect(),
       base = world.getBoundingClientRect();
     return [
@@ -175,6 +219,14 @@ export function board(editor, select, notify, add, draft, pin) {
         (btn.classList.contains('in') ? 6 : -6),
       (box.top + box.height / 2 - base.top) / z,
     ];
+  }
+  function curve([x1, y1], [x2, y2], color) {
+    const d = Math.max(36, Math.abs(x2 - x1) * 0.48);
+    const line = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    line.setAttribute('d', `M${x1} ${y1} C${x1 + d} ${y1},${x2 - d} ${y2},${x2} ${y2}`);
+    line.setAttribute('stroke', color);
+    svg.append(line);
+    return line;
   }
   function wires() {
     svg.replaceChildren();
@@ -184,18 +236,71 @@ export function board(editor, select, notify, add, draft, pin) {
       if (!a || !b) continue;
       a.classList.add('linked');
       b.classList.add('linked');
-      const [x1, y1] = point(a),
-        [x2, y2] = point(b),
-        d = Math.max(36, Math.abs(x2 - x1) * 0.48);
-      const line = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-      line.setAttribute('d', `M${x1} ${y1} C${x1 + d} ${y1},${x2 - d} ${y2},${x2} ${y2}`);
-      line.setAttribute('stroke', a.style.getPropertyValue('--tone'));
-      svg.append(line);
+      curve(point(a), point(b), a.style.getPropertyValue('--tone'));
     }
   }
+  let cable;
   function clear() {
+    cable?.cancel();
     pending?.btn.classList.remove('active');
     pending = null;
+  }
+  function connect(args) {
+    clear();
+    try {
+      editor.apply('node_connect', args);
+    } catch (e) {
+      notify(e.message);
+    }
+  }
+  function dragPort(btn, dir, end, down) {
+    if (!down.isPrimary || down.button !== 0) return;
+    const signal = new AbortController();
+    const listen = (event, fn) => btn.addEventListener(event, fn, { signal: signal.signal });
+    btn.setPointerCapture(down.pointerId);
+    let ghost, target;
+    function cancel() {
+      signal.abort();
+      ghost?.remove();
+      target?.classList.remove('port-target');
+      if (ghost) btn.classList.remove('active');
+      cable = null;
+    }
+    function endpoint(e) {
+      const other = document.elementFromPoint(e.clientX, e.clientY)?.closest('.port');
+      return other && nodes.contains(other) && !other.classList.contains(dir) ? other : null;
+    }
+    listen('pointermove', (e) => {
+      if (down.pointerId !== e.pointerId) return;
+      if (!ghost) {
+        if (Math.hypot(e.clientX - down.clientX, e.clientY - down.clientY) < 4) return;
+        pending?.btn.classList.remove('active');
+        pending = null;
+        btn.classList.add('active');
+        btn.dataset.dragged = 'true';
+      }
+      target?.classList.remove('port-target');
+      target = endpoint(e);
+      if (target?.dataset.type === btn.dataset.type) target.classList.add('port-target');
+      const rect = world.getBoundingClientRect();
+      const a = point(btn),
+        b = target ? point(target) : [(e.clientX - rect.left) / z, (e.clientY - rect.top) / z];
+      ghost?.remove();
+      const color = btn.style.getPropertyValue('--tone');
+      ghost = dir === 'out' ? curve(a, b, color) : curve(b, a, color);
+      ghost.classList.add('loose');
+    });
+    listen('pointerup', (e) => {
+      if (down.pointerId !== e.pointerId) return;
+      const other = ghost && endpoint(e);
+      cancel();
+      if (!other) return;
+      const to = { node: other.closest('.node').dataset.id, port: other.dataset.port };
+      connect(dir === 'out' ? { from: end, to } : { from: to, to: end });
+    });
+    listen('lostpointercapture', cancel);
+    listen('pointercancel', cancel);
+    cable = { cancel };
   }
   function port(id, def, dir, custom) {
     if (!def) return el('span');
@@ -208,20 +313,20 @@ export function board(editor, select, notify, add, draft, pin) {
     btn.dataset.port = key;
     ends.set(loc(id, key, dir), btn);
     const end = { node: id, port: key };
+    btn.onpointerdown = (e) => {
+      delete btn.dataset.dragged;
+      dragPort(btn, dir, end, e);
+    };
     btn.onclick = (e) => {
       e.stopPropagation();
+      if (e.detail && btn.dataset.dragged) return;
       if (pending?.btn === btn) {
         clear();
         return;
       }
       if (pending && pending.dir !== dir) {
         const args = dir === 'in' ? { from: pending.end, to: end } : { from: end, to: pending.end };
-        clear();
-        try {
-          editor.apply('node_connect', args);
-        } catch (err) {
-          notify(err.message);
-        }
+        connect(args);
         return;
       }
       clear();
@@ -291,11 +396,57 @@ export function board(editor, select, notify, add, draft, pin) {
     };
     return input;
   }
-  function highlight(id) {
-    for (const [key, n] of positions) n.classList.toggle('selected', key === id);
+  function gradientControls(box, { id, operation, input_defaults }) {
+    const g = editor.current.graph;
+    const control = (key, name) => {
+      const { type, value } = input_defaults[key];
+      const field = inlineControl(id, { key, type, default: value, name });
+      field.disabled = g.connections.some(
+        ({ to, from }) =>
+          to.node === id &&
+          to.port === key &&
+          g.nodes.some((n) => n.id === from.node && n.operation.kind !== 'parameter'),
+      );
+      return field;
+    };
+    const colors = el('div', 'gradient-colors'),
+      swap = el('button'),
+      a = control('a', '起始颜色'),
+      b = control('b', '结束颜色');
+    swap.innerHTML = icon('swap');
+    swap.title = '交换颜色';
+    swap.setAttribute('aria-label', swap.title);
+    swap.disabled = a.disabled || b.disabled;
+    swap.onclick = () => editor.apply('swap_colors', { id });
+    colors.append(a, swap, b);
+    const falloff = el('label', 'falloff', '衰减');
+    const amount = control('falloff', '衰减');
+    amount.min = 0.001;
+    amount.max = 1000;
+    falloff.append(amount);
+    const strip = el('div', 'strip');
+    const show = () => {
+      strip.style.background = 'linear-gradient(to right,' + a.value + ',' + b.value + ')';
+    };
+    a.addEventListener('input', show);
+    b.addEventListener('input', show);
+    show();
+    box.append(
+      gradientMode(operation.mode, (value) => editor.apply('node_set', { id, key: 'mode', value })),
+      colors,
+      falloff,
+      strip,
+    );
+  }
+  function highlight(ids = scope.ids) {
+    for (const [key, n] of positions) n.classList.toggle('selected', ids.includes(key));
+    const label = $('selected-count');
+    label.hidden = ids.length < 2;
+    label.textContent = '已选节点  ' + ids.length;
   }
   function render(selected, reset) {
     clear();
+    cancelDrag();
     nodes.replaceChildren();
     positions.clear();
     ends.clear();
@@ -306,35 +457,20 @@ export function board(editor, select, notify, add, draft, pin) {
         box = el('div', 'node'),
         head = el('header');
       box.dataset.id = n.id;
+      box.classList.toggle('collapsed', !!n.collapsed);
       box.style.left = n.position[0] + 'px';
       box.style.top = n.position[1] + 'px';
       box.style.setProperty('--tone', tone[outputs[0]?.[1] || 'color']);
-      head.innerHTML = icon(
-        {
-          wgsl: 'wgsl',
-          camera: 'camera',
-          project_point: 'project_point',
-          gradient: 'gradient',
-          time: 'time',
-          color: 'color',
-          color_output: 'monitor',
-          math: 'math',
-          color_math: 'mix',
-        }[k] || 'grid',
-      );
-      head.append(
-        document.createTextNode(op.outputs?.length ? 'WGSL' : title(op)),
-        el('div', 'spacer'),
-        el(
-          'small',
-          '',
-          op.outputs?.length
-            ? `${inputs.length} → ${outputs.length}`
-            : { float: 'F', color: 'RGBA', vec2: 'XY', vec3: 'XYZ', image: 'IMG' }[
-                outputs[0]?.[1]
-              ] || '',
-        ),
-      );
+      head.innerHTML = nodeIcon(k);
+      const caption = n.display_name || (op.outputs?.length ? 'WGSL' : title(op));
+      const fold = el('button', 'fold-node');
+      fold.title = (n.collapsed ? '展开' : '折叠') + ' ' + caption;
+      fold.setAttribute('aria-label', fold.title);
+      fold.setAttribute('aria-expanded', String(!n.collapsed));
+      fold.innerHTML = icon('down');
+      fold.onclick = () => editor.apply('fold_node', { id: n.id });
+      head.title = caption + ' · ' + n.id + (k === 'wgsl' ? ' · 双击编辑表达式' : '');
+      head.append(el('span', 'caption', caption), fold);
       box.append(head);
       // Keep the output sockets together above the editable input rows.
       const parameters = new Map((op.inputs ?? []).map((p) => [p.key, p]));
@@ -362,15 +498,7 @@ export function board(editor, select, notify, add, draft, pin) {
         row.append(port(n.id, def, 'in', true), inlineControl(n.id, p));
         box.append(row);
       }
-      if (k === 'gradient') {
-        const { a, b, falloff } = n.input_defaults,
-          mode = el('div', 'mode', { linear: '线性', radial: '径向', conic: '角向' }[op.mode]);
-        mode.append(el('span', '', `衰减 ${falloff.value.toFixed(2)}`));
-        box.append(mode);
-        const strip = el('div', 'strip');
-        strip.style.background = `linear-gradient(to right,${hex(a.value)},${hex(b.value)})`;
-        box.append(strip);
-      }
+      if (k === 'gradient') gradientControls(box, n);
       if (k === 'color') {
         const strip = el('div', 'strip');
         strip.style.background = hex(op.value);
@@ -398,45 +526,40 @@ export function board(editor, select, notify, add, draft, pin) {
       nodes.append(box);
       positions.set(n.id, box);
     }
-    highlight(selected);
+    highlight();
     if (reset) fit();
     wires();
   }
-  root.onpointerdown = (e) => {
-    if (e.target.closest('button, input, select') || e.button === 2) return;
-    clear();
-    const box = e.target.closest('.node');
-    const id = box?.dataset.id;
-    if (id) select(id);
-    root.setPointerCapture(e.pointerId);
-    drag = {
-      id,
-      box,
-      client: [e.clientX, e.clientY],
-      start: box ? [box.offsetLeft, box.offsetTop] : [x, y],
-    };
-  };
-  root.onpointermove = (e) => {
-    if (!drag) return;
-    const dx = e.clientX - drag.client[0],
-      dy = e.clientY - drag.client[1];
-    if (Math.abs(dx) + Math.abs(dy) < 3) return;
-    autoFit = false;
-    if (drag.box) {
-      drag.pos = [Math.round(drag.start[0] + dx / z), Math.round(drag.start[1] + dy / z)];
-      drag.box.style.left = drag.pos[0] + 'px';
-      drag.box.style.top = drag.pos[1] + 'px';
-      wires();
-    } else {
-      x = drag.start[0] + dx;
-      y = drag.start[1] + dy;
+  const cancelDrag = gestures({
+    root,
+    boxes: positions,
+    scope,
+    select,
+    highlight,
+    clear,
+    wires,
+    zoom: () => z,
+    magnify: zoom,
+    multi: $('multi'),
+    marquee: $('marquee'),
+    move: (positions) => {
+      autoFit = false;
+      editor.apply('move_selection', { positions });
+    },
+    pan: (left, top) => {
+      if (left === undefined) return [x, y];
+      autoFit = false;
+      x = left;
+      y = top;
       update();
-    }
-  };
-  root.onpointerup = root.onpointercancel = () => {
-    const last = drag;
-    drag = null;
-    if (last?.pos) editor.apply('node_move', { id: last.id, position: last.pos });
+    },
+  });
+  $('arrange').onclick = () => {
+    if (!positions.size) return;
+    editor.apply('move_selection', {
+      positions: columns(positions, editor.current.graph.connections),
+    });
+    fit();
   };
   root.onwheel = (e) => {
     if (e.target.closest('input,select')) return;
@@ -448,7 +571,10 @@ export function board(editor, select, notify, add, draft, pin) {
     if (e.target.closest('input,select')) return;
     e.preventDefault();
     const r = root.getBoundingClientRect();
-    add([(e.clientX - r.left - x) / z, (e.clientY - r.top - y) / z]);
+    add([(e.clientX - r.left - x) / z, (e.clientY - r.top - y) / z], {
+      left: e.clientX,
+      bottom: e.clientY,
+    });
   };
   $('minus').onclick = () => zoom(z / 1.2);
   $('plus').onclick = () => zoom(z * 1.2);
@@ -458,11 +584,40 @@ export function board(editor, select, notify, add, draft, pin) {
     if (autoFit) fit();
     wires();
   }).observe(root);
+  function bounds(ids = positions.keys()) {
+    const all = [...ids].map((id) => positions.get(id));
+    return {
+      left: Math.min(...all.map((n) => n.offsetLeft)),
+      right: Math.max(...all.map((n) => n.offsetLeft + n.offsetWidth)),
+      top: Math.min(...all.map((n) => n.offsetTop)),
+      bottom: Math.max(...all.map((n) => n.offsetTop + n.offsetHeight)),
+    };
+  }
   return {
     render,
     fit,
+    editing: () => !!cable || cancelDrag.active(),
+    bounds,
+    pasteOffset(block) {
+      let dy = block.bottom - block.top + 40;
+      for (const n of [...positions.values()].sort((a, b) => a.offsetTop - b.offsetTop)) {
+        if (
+          n.offsetLeft + n.offsetWidth < block.left - 8 ||
+          n.offsetLeft > block.right + 8 ||
+          n.offsetTop + n.offsetHeight < block.top + dy - 8 ||
+          n.offsetTop > block.bottom + dy + 8
+        )
+          continue;
+        dy = n.offsetTop + n.offsetHeight + 40 - block.top;
+      }
+      return dy;
+    },
     highlight,
-    clear,
+    clear() {
+      cancelDrag();
+      clear();
+      $('multi').setAttribute('aria-pressed', 'false');
+    },
     reveal(id) {
       const r = positions.get(id).getBoundingClientRect(),
         view = root.getBoundingClientRect();

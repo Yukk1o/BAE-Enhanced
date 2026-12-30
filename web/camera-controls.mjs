@@ -1,15 +1,15 @@
 import { $, el } from './board.mjs';
+import { fill } from './fields.mjs';
 import {
   cameraAt,
   duration,
   focal,
-  cameraKeys,
+  animated,
   modes,
   navigate,
   playhead,
   setPose,
   switchMode,
-  toggleKey,
   uniforms,
   zoom,
 } from './camera.mjs';
@@ -79,41 +79,14 @@ export function cameraControls(app, stop, paint, notify) {
     reset.title = '恢复默认的 50 mm 视角';
     reset.onclick = () => commit({ mode: 'default' });
     head.append(el('strong', '', '摄影机'), select, reset);
-    const strip = el('div', 'camera-keys');
-    const count = el('small');
-    function keyButton(label, text, fn) {
-      const b = el('button', '', text);
-      b.title = label;
-      b.setAttribute('aria-label', label);
-      b.onclick = () => {
-        stop();
-        fn();
-      };
-      strip.append(b);
-      return b;
-    }
-    function jump(to) {
-      seek.value = to;
-      seek.dispatchEvent(new Event('input'));
-    }
-    let before, after;
-    const prev = keyButton('上一个摄影机关键帧', '‹', () => jump(before));
-    const key = keyButton('添加或删除摄影机关键帧', '◇', () => {
-      try {
-        commit(toggleKey(committed(), time()));
-      } catch (e) {
-        reject(e);
-      }
-    });
-    const next = keyButton('下一个摄影机关键帧', '›', () => jump(after));
-    strip.append(count);
-    panel.append(head, strip);
+    panel.append(head);
     const fields = [];
     function number(label, read, write, min, max, step) {
       const field = el('input');
       field.type = step ? 'range' : 'number';
       field.setAttribute('aria-label', label + (step ? ' 滑块' : ''));
       field.step = step || 'any';
+      if (!step) field.dataset.step = '1';
       field.min = min;
       field.max = max;
       field.onfocus = stop;
@@ -201,29 +174,21 @@ export function cameraControls(app, stop, paint, notify) {
     panel.append(note);
     parent.append(panel);
     display = (camera, pose) => {
+      if (camera.mode === 'keys' && !select.querySelector('option[value="keys"]')) {
+        const original = new Option('工程运镜', 'keys');
+        original.disabled = true;
+        select.add(original);
+      } else if (camera.mode !== 'keys') select.querySelector('option[value="keys"]')?.remove();
       select.value = camera.mode;
       for (const { field, read } of fields) {
         if (document.activeElement !== field || field.type === 'range')
           field.value = rounded(read(pose));
+        if (field.type === 'range') fill(field);
       }
       fov.textContent =
         '水平视角 ' + ((Math.atan(18 / pose.focal_mm) * 360) / Math.PI).toFixed(1) + '°';
-      const keys = cameraKeys(camera);
-      strip.hidden = !keys;
-      if (keys) {
-        const t = time();
-        before = keys.findLast((k) => k.seconds < t)?.seconds;
-        after = keys.find((k) => k.seconds > t)?.seconds;
-        prev.disabled = before === undefined;
-        next.disabled = after === undefined;
-        const on = keys.some((k) => k.seconds === t);
-        key.textContent = on ? '◆' : '◇';
-        key.setAttribute('aria-pressed', String(on));
-        key.title = on ? '删除当前关键帧' : '在当前时间添加关键帧';
-        count.textContent = keys.length + ' 个关键帧';
-      }
-      const help = keys
-        ? '调节会自动记录当前关键帧。选「手动」可固定机位。'
+      const help = animated(camera)
+        ? '调节会影响整段运镜。选择「手动」可固定当前机位。'
         : '拖动预览环绕，按住 Shift 拖动平移，滚轮推拉。';
       if (note.textContent !== help) note.textContent = help;
     };
@@ -293,5 +258,5 @@ export function cameraControls(app, stop, paint, notify) {
     },
     { passive: false },
   );
-  return { mount, sample, cancel, enable, flush, time };
+  return { mount, sample, cancel, enable, flush, time, editing: () => !!(pending || drag) };
 }

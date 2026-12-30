@@ -13,7 +13,22 @@ export function editor(core, initial, changed) {
     const problem = graph.checkDraft(next.graph, core.ports);
     return problem ? { problem } : { source: core.compile(next.graph, next.options) };
   }
-  function commit(next, mode = 'edit', label = '') {
+  // Adding the first public WGSL port changes the compiler's default
+  // namespace. Keep an existing effect address stable when editing in place.
+  function inspectEdit(next) {
+    const checked = inspect(next);
+    if (
+      source?.matchName &&
+      !next.options.id &&
+      checked.source?.matchName &&
+      checked.source.matchName !== source.matchName
+    ) {
+      next.options = { ...next.options, id: source.matchName.split('/')[0] };
+      return inspect(next);
+    }
+    return checked;
+  }
+  function commit(next, mode = 'edit', label = '', prepared) {
     const cameraOnly = project && next.graph === project.graph && next.options === project.options;
     if (next.graph.nodes?.some((n) => n.operation?.kind === 'camera')) {
       next = {
@@ -24,7 +39,7 @@ export function editor(core, initial, changed) {
       if (mode === 'load') throw Error('当前节点图不含合成摄影机');
       next = { graph: next.graph, options: next.options };
     }
-    const checked = cameraOnly ? { source, problem: issue } : inspect(next);
+    const checked = prepared ?? (cameraOnly ? { source, problem: issue } : inspect(next));
     if (mode === 'load' && checked.problem) throw Error(checked.problem);
     if (project) {
       if (mode === 'undo') future.push(project);
@@ -52,10 +67,15 @@ export function editor(core, initial, changed) {
     }
     const draft = structuredClone(project),
       g = draft.graph;
-    let selected = params.id;
+    let selected = params.id,
+      pasted;
     switch (action) {
       case 'node_create':
         selected = graph.create(g, params.operation, params.position, params.id);
+        break;
+      case 'paste':
+        pasted = graph.paste(draft, params.part, params.dy);
+        selected = pasted.at(-1);
         break;
       case 'wgsl_set': {
         const node = graph.node(g, params.id);
@@ -73,8 +93,27 @@ export function editor(core, initial, changed) {
       case 'node_set':
         graph.setValue(g, params.id, params.key, params.value);
         break;
+      case 'swap_colors': {
+        const { a, b } = graph.node(g, params.id).input_defaults;
+        const first = a.value;
+        graph.setValue(g, params.id, 'a', b.value);
+        graph.setValue(g, params.id, 'b', first);
+        break;
+      }
       case 'node_move':
         graph.node(g, params.id).position = params.position;
+        break;
+      case 'move_selection':
+        for (const [id, position] of params.positions) graph.node(g, id).position = position;
+        break;
+      case 'fold_node': {
+        const node = graph.node(g, params.id);
+        node.collapsed = !node.collapsed;
+        break;
+      }
+      case 'delete_selection':
+        for (const id of params.ids) graph.remove(draft, id);
+        selected = null;
         break;
       case 'node_remove':
         graph.remove(draft, params.id);
@@ -110,9 +149,13 @@ export function editor(core, initial, changed) {
       default:
         throw Error('未知操作');
     }
-    const mode = action === 'node_move' ? 'move' : action === 'node_create' ? 'create' : 'edit';
-    commit(draft, mode, selected);
-    return { id: selected, ...status() };
+    const mode = ['node_move', 'move_selection', 'fold_node'].includes(action)
+      ? 'move'
+      : action === 'node_create'
+        ? 'create'
+        : 'edit';
+    commit(draft, mode, selected, action === 'wgsl_set' ? inspectEdit(draft) : undefined);
+    return { id: selected, pasted, ...status() };
   }
   function status() {
     return {
@@ -130,6 +173,24 @@ export function editor(core, initial, changed) {
     if (source.nativeOnly)
       throw Error('原版插件读不到实时摄影机，请保存 .baegraph 并在 BAE 增强版中使用');
     return pack(source);
+  }
+  // Compile a detached candidate. The same checked program is used when
+  // accepting the preview, without committing intermediate graph states.
+  function propose(editGraph) {
+    const base = revision,
+      draft = structuredClone(project);
+    editGraph(draft.graph);
+    const checked = inspectEdit(draft);
+    if (checked.problem) throw Error(checked.problem);
+    return {
+      preview: (target) => core.preview(draft.graph, target),
+      controls: structuredClone(checked.source.wgslControls ?? []),
+      apply() {
+        if (base !== revision) throw Error('节点图已更改，请重新预览');
+        commit(draft, 'selection', '', checked);
+        return status();
+      },
+    };
   }
   // A drag or an unfinished expression is never a revision or an undo step.
   function preview(target = [], edit) {
@@ -154,6 +215,7 @@ export function editor(core, initial, changed) {
     },
     status,
     apply,
+    propose,
     plugin,
     preview,
     undo() {

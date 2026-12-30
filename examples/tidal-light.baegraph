@@ -1,0 +1,338 @@
+{
+  "format": "baegraph",
+  "format_version": 5,
+  "id": "tidal_light",
+  "name": "流光环",
+  "english_name": "Tidal Light",
+  "working_space": "srgb",
+  "alpha_mode": "straight",
+  "nodes": [
+    {
+      "id": "orbit",
+      "version": 1,
+      "display_name": "环形坐标",
+      "position": [
+        0,
+        65
+      ],
+      "operation": {
+        "kind": "wgsl",
+        "inputs": [
+          {
+            "key": "center",
+            "name": "中心",
+            "english_name": "Center",
+            "type": "vec2",
+            "default": [
+              0.5,
+              0.5
+            ]
+          },
+          {
+            "key": "radius",
+            "name": "半径",
+            "english_name": "Radius",
+            "type": "float",
+            "default": 0.286,
+            "range": [
+              0.05,
+              0.5
+            ]
+          },
+          {
+            "key": "speed",
+            "name": "流速",
+            "english_name": "Speed",
+            "type": "float",
+            "default": 1,
+            "range": [
+              -3,
+              3
+            ]
+          },
+          {
+            "key": "aspect",
+            "name": "宽高比",
+            "english_name": "Aspect",
+            "type": "float",
+            "default": 1.77778,
+            "range": [
+              0.4,
+              3
+            ]
+          }
+        ],
+        "outputs": [
+          {
+            "key": "angle",
+            "type": "float",
+            "expression": "atan2(uv.y - center.y, (uv.x - center.x) * aspect)"
+          },
+          {
+            "key": "radial",
+            "type": "float",
+            "expression": "length((uv - center) * vec2f(aspect, 1.0)) - radius"
+          },
+          {
+            "key": "phase",
+            "type": "float",
+            "expression": "time * speed"
+          }
+        ]
+      }
+    },
+    {
+      "id": "flow",
+      "version": 1,
+      "display_name": "液态扰动",
+      "position": [
+        272,
+        65
+      ],
+      "operation": {
+        "kind": "wgsl",
+        "inputs": [
+          {
+            "key": "angle",
+            "type": "float"
+          },
+          {
+            "key": "radial",
+            "type": "float"
+          },
+          {
+            "key": "phase",
+            "type": "float"
+          },
+          {
+            "key": "warp",
+            "name": "起伏",
+            "english_name": "Distortion",
+            "type": "float",
+            "default": 0.066,
+            "range": [
+              0,
+              0.15
+            ]
+          },
+          {
+            "key": "curl",
+            "name": "卷曲",
+            "english_name": "Curl",
+            "type": "float",
+            "default": 1.12,
+            "range": [
+              0,
+              2.5
+            ]
+          }
+        ],
+        "outputs": [
+          {
+            "key": "bands",
+            "type": "vec3",
+            "expression": "radial + warp * (0.56 * sin(3.0 * angle - phase) + 0.33 * sin(5.0 * angle + phase) + 0.11 * cos(12.0 * angle - 2.0 * phase) + vec3f(0.95, 0.71, 0.4) * sin(6.0 * angle + vec3f(0.2, 2.1, 4.2) + 14.0 * radial + phase + curl * sin(3.0 * angle - 8.0 * radial - phase)))"
+          },
+          {
+            "key": "strands",
+            "type": "float",
+            "expression": "430.0 * radial + 16.0 * sin(3.0 * angle - phase) + 9.0 * sin(6.0 * angle + 17.0 * radial + phase + curl * sin(2.0 * angle - 8.0 * radial)) + 5.0 * cos(11.0 * angle + phase + 10.0 * radial)"
+          },
+          {
+            "key": "light",
+            "type": "float",
+            "expression": "0.72 + 0.25 * cos(4.0 * angle + 16.0 * radial + phase) + 0.17 * sin(9.0 * angle - phase)"
+          }
+        ]
+      }
+    },
+    {
+      "id": "palette",
+      "version": 1,
+      "display_name": "双色映射",
+      "position": [
+        272,
+        309
+      ],
+      "operation": {
+        "kind": "wgsl",
+        "inputs": [
+          {
+            "key": "ice",
+            "name": "冰蓝",
+            "english_name": "Ice",
+            "type": "color",
+            "default": [
+              0.025,
+              0.68,
+              1,
+              1
+            ]
+          },
+          {
+            "key": "gold",
+            "name": "琥珀",
+            "english_name": "Amber",
+            "type": "color",
+            "default": [
+              1,
+              0.298,
+              0.046,
+              1
+            ]
+          }
+        ],
+        "outputs": [
+          {
+            "key": "tint",
+            "type": "vec3",
+            "expression": "mix(ice.rgb * ice.a, gold.rgb * gold.a, smoothstep(0.33, 0.68, uv.x - 0.29 * (uv.y - 0.5) + 0.072 * sin(7.0 * uv.y + time)))"
+          }
+        ]
+      }
+    },
+    {
+      "id": "light",
+      "version": 1,
+      "display_name": "辉光合成",
+      "position": [
+        555,
+        150
+      ],
+      "operation": {
+        "kind": "wgsl",
+        "inputs": [
+          {
+            "key": "bands",
+            "type": "vec3"
+          },
+          {
+            "key": "strands",
+            "type": "float"
+          },
+          {
+            "key": "light",
+            "type": "float"
+          },
+          {
+            "key": "tint",
+            "type": "vec3"
+          },
+          {
+            "key": "gain",
+            "name": "光强",
+            "english_name": "Intensity",
+            "type": "float",
+            "default": 1.1,
+            "range": [
+              0,
+              4
+            ]
+          }
+        ],
+        "outputs": [
+          {
+            "key": "color",
+            "type": "color",
+            "expression": "vec4f(1.0 - exp(-vec3f(0.008, 0.017, 0.033) - gain * light * (tint * (dot(exp(-abs(bands) * 27.0), vec3f(0.58, 0.62, 0.41)) * (0.37 + 2.8 * pow(0.5 + 0.5 * cos(strands), 10.0)) + 0.19 * exp(-10.0 * abs(bands.y))) + (tint + 0.35) * dot(exp(-abs(bands) * 340.0), vec3f(4.4, 2.15, 1.15)))), 1.0)"
+          }
+        ]
+      }
+    },
+    {
+      "id": "output",
+      "version": 1,
+      "display_name": "颜色输出",
+      "position": [
+        828,
+        156
+      ],
+      "operation": {
+        "kind": "color_output"
+      }
+    }
+  ],
+  "connections": [
+    {
+      "from": {
+        "node": "orbit",
+        "port": "angle"
+      },
+      "to": {
+        "node": "flow",
+        "port": "angle"
+      }
+    },
+    {
+      "from": {
+        "node": "orbit",
+        "port": "radial"
+      },
+      "to": {
+        "node": "flow",
+        "port": "radial"
+      }
+    },
+    {
+      "from": {
+        "node": "orbit",
+        "port": "phase"
+      },
+      "to": {
+        "node": "flow",
+        "port": "phase"
+      }
+    },
+    {
+      "from": {
+        "node": "flow",
+        "port": "bands"
+      },
+      "to": {
+        "node": "light",
+        "port": "bands"
+      }
+    },
+    {
+      "from": {
+        "node": "flow",
+        "port": "strands"
+      },
+      "to": {
+        "node": "light",
+        "port": "strands"
+      }
+    },
+    {
+      "from": {
+        "node": "flow",
+        "port": "light"
+      },
+      "to": {
+        "node": "light",
+        "port": "light"
+      }
+    },
+    {
+      "from": {
+        "node": "palette",
+        "port": "tint"
+      },
+      "to": {
+        "node": "light",
+        "port": "tint"
+      }
+    },
+    {
+      "from": {
+        "node": "light",
+        "port": "color"
+      },
+      "to": {
+        "node": "output",
+        "port": "color"
+      }
+    }
+  ],
+  "public_parameters": []
+}

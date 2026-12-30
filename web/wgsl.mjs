@@ -1,4 +1,5 @@
 import { el, typeMark } from './board.mjs';
+import { extractControl, literalSelection } from './wgsl-edit.mjs';
 
 const functions =
   'vec2f vec3f vec4f mat4x4f transpose sin cos abs fract floor ceil sqrt saturate exp sign round length normalize dot distance min max pow step atan2 mix clamp smoothstep'.split(
@@ -7,6 +8,74 @@ const functions =
 const types = ['float', 'vec2', 'vec3', 'color', 'mat4'];
 const labels = { slider: '滑块', angle: '角度', checkbox: '复选框', popup: '下拉菜单' };
 const samples = { float: 1, vec2: [0, 0], vec3: [0, 0, 0], color: [1, 1, 1, 1] };
+
+// The dialog path updates its draft. The standalone legacy editor commits
+// only after the user names the new control and explicitly accepts it.
+export function extraction(code, output, read, accept, standalone = false) {
+  const group = el('div', 'extract'),
+    form = el('div', 'extract-form'),
+    error = el('small', 'invalid'),
+    open = button('提取为控件', start);
+  open.title = '在代码中选中数值、向量或颜色，然后提取为 BAE 的效果控件';
+  group.append(open, form, error);
+  function close() {
+    open.hidden = false;
+    error.textContent = '';
+    form.replaceChildren();
+  }
+  code.addEventListener('input', close);
+  function start() {
+    close();
+    try {
+      const selected = literalSelection(code.value, code.selectionStart, code.selectionEnd);
+      const original = code.value;
+      const param = el('input'),
+        name = el('input');
+      param.maxLength = 48;
+      param.placeholder = '例如 strength';
+      name.placeholder = '例如 强度';
+      const confirm = button(standalone ? '提取并应用' : '添加到草稿', () => {
+        try {
+          if (original !== code.value) throw Error('代码已变化，请重新选择');
+          const key = param.value.trim();
+          const op = extractControl(read(), {
+            ...selected,
+            output,
+            key,
+            name: name.value.trim() || key,
+          });
+          accept(op);
+          close();
+        } catch (e) {
+          error.textContent = e.message;
+        }
+      });
+      confirm.className = 'primary';
+      open.hidden = true;
+      const label = { float: '滑块', vec2: '二维点', vec3: '三维点', color: '颜色' }[selected.type];
+      const actions = el('div', 'edit-actions');
+      actions.append(button('取消提取', close), confirm);
+      form.append(
+        el('code', '', label + ' · ' + selected.literal),
+        field('输入键名', param),
+        field('显示名称', name),
+        actions,
+      );
+      form.onkeydown = (e) => {
+        if (!e.isComposing && (e.key === 'Escape' || e.key === 'Enter')) {
+          e.stopPropagation();
+          e.preventDefault();
+          if (e.key === 'Escape') close();
+          else confirm.click();
+        }
+      };
+      param.focus();
+    } catch (e) {
+      error.textContent = e.message;
+    }
+  }
+  return group;
+}
 function button(title, click) {
   const b = el('button', '', title);
   b.onclick = click;
@@ -135,11 +204,12 @@ export function codeField(t, keys) {
   paint();
   return box;
 }
-export function locate(error, outputs, codes) {
+export function locate(error, outputs, codes, show) {
   const m = error.match(/(?:output '([^']+)': )?(\d+):(\d+): /);
   if (!m) return;
   const t = codes[m[1] ? outputs.findIndex((o) => o.key === m[1]) : 0];
   if (!t) return;
+  show?.(codes.indexOf(t));
   const start =
     t.value
       .split('\n')

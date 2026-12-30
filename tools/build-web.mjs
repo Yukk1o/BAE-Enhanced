@@ -15,6 +15,7 @@ mkdirSync(output, { recursive: true });
 cpSync('web', output, { recursive: true });
 cpSync('assets/node-graphs', join(output, 'graphs'), { recursive: true });
 for (const name of [
+  'tidal-light.baegraph',
   'prism-dial.baegraph',
   'camera-target.baegraph',
   'camera-grid.baegraph',

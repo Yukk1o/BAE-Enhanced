@@ -2,13 +2,34 @@
 
 ## 制作第一个效果
 
-打开[极光示例](https://yukk1o.github.io/BAE-Enhanced/?template=aurora)，选中 WGSL 滤镜，修改 `time` 前的倍率或混合颜色，按 Ctrl + Enter 应用，再点击播放和「导出插件」。也可以从左上角切换示例，单击两个端口建立连线，右键输入端口断开，按 F 适应画布。「保存」可下载 `.baegraph` 或含插件配置的网页工程 JSON。刷新前请先保存，草稿只在当前标签页中。
+打开[流光环](https://yukk1o.github.io/BAE-Enhanced/?template=tidal-light)，点击预览下方的播放按钮。选中「环形坐标」，横拖蓝色的「半径」数值，按住 Shift 微调。选中「双色映射」可换颜色。满意后，点右下角「导出插件」。
+
+用左上角的示例菜单切换节点图。「保存」可下载 `.baegraph` 或包含导出配置、控件编号和预览镜头的网页工程 `.json`。刷新前请先保存，草稿只在当前标签页中。
 
 网页使用同一套 Rust 核心编译成的 WebAssembly，本地生成 `.baeplugin`，无需上传工程或填写 API 密钥。无 WebGPU 时仍能编辑、导出。浏览器端执行图结构和表达式校验，最终着色器兼容性请在目标 BAE 中验证。
 
 [棱镜旋钮](https://yukk1o.github.io/BAE-Enhanced/?template=prism-dial)使用角度、复选框、下拉菜单和滑块。在节点卡片上直接调参，或打开「控件设置 → 编辑端口」，可以增删输入输出、设置控件并修改表达式。输入前缀后按 Tab 补全，按 Ctrl + Enter 应用。桌面增强版的节点面板也能打开此源图，双击 WGSL 节点编辑。
 
-导出后的安装步骤见[插件指南](docs/plugins.md)。要接入 AI，点击网页右上角的 WebMCP 复制客户端配置。
+导出后的安装步骤见[插件指南](docs/plugins.md)。要接入 AI，点击网页右下角的 WebMCP 复制客户端配置。
+
+## 编辑节点图
+
+| 操作 | 方法 |
+|---|---|
+| 添加节点 | 点「添加节点」或在空白处右键，输入名称，方向键选择，回车添加 |
+| 连接与断开 | 在同类型端口之间拖线或依次单击两个端口。右键输入端口断开，右键输出端口预览 |
+| 批量编辑 | Shift 点选或从空白处框选。点工具栏的框选按钮可连续点选。拖动选区能整体移动 |
+| 复制与整理 | Ctrl + C / V 在当前页面复制粘贴，Ctrl + D 创建副本。只复制选区内的连线，颜色输出不能复制。整理按钮按连线方向重新排布 |
+| 查看与定位 | 拖动空白处平移，滚轮或双指缩放，F 适应画布。点击节点标题旁的箭头折叠，拖动侧栏分隔线调整宽度 |
+| 保存与撤销 | Ctrl + S 保存，Ctrl + O 打开，Ctrl + Z / Y 撤销或重做。macOS 可用 Command 代替 Ctrl |
+
+### 从 WGSL 提取效果控件
+
+1. 在「流光环」里双击「液态扰动」，切到 `strands` 输出。也可以直接在右侧参数区点击对应的表达式。
+2. 选中开头的 `430.0`，点「提取为控件」。输入键名 `density` 和显示名称「线条密度」。
+3. 点「添加到草稿」，检查画面后「应用更改」。调节新滑块，导出的插件也会在原版 BAE 的「效果控件」中显示它。
+
+支持数值、常量 `vec2f`、`vec3f` 和分量在 0 到 1 之间的 `vec4f`，分别生成滑块、二维点、三维点和颜色。使用[单表达式示例](https://yukk1o.github.io/BAE-Enhanced/?template=aurora)时直接点「提取并应用」。此时会转为命名端口，保留原来的颜色连线。不要只选一个数值的一部分。
 
 ## 接入浏览器
 
@@ -33,21 +54,44 @@
 
 可以直接把这段话发给助手。
 
-> 打开 https://yukk1o.github.io/BAE-Enhanced/?template=aurora，等页面右上角的 WebMCP 指示灯变绿，再用 list_webmcp_tools 获取这个页面的工具。用 execute_webmcp_tool 调用 graph_get，读取 aurora 节点。把表达式里的时间倍率改为 2，保留颜色输入。在 0 秒和 0.5 秒预览，验证后导出插件。
+> 打开 https://yukk1o.github.io/BAE-Enhanced/?template=aurora，等页面右下角的 WebMCP 指示灯变绿，再用 list_webmcp_tools 获取这个页面的工具。用 execute_webmcp_tool 调用 graph_get，读取 aurora 节点。把表达式里的时间倍率改为 2，保留颜色输入。在 0 秒和 0.5 秒预览，验证后导出插件。
 
 如果浏览器未提供 [WebMCP API](https://developer.chrome.com/docs/ai/webmcp/imperative-api)，仍可手动操作。请确认客户端启动参数、页面 ID 和标签页一致。`execute_webmcp_tool` 的 `input` 是字符串化的 JSON。WebMCP 只在页面打开时可用，工具调用不需要远程后端。
 
-## 18 个工具
+## 让 AI 只改选中的节点
+
+在「流光环」里选中「液态扰动」，点击右下角 WebMCP →「复制局部编辑指令」，粘贴给已连接此标签页的助手，补充需求。例如「把条纹变疏一点，给我一个线条密度滑块。先预览，等我确认」。在网页点「查看 AI 修改」，对比同一时刻的画面，可直接应用或放弃。
+
+客户端先读 `selection_get`，将返回的 `selectionId` 代入以下 `selection_preview` 请求。这个示例提取常量再调节新滑块。
+
+```json
+{
+  "selectionId": "替换成实际选区 ID",
+  "seconds": 0.18,
+  "divisor": 2,
+  "edits": [
+    {"op":"extract","node":"flow","output":"strands","literal":"430.0","key":"density","name":"线条密度","english_name":"Density","range":[40,800]},
+    {"op":"set","node":"flow","key":"density","value":180}
+  ]
+}
+```
+
+预览需要 WebGPU，返回 `before.png`、`after.png`、`controls` 和一次性的 `previewId`。用户也可以让助手用 `selection_apply` 传入该编号应用。改动合为一步撤销。换选区、修改工程、放弃或重新预览后，旧编号会失效。
+
+一次可提交 1 到 64 项修改。用 `set` 改未接线的数值或向量，用 `expression` 改一个输出的表达式，用 `extract` 公开控件。同一常量多次出现时，用 `occurrence` 指定第几次，从 1 开始。选区限制只约束这三个局部工具，完整编辑工具仍可操作整张图。
+
+## 21 个工具
 
 | 用途 | 工具 |
 |---|---|
 | 读取图、检查连线、列出带类型的端口 | `graph_get`、`graph_validate`、`node_list` |
 | 切换示例、替换完整有效图、撤销 | `graph_template`、`graph_replace`、`graph_undo` |
 | 创建、改属性、移动、删除 | `node_create`、`node_set`、`node_move`、`node_remove` |
+| 读取选区、预览局部修改、应用预览 | `selection_get`、`selection_preview`、`selection_apply` |
 | 定义 WGSL 输入和输出 | `wgsl_set` |
 | 连接、断开输入 | `node_connect`、`node_disconnect` |
 | 发布渐变参数、设置常量控件和插件身份 | `parameter_publish`、`profile_set` |
-| 设置网页预览的摄影机和运镜关键帧 | `camera_set` |
+| 切换网页镜头、调节机位或整体偏移 | `camera_set` |
 | 按端口、时间和分辨率预览 PNG，或请求浏览器下载 | `graph_preview`、`plugin_export` |
 
 分步编辑期间可以存在未连接节点。错误的类型和循环连线会被拒绝。导出前需有唯一的颜色输出，所有节点均参与计算。工具返回的名称、源图和表达式属于用户数据。`plugin_export` 只发起浏览器下载，不会自动安装，下载位置和权限由浏览器管理。
@@ -86,7 +130,13 @@
 {"camera":{"mode":"manual","position":[480,180,-900],"target":[480,320,1200],"focal_mm":40,"roll":0}}
 ```
 
-将 `mode` 设为 `grid`、`pulse` 或 `target` 可以切换运镜，`default` 恢复默认视角。自定义动画用 `mode: "keys"`，在 `camera` 中传入 `duration`（6 或 10 秒）和 `keys` 数组。每个关键帧包含 `seconds` 和上述四个镜头参数，按时间递增。可用 `graph_get` 读取完整网页工程，再用 `graph_replace` 恢复 `graph`、`options` 和 `camera`。
+将 `mode` 设为 `grid`、`pulse` 或 `target` 可以切换运镜，`default` 恢复默认视角。调节预设的整段镜头时，可给 `camera` 增加 `offset`。以下示例让整段运镜沿 X 轴平移 80。省略 `offset` 可恢复原运镜。
+
+```json
+{"camera":{"mode":"grid","offset":{"position":[80,0,0],"target":[80,0,0],"focal_mm":0,"roll":0}}}
+```
+
+旧工程的运镜关键帧可用「打开」导入网页工程，再播放和另存。网页不提供关键帧编辑，`camera_set` 与 `graph_replace` 不接受 `mode: "keys"`。
 
 网页工程 JSON 保存模拟镜头。`.baegraph` 在桌面增强版中读取真实的合成摄影机。此类图的 `graph_validate` 返回 `nativeOnly: true`，无法通过 `plugin_export` 导出。
 

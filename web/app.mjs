@@ -5,10 +5,16 @@ import { board, $, el, icon } from './board.mjs';
 import { monitor } from './monitor.mjs';
 import { tools, register } from './tools.mjs';
 import { inspect, button, dialog, connection, picker } from './panels.mjs';
+import { selection } from './selection.mjs';
+import { showReview, sidePanel } from './review.mjs';
+import { dragNumbers } from './fields.mjs';
 let app,
+  scope,
   view,
   selected,
   screen,
+  graphId,
+  clipboard,
   notice,
   toolCount = 0;
 function notify(message) {
@@ -27,14 +33,16 @@ function action(name, args) {
     notify(e.message);
   }
 }
-function choose(id) {
+function choose(ids) {
   screen.camera.flush();
-  selected = id;
-  view.highlight(id);
-  screen.select(id);
+  scope.select(Array.isArray(ids) ? ids : [ids]);
+  selected = scope.ids.at(-1);
+  view.highlight();
+  screen.select(selected);
   properties();
 }
 function properties() {
+  $('copy').disabled = !scope.ids.length;
   const lens = $('edit-camera');
   const camera = app.current.graph.nodes.find((n) => n.operation.kind === 'camera');
   lens.hidden = !camera;
@@ -50,9 +58,13 @@ function properties() {
     view.reveal(camera.id);
   };
   inspect(app, selected, action, screen.draft, screen.camera);
+  const visible = app.current.graph.nodes.find((n) => n.id === selected);
+  $('property-title').textContent =
+    visible?.display_name ||
+    (active ? '摄影机参数' : visible?.operation.kind === 'gradient' ? '渐变参数' : '节点参数');
   if (active) document.querySelector('.inspector').scrollTop = 0;
 }
-function add(position) {
+function add(position, anchor = $('add')) {
   picker(
     '节点',
     graph.catalog.map((op) => [
@@ -63,20 +75,25 @@ function add(position) {
           operation: op,
           position: position ?? view.insertion(),
         });
-        if (result && !position) view.reveal(result.id);
+        if (result) view.reveal(result.id);
       },
+      op.kind,
     ]),
+    anchor,
   );
 }
 function refresh(mode, id) {
   if (!view) return;
   $('undo').disabled = !app.undoable;
   $('redo').disabled = !app.redoable;
-  if (mode === 'camera') return screen.cameraChanged();
+  if (mode === 'camera') {
+    scope.select(scope.ids);
+    return screen.cameraChanged();
+  }
   const g = app.current.graph,
     visible = graph.visible(g),
     state = app.status();
-  if (id) selected = id;
+  if (id && !scope.ids.includes(id)) selected = id;
   if (mode === 'load' || !visible.some((n) => n.id === selected))
     selected = (
       visible.find((n) => n.operation.kind === 'camera') ||
@@ -85,6 +102,8 @@ function refresh(mode, id) {
       visible.find((n) => 'value' in n.operation) ||
       visible[0]
     )?.id;
+  const prior = scope.ids;
+  scope.select(mode !== 'load' && prior.includes(selected) ? prior : selected ? [selected] : []);
   $('name').textContent = g.name || g.english_name;
   $('status').textContent =
     state.issue || (state.nativeOnly ? '模拟摄影机 · 仅增强版' : '节点图有效');
@@ -93,7 +112,8 @@ function refresh(mode, id) {
     `${visible.length} 个节点  ·  ${g.connections.length - g.public_parameters.length} 条连线`;
   $('export').disabled = !state.valid || state.nativeOnly;
   $('export').title = state.nativeOnly ? '原版插件无法读取摄影机，请保存 .baegraph' : '导出插件';
-  view.render(selected, ['load', 'undo', 'redo'].includes(mode));
+  view.render(selected, mode === 'load' || g.id !== graphId);
+  graphId = g.id;
   screen.refresh(mode, selected);
   properties();
 }
@@ -103,6 +123,28 @@ function download(name, blob) {
   a.download = name;
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 30000);
+}
+function copy(duplicate = false) {
+  try {
+    const ids = scope.ids;
+    const part = graph.fragment(app.current.graph, ids);
+    const clip = { part, box: view.bounds(ids) };
+    if (duplicate) paste(clip);
+    else {
+      clipboard = clip;
+      $('paste').disabled = false;
+    }
+  } catch (e) {
+    notify(e.message);
+  }
+}
+function paste(clip = clipboard) {
+  if (!clip) return;
+  const result = action('paste', { part: clip.part, dy: view.pasteOffset(clip.box) });
+  if (result) {
+    choose(result.pasted);
+    view.fit();
+  }
 }
 function plugin() {
   const blob = app.plugin(),
@@ -233,7 +275,7 @@ function save() {
       '',
       app.status().issue ||
         (app.status().nativeOnly &&
-          '网页工程会保存预览机位和运镜关键帧。单独保存的 .baegraph 只包含节点，载入增强版后跟随合成摄影机。') ||
+          '网页工程会保留预览镜头和运镜设置。单独保存的 .baegraph 只包含节点，载入增强版后跟随合成摄影机。') ||
         (g.format_version >= 4
           ? '桌面增强版可打开 .baegraph。需要更新插件时，请保存网页工程以保留参数编号。'
           : '节点图可在桌面增强版中打开。网页工程同时保留导出配置和参数编号。'),
@@ -251,11 +293,40 @@ async function start() {
     fetch('./graph.wasm')
       .then((r) => r.arrayBuffer())
       .then(compiler),
-    graph.loadTemplate(Object.hasOwn(graph.templates, template) ? template : 'dusk'),
+    graph.loadTemplate(Object.hasOwn(graph.templates, template) ? template : 'tidal-light'),
   ]);
   app = editor(core, init, refresh);
   screen = monitor(app, notify);
-  view = board(app, choose, notify, add, screen.draft, screen.pin);
+  scope = selection(
+    app,
+    screen.snapshot,
+    (review) => showReview(review, scope, notify),
+    () =>
+      view?.editing() ||
+      screen.editing() ||
+      !!document.querySelector('dialog[open]:not(:has(.compare))'),
+  );
+  view = board(app, choose, notify, add, screen.draft, screen.pin, scope);
+  $('board').ondblclick = (event) => {
+    // Pointer capture for a group move can retarget the click to the board.
+    const hit = document.elementFromPoint(event.clientX, event.clientY);
+    if (!hit || hit.closest('button,input,select')) return;
+    const id = hit.closest('.node')?.dataset.id;
+    if (!id || graph.node(app.current.graph, id).operation.kind !== 'wgsl') return;
+    choose(id);
+    if ($('side').hidden) $('toggle-side').click();
+    $('show-params').click();
+    const form = $('properties');
+    form.querySelector('.output-line')?.click();
+    form.querySelector('textarea')?.focus();
+  };
+  sidePanel();
+  dragNumbers($('properties'), () => {
+    screen.camera.cancel();
+    screen.draft();
+    properties();
+  });
+  dragNumbers($('nodes'), () => screen.draft());
   const mobileTabs = document.querySelectorAll('.mobile-tabs button');
   for (const tab of mobileTabs) {
     tab.onclick = () => {
@@ -269,7 +340,7 @@ async function start() {
       if (e.target === d) d.close();
     };
   });
-  $('webmcp').onclick = () => connection(toolCount);
+  $('webmcp').onclick = () => connection(toolCount, scope.ids);
   $('export').onclick = exportDialog;
   $('save').onclick = save;
   $('open').onclick = () => $('file').click();
@@ -305,8 +376,11 @@ async function start() {
           }
         },
       ]),
+      $('templates'),
     );
   $('add').onclick = () => add();
+  $('copy').onclick = () => copy();
+  $('paste').onclick = () => paste();
   $('undo').onclick = () => {
     screen.camera.flush();
     app.undo();
@@ -315,12 +389,19 @@ async function start() {
     screen.camera.flush();
     app.redo();
   };
-  $('remove').onclick = () => selected && action('node_remove', { id: selected });
+  $('remove').onclick = () => {
+    if (scope.ids.length) action('delete_selection', { ids: scope.ids });
+  };
   document.onkeydown = (e) => {
     if (document.querySelector('dialog[open]') || e.target.matches('input,select,textarea')) return;
     const k = e.key.toLowerCase(),
       mod = e.ctrlKey || e.metaKey;
-    if (mod && ['z', 'y', 's', 'o'].includes(k)) {
+    if (mod && ['c', 'v', 'd'].includes(k)) {
+      if (k === 'c' && !window.getSelection().isCollapsed) return;
+      e.preventDefault();
+      if (k === 'v') paste();
+      else copy(k === 'd');
+    } else if (mod && ['z', 'y', 's', 'o'].includes(k)) {
       e.preventDefault();
       screen.camera.flush();
       if (k === 's') save();
@@ -328,10 +409,15 @@ async function start() {
       else if (k === 'y' || e.shiftKey) app.redo();
       else app.undo();
     } else if (k === 'delete') $('remove').click();
-    else if (k === 'escape') view.clear();
-    else if (k === 'f' && !mod) view.fit();
+    else if (k === 'escape') {
+      view.clear();
+      if (scope.ids.length > 1) choose(selected);
+    } else if (mod && k === 'a') {
+      e.preventDefault();
+      choose(graph.visible(app.current.graph).map((n) => n.id));
+    } else if (k === 'f' && !mod) view.fit();
   };
-  toolCount = await register(tools(app, screen.snapshot, plugin));
+  toolCount = await register(tools(app, screen.snapshot, plugin, scope));
   $('webmcp')
     .querySelector('.led')
     .classList.toggle('ok', toolCount > 0);

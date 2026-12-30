@@ -1,16 +1,24 @@
 :root {
   font:
-    14px/1.45 'Segoe UI',
+    13px/1.45 'Segoe UI Variable Text',
     'Microsoft YaHei UI',
     'PingFang SC',
+    'Noto Sans CJK SC',
     sans-serif;
-  color: #dadcdf;
-  background: #191a1c;
-  --panel: #222326;
-  --line: #101113;
-  --blue: #57a8ff;
-  --soft: #9c9fa7;
-  --button: #303236;
+  color: #d1d1d1;
+  background: #171717;
+  --panel: #1e1e1e;
+  --line: #101010;
+  --blue: #53a8ff;
+  --soft: #a6a6a6;
+  --button: #303030;
+  --rail: #101010;
+  --border: #383838;
+  --field: #101010;
+  --accent: #60b5ff;
+  accent-color: var(--blue);
+  scrollbar-color: #515151 transparent;
+  scrollbar-width: thin;
 }
 * {
   box-sizing: border-box;
@@ -74,11 +82,11 @@ select:focus-visible {
 input:not([type='range']),
 select {
   padding: 6px 8px;
-  background: #161719;
-  border: 1px solid #3d4046;
+  background: var(--field);
+  border: 1px solid var(--border);
 }
 input[type='number'] {
-  color: #83c1ff;
+  color: var(--accent);
   font:
     13px Consolas,
     monospace;
@@ -132,30 +140,12 @@ footer {
   padding: 5px 8px;
   border-bottom: 1px solid var(--line);
 }
-body > header {
-  gap: 3px;
-}
-body > header strong,
-body > header > i,
-.primary span,
-#hint {
-  display: none;
-}
 #name,
 #status,
 #kind {
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
-}
-#templates {
-  min-width: 0;
-  font-weight: 600;
-  flex-shrink: 2;
-}
-#webmcp {
-  font-size: 11px;
-  gap: 5px;
 }
 .spacer {
   flex: 1;
@@ -173,24 +163,6 @@ svg.icon {
   flex: none;
   width: 16px;
   height: 16px;
-}
-nav {
-  padding: 2px 6px;
-  gap: 1px;
-  background: #202124;
-}
-nav button {
-  color: #bfc2ca;
-}
-#add {
-  color: #e2e5eb;
-  font-size: 13px;
-}
-#scale {
-  font:
-    12px Consolas,
-    monospace;
-  min-width: 42px;
 }
 main {
   display: flex;
@@ -210,8 +182,8 @@ main {
   overflow: hidden;
   position: relative;
   outline: 0;
-  background-color: #17181a;
-  background-image: radial-gradient(#414347 0.9px, transparent 1.1px);
+  background-color: #171717;
+  background-image: radial-gradient(#383838 0.95px, transparent 1.1px);
   background-size: 24px 24px;
   touch-action: none;
   cursor: grab;
@@ -231,57 +203,78 @@ main {
   overflow: visible;
   pointer-events: none;
   fill: none;
-  stroke-width: 1.35;
+  stroke-width: 1.2;
   stroke-opacity: 0.9;
 }
-#hint {
-  font-size: 12px;
-  color: #9599a2;
-  position: absolute;
-  bottom: 16px;
-  left: 20px;
-  pointer-events: none;
-}
 .node {
-  width: 180px;
+  width: 184px;
   position: absolute;
-  border-radius: 6px;
-  background: #1c1d1f;
+  border-radius: 5px;
+  background: #1e1e1e;
   box-shadow:
-    0 0 0 1px #52545b,
-    0 4px 10px #08090b66;
+    0 0 0 1px #494949,
+    0 2px 4px #0003;
   cursor: default;
-  font-size: 13px;
-  padding-bottom: 6px;
+  font-size: 12px;
+  padding-bottom: 5px;
 }
 .node.selected {
   box-shadow:
-    0 0 0 1.4px var(--blue),
-    0 5px 16px #08090b88;
+    0 0 0 1.25px var(--blue),
+    0 2px 5px #0004;
   z-index: 1;
 }
 .node header {
   cursor: move;
-  height: 32px;
-  background: #2b2c2f;
-  border-radius: 6px 6px 0 0;
-  padding: 0 10px;
-  font-weight: 600;
+  height: 25px;
+  background: #303030;
+  border-radius: 5px 5px 0 0;
+  padding: 0 6px 0 9px;
+  gap: 6px;
+  font-weight: 500;
 }
-.node header b {
-  color: var(--tone);
+.node header > .icon {
+  width: 15px;
+  height: 15px;
+  flex: none;
 }
-.node header small {
-  color: #9499a1;
-  font:
-    11px Consolas,
-    monospace;
+.node .caption {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  flex: 1;
 }
 .node.selected header {
-  background: #213245;
+  background: #22272b;
+  color: #eee;
+}
+.node.selected header > .icon {
+  color: #71b8ff;
+}
+.node .fold-node {
+  padding: 0;
+  min-width: 24px;
+  min-height: 22px;
+  color: #bfbfbf;
+}
+.fold-node svg.icon {
+  width: 14px;
+  height: 14px;
+}
+.node.collapsed {
+  padding: 0;
+}
+.node.collapsed header {
+  border-radius: 5px;
+}
+.node.collapsed .fold-node {
+  transform: rotate(-90deg);
+}
+.node.collapsed > :not(header) {
+  display: none;
 }
 .row {
-  height: 27px;
+  height: 23px;
   justify-content: space-between;
 }
 .port {
@@ -292,8 +285,8 @@ main {
   gap: 5px;
   padding: 0;
   min-width: 0;
-  min-height: 26px;
-  color: #d5d7dc;
+  min-height: 22px;
+  color: #c8c8c8;
   overflow: visible;
 }
 .port {
@@ -325,11 +318,11 @@ main {
 }
 .port:before {
   content: '';
-  width: 10px;
-  height: 10px;
+  width: 9px;
+  height: 9px;
   box-sizing: border-box;
   border: 1.4px solid var(--tone);
-  background: #161719;
+  background: var(--field);
   border-radius: 50%;
   box-shadow: 0 0 0 0.5px #000;
 }
@@ -409,9 +402,17 @@ input.inline-control[type='checkbox']:checked::after,
   justify-self: end;
 }
 .port:hover:before,
+.port.port-target:before,
 .port.active:before {
   box-shadow: 0 0 0 3px #88c5ff;
   cursor: crosshair;
+}
+#wires .loose {
+  stroke-width: 2;
+  stroke-dasharray: 5 3;
+}
+.node .port.port-target {
+  color: var(--tone);
 }
 .port.active {
   color: var(--blue);
@@ -435,19 +436,77 @@ input.inline-control[type='checkbox']:checked::after,
   font:
     13px Consolas,
     monospace;
-  color: #83c1ff;
+  color: var(--accent);
   margin: 0 12px;
   text-align: right;
 }
-.node .mode {
-  margin: 6px 12px;
-  font-size: 12px;
+.gradient-mode,
+.gradient-colors,
+.falloff {
   display: flex;
-  justify-content: space-between;
-  color: #b9bdc6;
+  align-items: center;
+  gap: 3px;
+  margin: 5px 13px;
 }
-.node .mode span {
-  color: #79bbff;
+.gradient-mode {
+  background: #101010;
+  padding: 2px;
+  border-radius: 3px;
+}
+.pair .gradient-mode {
+  flex: 1;
+  margin: 0;
+}
+.gradient-mode button,
+.gradient-colors button {
+  min-height: 22px;
+  padding: 0;
+  color: #c9c9c9;
+  font-size: 12px;
+}
+.gradient-mode button {
+  flex: 1;
+  border-radius: 2px;
+}
+.gradient-mode button[aria-pressed='true'] {
+  background: #4c4c4c;
+  color: #eee;
+}
+.gradient-colors input {
+  flex: 1;
+  min-width: 0;
+}
+.gradient-colors button {
+  width: 24px;
+  flex: none;
+}
+.node .gradient-colors + .falloff {
+  justify-content: space-between;
+  color: #ccc;
+}
+.node .falloff .inline-control[type='number'] {
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  border-bottom: 1px solid #616161;
+  text-align: right;
+  color: var(--accent);
+  width: 65px;
+}
+.node .falloff + .strip {
+  height: 11px;
+}
+.node .inline-control[type='number']:not(:focus) {
+  cursor: ew-resize;
+}
+@media (pointer: coarse) {
+  .gradient-mode button,
+  .gradient-colors button {
+    min-height: 40px;
+  }
+  .gradient-colors button {
+    width: 40px;
+  }
 }
 aside {
   display: flex;
@@ -470,7 +529,7 @@ aside section {
 h2 {
   font-size: 13px;
   font-weight: 500;
-  background: #26282c;
+  background: var(--panel);
   color: #f1f3f8;
   margin: 0;
   border-bottom: 1px solid var(--line);
@@ -607,8 +666,8 @@ footer a {
 }
 dialog {
   border: 1px solid #45474d;
-  border-radius: 9px;
-  background: #24262a;
+  border-radius: 5px;
+  background: var(--panel);
   color: inherit;
   box-shadow: 0 20px 80px #0008;
   padding: 0;
@@ -651,23 +710,114 @@ dialog::backdrop {
 .body .pair {
   margin-top: 6px;
 }
+#picker {
+  border-color: #484848;
+  border-radius: 3px;
+  background: #1e1e1e;
+  width: min(94vw, 250px);
+  box-shadow: 0 5px 16px #0005;
+  color: #ccc;
+}
+#picker::backdrop {
+  background: transparent;
+}
+#picker .menu-search {
+  position: relative;
+  display: block;
+  margin: 7px 7px 3px;
+}
+#picker .menu-search b {
+  position: absolute;
+  left: 5px;
+  top: 50%;
+  transform: translateY(-50%);
+  display: flex;
+}
 #picker input {
-  margin: 12px 14px 5px;
-  width: calc(100% - 28px);
+  width: 100%;
+  padding-left: 26px;
+  background: #0e0e0e;
+  color: #eee;
+  border: 1px solid #393939;
 }
-.list {
+#picker input:focus {
+  outline: 0;
+  border-color: #4581b3;
+}
+#picker .list {
   display: grid;
-  padding: 6px 10px 12px;
-  max-height: 56vh;
+  padding: 0 7px 7px;
+  max-height: min(490px, 65dvh);
   overflow-y: auto;
+  overscroll-behavior: contain;
 }
-.list button {
-  justify-content: space-between;
+.picker-category {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 5px 3px;
+  color: #aaa;
+  font-size: 11px;
+}
+.picker-category:after {
+  content: '';
+  height: 1px;
+  flex: 1;
+  background: #393939;
+}
+#picker .list button {
+  justify-content: flex-start;
   text-align: left;
-  padding: 10px 12px;
+  gap: 9px;
+  font-size: 12px;
+  padding: 0 7px;
+  min-height: 24px;
+  border-radius: 2px;
 }
-.list button:hover {
-  background: #325980;
+#picker .list button.current {
+  background: #484848;
+  color: #fff;
+}
+#picker .list svg {
+  width: 15px;
+  height: 15px;
+  color: #bbb;
+}
+@media (pointer: fine) and (min-width: 640px) {
+  #picker {
+    margin: 0;
+    right: auto;
+    bottom: auto;
+  }
+  #picker .dialogtitle {
+    display: none;
+  }
+  #picker input {
+    height: 24px;
+    min-height: 0;
+    font-size: 12px;
+  }
+}
+@media (pointer: coarse), (max-width: 639px) {
+  #picker {
+    inset: 0 !important;
+    margin: auto;
+    width: min(94vw, 360px);
+    max-height: 94dvh;
+  }
+  #picker .list button {
+    font-size: 14px;
+    min-height: 44px;
+  }
+  #picker .list {
+    max-height: calc(94dvh - 124px);
+  }
+  #picker input {
+    min-height: 44px;
+  }
+  #picker::backdrop {
+    background: #0005;
+  }
 }
 #toast {
   position: fixed;
@@ -684,33 +834,6 @@ dialog::backdrop {
   box-shadow: 0 8px 28px #0006;
 }
 @media (max-width: 639px) {
-  body > header {
-    padding: 3px 4px;
-  }
-  body > header > img {
-    width: 22px;
-  }
-  #webmcp {
-    min-width: 66px;
-    padding: 0 2px;
-  }
-  #export {
-    padding: 0 7px;
-    gap: 3px;
-  }
-  #templates {
-    padding: 0 2px;
-  }
-  nav button {
-    min-width: 32px;
-    padding: 0 6px;
-  }
-  nav i {
-    margin: 0 2px;
-  }
-  #add {
-    gap: 2px;
-  }
   #resolution,
   #kind {
     display: none;
@@ -736,42 +859,10 @@ dialog::backdrop {
   }
 }
 @media (min-width: 640px) {
-  body > header {
-    padding: 7px 15px;
-    gap: 6px;
-  }
-  body > header strong,
-  .primary span {
-    display: inline;
-  }
-  body > header strong {
-    font-size: 16px;
-    margin-left: 4px;
-    white-space: nowrap;
-  }
-  body > header small {
-    display: block;
-    color: var(--soft);
-    font-size: 11px;
-    font-weight: 400;
-    line-height: 1.2;
-  }
-  body > header > i {
-    display: block;
-    margin: 0 8px;
-  }
-  #webmcp {
-    font-size: 13px;
-    border: 1px solid #42454a;
-    padding: 0 11px;
-    gap: 8px;
-  }
-  #export {
-    gap: 0;
-    margin-left: 6px;
-  }
-  #export b {
-    margin-right: 7px;
+  aside {
+    container-type: size;
+    --available-height: 100cqh;
+    --monitor-chrome: 72px;
   }
   #properties .field {
     grid-template-columns: 66px 1fr;
@@ -779,17 +870,14 @@ dialog::backdrop {
   .monitor {
     flex: 0 0 40%;
   }
-  #hint {
-    display: block;
-  }
 }
-@media (min-width: 1024px) {
+@media (min-width: 1024px), (min-width: 640px) and (orientation: landscape) {
   main {
     flex-direction: row;
   }
   aside {
     height: auto;
-    flex: 0 0 clamp(310px, 25vw, 405px);
+    flex: 0 0 clamp(288px, var(--side-width, 22.5vw), min(48vw, 720px));
     flex-direction: column;
     border: 0;
     border-left: 1px solid var(--line);
@@ -800,7 +888,7 @@ dialog::backdrop {
   }
   aside .monitor {
     flex: none;
-    max-height: 48%;
+    --available-height: 49cqh;
   }
   .inspector {
     min-height: 0;
@@ -821,41 +909,22 @@ dialog::backdrop {
   #screen {
     margin: 14px 14px 0;
   }
-  nav {
-    padding: 4px 12px;
-    gap: 4px;
-  }
 }
 @media (pointer: fine) {
   button {
     min-width: 30px;
     min-height: 30px;
   }
-  body > header {
-    height: 54px;
-  }
-  body > header > button {
-    min-height: 33px;
-  }
-  #add {
-    padding: 0 9px;
-  }
-  #webmcp {
-    min-width: 64px;
-  }
-  nav {
-    min-height: 40px;
-  }
 }
 textarea,
 .code-preview {
-  background: #16181c;
+  background: var(--field);
   color: #a6d7ff;
   font:
     12px/1.65 Consolas,
     monospace;
   padding: 10px;
-  border: 1px solid #424650;
+  border: 1px solid var(--border);
   border-radius: 5px;
   overflow-wrap: anywhere;
   white-space: pre-wrap;
@@ -931,7 +1000,7 @@ textarea {
 .ports-footer {
   position: sticky;
   bottom: 0;
-  background: #24262a;
+  background: var(--panel);
   border-top: 1px solid var(--line);
   margin: 0 -12px;
   padding: 10px 12px;
@@ -1011,7 +1080,7 @@ textarea {
   font:
     13px/1.6 Consolas,
     monospace;
-  border: 1px solid #424650;
+  border: 1px solid var(--border);
   tab-size: 2;
   border-radius: 5px;
 }
@@ -1098,14 +1167,14 @@ textarea {
 }
 .parameter-tabs button[aria-pressed='true'],
 .mobile-tabs button[aria-pressed='true'] {
-  background: #393b40;
+  background: #484848;
   color: #fff;
   font-weight: 600;
 }
 #properties.parameters .field,
 .output-line,
 .property-heading {
-  border-top: 1px solid #383a3e;
+  border-top: 1px solid var(--border);
   padding: 7px 2px;
   min-height: 42px;
 }
@@ -1171,7 +1240,7 @@ textarea {
   justify-content: space-between;
 }
 .property-heading button {
-  color: #92c7ff;
+  color: var(--accent);
   font-size: 12px;
 }
 .output-line {
@@ -1307,12 +1376,10 @@ textarea {
 #preview-scale {
   width: 62px;
 }
-#edit-camera[hidden],
-.camera-keys[hidden] {
+#edit-camera[hidden] {
   display: none;
 }
-#edit-camera[aria-pressed='true'],
-.camera-keys [aria-pressed='true'] {
+#edit-camera[aria-pressed='true'] {
   color: var(--blue);
   background: #57a8ff1a;
 }
@@ -1345,7 +1412,6 @@ textarea {
   min-width: 44px;
 }
 .camera-head,
-.camera-keys,
 .camera-row {
   display: flex;
   align-items: center;
@@ -1361,16 +1427,8 @@ textarea {
   flex: 1;
   min-width: 0;
 }
-.camera-head button,
-.camera-keys button {
+.camera-head button {
   color: #99ceff;
-}
-.camera-keys button {
-  font-size: 1.2rem;
-}
-.camera-keys small {
-  margin-left: auto;
-  font-variant-numeric: tabular-nums;
 }
 .camera-row > span {
   min-width: 3.1rem;
@@ -1435,7 +1493,6 @@ textarea {
   aside:has(.camera-settings):has(#show-params[aria-pressed='true']) .monitor {
     display: block;
     flex: none;
-    max-height: 52%;
     border-bottom: 1px solid var(--line);
   }
   aside:has(.camera-settings) .monitor .monitor-tools {
@@ -1455,37 +1512,16 @@ textarea {
     );
   }
 }
-@media (min-width: 640px) and (max-width: 1023px) and (max-height: 600px) {
-  main:has(#edit-camera:not([hidden])) {
-    flex-direction: row;
+@media (min-width: 640px) and (max-height: 600px) {
+  aside .monitor {
+    --available-height: 61cqh;
   }
-  aside:has(#edit-camera:not([hidden])) {
-    flex: 0 0 clamp(20rem, 43vw, 29rem);
-    flex-direction: column;
-    height: auto;
-    border: 0;
-    border-left: 1px solid var(--line);
-  }
-  aside:has(#edit-camera:not([hidden])) .monitor {
-    flex: none;
-    border-bottom: 1px solid var(--line);
-  }
-  aside:has(#edit-camera:not([hidden])) .camera-row {
+  aside .camera-row {
     gap: 0.35rem;
   }
-  aside:has(#edit-camera:not([hidden])) .inspector {
-    min-height: 0;
-  }
-  aside:has(#edit-camera:not([hidden])) #resize-preview,
-  aside:has(.camera-settings) .inspector h2,
-  main:has(#edit-camera:not([hidden])) #hint {
+  aside #resize-preview,
+  aside .inspector h2 {
     display: none;
-  }
-  aside:has(#edit-camera:not([hidden])) #screen {
-    max-width: min(
-      calc(var(--image-height, 300px) * 16 / 9),
-      max(8rem, calc((47dvh - 112px) * 16 / 9))
-    );
   }
 }
 @media (pointer: coarse) {
@@ -1504,23 +1540,6 @@ textarea {
 }
 @media (max-width: 639px) and (pointer: coarse),
   (min-width: 640px) and (max-width: 1023px) and (max-height: 600px) and (pointer: coarse) {
-  nav #add {
-    min-width: 44px;
-    font-size: 0;
-    gap: 0;
-    padding: 0;
-  }
-  nav #undo,
-  nav #redo {
-    min-width: 44px;
-  }
-  nav button {
-    min-width: 32px;
-    padding: 0 6px;
-  }
-  nav i {
-    display: none;
-  }
   #counts,
   footer i {
     display: none;
@@ -1591,7 +1610,7 @@ textarea {
   display: flex;
   align-items: center;
   gap: 12px;
-  background: #24262a;
+  background: var(--panel);
   padding: 8px 0;
   margin-bottom: 6px;
   border-bottom: 1px solid var(--line);
@@ -1615,30 +1634,41 @@ textarea {
   overflow: auto;
   overflow-wrap: anywhere;
 }
-@media (min-width: 640px) and (max-width: 1023px) {
+/* Leave room for playback controls at small heights, even with a two-row touch toolbar. */
+@media (min-width: 640px) {
   .monitor #screen {
-    max-width: min(
-      calc(var(--image-height, 300px) * 16 / 9),
-      max(128px, calc((35dvh - 139px) * 16 / 9))
+    max-width: calc(
+      16 / 9 *
+        clamp(40px, var(--image-height, 300px), var(--available-height) - var(--monitor-chrome))
     );
   }
+}
+@media (min-width: 640px) and (pointer: coarse) {
+  aside .monitor {
+    --monitor-chrome: 124px;
+  }
+}
+@media (min-width: 640px) and (max-height: 600px) and (pointer: coarse) {
+  aside .monitor {
+    --monitor-chrome: 106px;
+  }
+}
+@media (min-width: 640px) and (max-width: 1023px) and (orientation: portrait) {
   .monitor.folded {
     flex: 0 0 85px;
   }
 }
-@media (min-width: 1024px) {
-  .monitor #screen {
-    max-width: min(
-      calc(var(--image-height, 300px) * 16 / 9),
-      max(128px, calc((48dvh - 154px) * 16 / 9))
-    );
-  }
-}
 @media (max-width: 639px) {
+  aside:has(#show-preview[aria-pressed='true']) {
+    height: min(88%, max(264px, 48%));
+  }
+  aside #resize-preview {
+    display: none;
+  }
   .monitor #screen {
     max-width: min(
       calc(var(--image-height, 300px) * 16 / 9),
-      max(128px, calc((42dvh - 185px) * 16 / 9))
+      max(128px, calc((48dvh - 225px) * 16 / 9))
     );
   }
   aside .monitor.folded {

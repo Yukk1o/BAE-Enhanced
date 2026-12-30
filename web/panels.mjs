@@ -1,6 +1,7 @@
-import { codeField, locate, portsDialog, watchDraft } from './wgsl.mjs';
+import { codeField, extraction, locate, portsDialog, watchDraft } from './wgsl.mjs';
 import * as graph from './graph.mjs';
-import { $, el, hex, typeMark } from './board.mjs';
+import { fill } from './fields.mjs';
+import { $, el, hex, typeMark, icon, nodeIcon, gradientMode } from './board.mjs';
 export function button(text, fn) {
   const b = el('button', '', text);
   b.onclick = fn;
@@ -55,6 +56,10 @@ export function inspect(app, selected, action, draft, camera) {
         return v.length === 1 ? v[0] : v;
       }
       input.oninput = () => {
+        if (controls[0]?.type === 'range' && Number.isFinite(input.valueAsNumber)) {
+          controls[0].value = input.value;
+          fill(controls[0]);
+        }
         if (Number.isFinite(input.valueAsNumber)) draft({ id: n.id, key, value: read() });
       };
       input.onchange = () => {
@@ -101,6 +106,8 @@ export function inspect(app, selected, action, draft, camera) {
       c.oninput = () => draft({ id: n.id, key, value: read() });
       c.onchange = () => send(key, read());
       const alpha = number(3);
+      alpha.min = '0';
+      alpha.max = '1';
       alpha.className = 'alpha';
       alpha.title = 'Alpha';
       controls.push(c, alpha);
@@ -112,8 +119,10 @@ export function inspect(app, selected, action, draft, camera) {
         [range.min, range.max] = publish.range ?? [-extent, extent];
         range.step = 'any';
         range.value = value;
+        fill(range);
         range.setAttribute('aria-label', name + ' 滑块');
         range.oninput = () => {
+          fill(range);
           controls[1].value = range.value;
           draft({ id: n.id, key, value: range.valueAsNumber });
         };
@@ -196,38 +205,89 @@ export function inspect(app, selected, action, draft, camera) {
     if (settings)
       p.append(el('span', 'subtle', '公开的参数会显示在 BAE 效果控件中。接线后，参数由连线控制。'));
     function edit(definition, index = 0) {
-      const body = dialog(definition ? '编辑端口' : '编辑输出表达式'),
+      let params = inputs;
+      const body = dialog(definition ? '编辑端口' : (n.display_name || 'WGSL') + ' · 输出表达式'),
         msg = el('div', 'invalid');
       const fields = definition
         ? [{ key: '端口定义', expression: JSON.stringify({ inputs, outputs }, null, 2) }]
         : outputs;
-      body.append(
-        el(
-          'p',
-          'subtle',
-          definition
-            ? '保留已接线的 key 和类型。输入的 default 为默认值，expose 设为 false 可隐藏控件。'
-            : '每个输出使用一条表达式，可引用输入名、uv 和 time。',
-        ),
-      );
-      const codes = fields.map((o) => {
+      const tabs = el('div', 'output-tabs'),
+        panes = [];
+      if (definition)
+        body.append(
+          el(
+            'p',
+            'subtle',
+            '保留已接线的 key 和类型。输入的 default 为默认值，expose 设为 false 可隐藏控件。',
+          ),
+        );
+      else {
+        tabs.setAttribute('role', 'group');
+        tabs.setAttribute('aria-label', '选择编辑的输出');
+        body.append(tabs);
+      }
+      function show(i) {
+        panes.forEach(({ pane, tab }, j) => {
+          pane.hidden = i !== j;
+          tab.setAttribute('aria-pressed', String(i === j));
+        });
+        const tab = panes[i]?.tab;
+        if (tab)
+          tabs.scrollLeft = Math.max(
+            0,
+            tab.offsetLeft + tab.offsetWidth / 2 - tabs.clientWidth / 2,
+          );
+      }
+      const codes = fields.map((o, i) => {
         const t = el('textarea');
-        t.rows = definition ? 18 : 4;
+        t.rows = definition ? 18 : 7;
         t.spellcheck = false;
         t.value = o.expression;
         t.setAttribute('aria-label', o.key);
         t.onkeydown = (e) => {
           if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') apply.click();
         };
-        if (!definition) body.append(el('span', '', `${o.key} · ${o.type}`));
-        body.append(definition ? t : codeField(t, () => inputs.map((i) => i.key)));
+        if (!definition) {
+          const pane = el('div', 'expression-pane'),
+            line = el('div', 'expression-title');
+          const tab = button('', () => {
+            show(i);
+            t.focus({ preventScroll: true });
+          });
+          tab.setAttribute('aria-label', '编辑输出 ' + o.key);
+          tab.title = o.key + ' · ' + o.type;
+          tab.append(typeMark(o.type), el('span', '', o.key));
+          panes.push({ pane, tab });
+          tabs.append(tab);
+          const extract = extraction(
+            t,
+            o.key,
+            () => ({ kind: 'wgsl', ...read() }),
+            (op) => {
+              params = op.inputs;
+              t.value = op.outputs[i].expression;
+              t.dispatchEvent(new Event('input', { bubbles: true }));
+              msg.className = 'subtle';
+              msg.textContent = '将公开「' + params.at(-1).name + '」，应用更改后生效。';
+            },
+          );
+          line.append(el('span', 'subtle', '输出类型 · ' + o.type), extract);
+          pane.append(
+            line,
+            codeField(t, () => params.map((p) => p.key)),
+          );
+          body.append(pane);
+        } else body.append(t);
         return t;
       });
       const revision = app.status().revision;
       const read = () =>
         definition
           ? JSON.parse(codes[0].value)
-          : { inputs, outputs: outputs.map((o, i) => ({ ...o, expression: codes[i].value })) };
+          : {
+              inputs: params,
+              outputs: outputs.map((o, i) => ({ ...o, expression: codes[i].value })),
+            };
       const apply = button('应用更改', () => {
         try {
           if (app.status().revision !== revision) throw Error('节点图已更改，请重新打开编辑器。');
@@ -235,14 +295,22 @@ export function inspect(app, selected, action, draft, camera) {
           app.apply('wgsl_set', { id: n.id, inputs: ports.inputs, outputs: ports.outputs });
           $('info').close();
         } catch (e) {
+          msg.className = 'invalid';
           msg.textContent = e.message;
-          if (!definition) locate(e.message, outputs, codes);
+          if (!definition) locate(e.message, outputs, codes, show);
         }
       });
       apply.className = 'primary';
-      body.append(msg, apply);
+      const actions = el('div', 'expression-actions');
+      actions.append(
+        msg,
+        button('取消', () => $('info').close()),
+        apply,
+      );
+      body.append(actions);
       watchDraft(body, app, n, draft, read);
-      codes[index].focus();
+      show(index);
+      codes[index].focus({ preventScroll: true });
     }
     const heading = el('div', 'property-heading');
     heading.append(
@@ -291,9 +359,19 @@ export function inspect(app, selected, action, draft, camera) {
     code.onkeydown = (e) => {
       if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') apply.click();
     };
+    const extract = extraction(
+      code,
+      'color',
+      () => ({ ...op, expression: code.value }),
+      (ports) => {
+        app.apply('wgsl_set', { id: n.id, inputs: ports.inputs, outputs: ports.outputs });
+      },
+      true,
+    );
     p.append(
       el('span', 'subtle', 'uv · vec2f　time · 秒' + (op.input ? '　color · 输入 RGBA' : '')),
       codeField(code, () => (op.input ? ['color'] : [])),
+      extract,
       msg,
       apply,
       el(
@@ -307,9 +385,7 @@ export function inspect(app, selected, action, draft, camera) {
     p.append(
       field(
         '渐变模式',
-        dropdown({ linear: '线性', radial: '径向', conic: '角向' }, op.mode, (v) =>
-          send('mode', v),
-        ),
+        gradientMode(op.mode, (v) => send('mode', v)),
       ),
     );
     for (const [key, [name]] of Object.entries(graph.fields))
@@ -360,29 +436,117 @@ export function inspect(app, selected, action, draft, camera) {
       p.append(field('输出类型', el('small', '', outputs.map((o) => o[1]).join(', '))));
   }
 }
-export function picker(title, items) {
+const categories = {
+  输入源: ['uv', 'image', 'position', 'resolution', 'time', 'frame_index', 'camera'],
+  自定义: ['wgsl'],
+  颜色处理: [
+    'sample_image',
+    'gradient',
+    'color',
+    'color_math',
+    'combine_color',
+    'split_color',
+    'color_output',
+  ],
+  空间与向量: [
+    'uv_mapping',
+    'project_point',
+    'vec2',
+    'vec3',
+    'split_vec2',
+    'split_vec3',
+    'combine_vec2',
+    'combine_vec3',
+    'splat',
+  ],
+  数值运算: ['float', 'math'],
+};
+function group(kind, key) {
+  if (kind) return Object.keys(categories).find((k) => categories[k].includes(kind)) || '其他';
+  if (key.startsWith('camera-')) return '摄影机 · 增强版';
+  if (['tidal-light', 'aurora', 'pulse-ports', 'prism-dial'].includes(key)) return 'WGSL';
+  return '基础';
+}
+
+export function picker(title, items, anchor) {
   const d = $('picker'),
     input = d.querySelector('input'),
     list = d.querySelector('.list');
   d.querySelector('strong').textContent = title;
+  d.setAttribute('aria-label', '选择' + title);
   input.value = '';
   input.placeholder = '搜索' + title + '…';
+  const groups = new Map(
+    (title === '节点' ? Object.keys(categories) : ['WGSL', '基础', '摄影机 · 增强版']).map((k) => [
+      k,
+      [],
+    ]),
+  );
+  for (const item of items) {
+    const category = group(item[3], item[1]);
+    if (!groups.has(category)) groups.set(category, []);
+    groups.get(category).push(item);
+  }
+  let active;
+  const hover = (b, scroll) => {
+    active?.classList.remove('current');
+    active = b;
+    b?.classList.add('current');
+    if (scroll) b?.scrollIntoView({ block: 'nearest' });
+  };
   input.oninput = () => {
     list.replaceChildren();
-    for (const [name, desc, fn] of items) {
-      if (!(name + ' ' + desc).toLowerCase().includes(input.value.toLowerCase())) continue;
-      const b = button(name, () => {
-        d.close();
-        fn();
-      });
-      b.append(el('small', '', desc));
-      list.append(b);
+    const query = input.value.trim().toLowerCase();
+    for (const [label, entries] of groups) {
+      let shown = false;
+      for (const [name, key, fn, kind] of entries) {
+        if (!(name + ' ' + key + ' ' + label).toLowerCase().includes(query)) continue;
+        if (!shown) list.append(el('div', 'picker-category', label));
+        shown = true;
+        const b = button('', () => {
+          d.close();
+          fn();
+        });
+        b.innerHTML = kind
+          ? nodeIcon(kind)
+          : icon(label === 'WGSL' ? 'wgsl' : key.startsWith('camera-') ? 'camera' : 'graph');
+        b.append(el('span', '', name.split(' · ')[0]));
+        b.title = key;
+        b.onpointermove = () => hover(b, false);
+        b.onfocus = () => hover(b, false);
+        list.append(b);
+      }
     }
     if (!list.children.length) list.append(el('p', 'subtle', '没有匹配项'));
+    list.scrollTop = 0;
+    hover(list.querySelector('button'), false);
+  };
+  input.onkeydown = (e) => {
+    if (e.isComposing) return;
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      d.close();
+      return;
+    }
+    if (!active) return;
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      active.click();
+    } else if (['ArrowUp', 'ArrowDown'].includes(e.key)) {
+      e.preventDefault();
+      const all = [...list.querySelectorAll('button')];
+      hover(
+        all[(all.indexOf(active) + (e.key === 'ArrowDown' ? 1 : -1) + all.length) % all.length],
+        true,
+      );
+    }
   };
   input.oninput();
   d.showModal();
-  input.focus();
+  const rect = anchor.getBoundingClientRect?.() ?? anchor;
+  d.style.left = Math.max(6, Math.min(rect.left, innerWidth - d.offsetWidth - 6)) + 'px';
+  d.style.top = Math.max(6, Math.min(rect.bottom + 2, innerHeight - d.offsetHeight - 6)) + 'px';
+  input.focus({ preventScroll: true });
 }
 export function dialog(title) {
   const d = $('info');
@@ -393,7 +557,7 @@ export function dialog(title) {
   d.showModal();
   return body;
 }
-export function connection(count) {
+export function connection(count, selected = []) {
   const body = dialog('WebMCP · 浏览器工具');
   const config = {
     mcpServers: {
@@ -412,6 +576,25 @@ export function connection(count) {
     },
   };
   const code = JSON.stringify(config, null, 2);
+  if (selected.length) {
+    const prompt =
+      '请用当前标签页的 WebMCP 读取 selection_get，仅修改我在画布上选中的节点。用 selection_preview 比较修改前后的同一帧，保留其他节点、连线和控件编号。请先让我在网页里查看预览，等我确认后再用 selection_apply 应用。我的需求是';
+    const line = el('div', 'scope-prompt');
+    const copy = button('复制局部编辑指令', async () => {
+      try {
+        await navigator.clipboard.writeText(prompt);
+        copy.textContent = '已复制，粘贴后补充需求';
+      } catch {
+        if (!line.querySelector('pre')) line.append(el('pre', '', prompt));
+      }
+    });
+    line.append(
+      el('strong', '', '选中 ' + selected.length + ' 个节点'),
+      el('p', '', selected.join(' · ')),
+      copy,
+    );
+    body.append(line);
+  }
   body.append(
     el('strong', '', count ? `当前页面已注册 ${count} 个工具` : '此浏览器尚未启用 WebMCP'),
     el(
@@ -431,7 +614,7 @@ export function connection(count) {
     el(
       'p',
       '',
-      `示例指令　打开 ${location.origin + location.pathname}，用 list_webmcp_tools 查看工具，再用 execute_webmcp_tool 将暮光渐变的起始色改成青色。`,
+      `示例指令　打开 ${location.origin + location.pathname}?template=tidal-light，用 list_webmcp_tools 查看工具，再用 execute_webmcp_tool 将环形坐标的半径改成 0.32。`,
     ),
     el('p', '', '工具注册状态不代表已有 AI 连接。请仅向信任的客户端开放浏览器操作权限。'),
   );

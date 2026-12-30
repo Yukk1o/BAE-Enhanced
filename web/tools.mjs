@@ -1,5 +1,6 @@
 import { catalog, templates, loadTemplate, fields, title } from './graph.mjs';
 import { modes } from './camera.mjs';
+import { selection } from './selection.mjs';
 const axis = {
   type: 'array',
   items: { type: 'number', minimum: -1e6, maximum: 1e6 },
@@ -20,15 +21,17 @@ const cameraSpec = {
     mode: { type: 'string', enum: Object.keys(modes) },
     ...lens,
     duration: { type: 'number', enum: [6, 10] },
-    keys: {
-      type: 'array',
-      minItems: 1,
-      maxItems: 301,
-      items: {
-        type: 'object',
-        additionalProperties: false,
-        required: ['seconds', 'position', 'target', 'focal_mm'],
-        properties: { seconds: { type: 'number', minimum: 0, maximum: 10 }, ...lens },
+    offset: {
+      type: 'object',
+      additionalProperties: false,
+      description:
+        'Optional whole-shot offsets for a moving preset only. Omit for its original motion.',
+      required: ['position', 'target', 'focal_mm', 'roll'],
+      properties: {
+        position: { ...axis, items: { type: 'number', minimum: -2e6, maximum: 2e6 } },
+        target: { ...axis, items: { type: 'number', minimum: -2e6, maximum: 2e6 } },
+        focal_mm: { type: 'number', minimum: -999, maximum: 999 },
+        roll: { type: 'number', minimum: -7200, maximum: 7200 },
       },
     },
   },
@@ -80,7 +83,25 @@ const port = {
   required: ['node', 'port'],
   additionalProperties: false,
 };
-export function tools(editor, preview, download) {
+const change = {
+  type: 'object',
+  required: ['op', 'node'],
+  additionalProperties: false,
+  properties: {
+    op: { type: 'string', enum: ['set', 'expression', 'extract'] },
+    node: str,
+    key,
+    output: key,
+    value: { oneOf: [{ type: 'number' }, { ...pair, maxItems: 4 }] },
+    expression: { ...str, maxLength: 2048 },
+    literal: { ...str, maxLength: 2048 },
+    occurrence: { type: 'integer', minimum: 1 },
+    name: str,
+    english_name: str,
+    range: pair,
+  },
+};
+export function tools(editor, preview, download, scope = selection(editor, preview)) {
   const list = [];
   function tool(
     name,
@@ -99,6 +120,12 @@ export function tools(editor, preview, download) {
         try {
           if (ctx.signal?.aborted) throw Error('操作已取消');
           for (const key of required) if (!Object.hasOwn(args, key)) throw Error('缺少参数 ' + key);
+          if (
+            args.camera &&
+            (name === 'camera_set' || name === 'graph_replace') &&
+            (args.camera.mode === 'keys' || Object.hasOwn(args.camera, 'keys'))
+          )
+            throw Error('网页不编辑运镜关键帧，请使用手动或示例镜头');
           const result = await run(structuredClone(args), ctx);
           return JSON.stringify(result);
         } catch (e) {
@@ -109,11 +136,38 @@ export function tools(editor, preview, download) {
   }
   tool(
     'graph_get',
-    'Read the current editable BAE graph, export profile, web preview camera (if present) and revision.',
+    'Read the complete editable BAE graph, profile, camera and revision. For edits to the user selection prefer selection_get, selection_preview and selection_apply.',
     {},
     () => ({ ...editor.status(), ...editor.current }),
     [],
     true,
+  );
+  tool(
+    'selection_get',
+    'Read only the nodes selected by the user on the canvas, their typed ports, incident wires and public controls. Use selectionId with selection_preview. Adjacent nodes are read-only. If empty, ask the user to select nodes.',
+    {},
+    scope.read,
+    [],
+    true,
+  );
+  tool(
+    'selection_preview',
+    'Stage up to 64 edits only on nodes returned by selection_get. No project mutation. Returns before/after PNGs, new controls and a previewId. Allowed edits: {op:"set",node,key,value} for numeric defaults, {op:"expression",node,output,expression} changes one WGSL output (legacy: color), {op:"extract",node,output,literal,key,name,english_name?,range?,occurrence?} turns a number or constant vec2f/vec3f/vec4f literal into a public BAE control, preserving wires. Count identical whole literals from 1. Apply edits in order. WGSL outputs use named inputs, time and uv, one typed expression. Call selection_apply only to commit this preview.',
+    {
+      selectionId: str,
+      edits: { type: 'array', items: change, minItems: 1, maxItems: 64 },
+      seconds: { type: 'number', minimum: 0, maximum: 10 },
+      output: port,
+      divisor: { type: 'integer', enum: [1, 2, 4] },
+    },
+    scope.preview,
+    ['selectionId', 'edits'],
+  );
+  tool(
+    'selection_apply',
+    'Apply the staged selection_preview as one undoable edit. Fails if the selection or graph has changed or the preview has been dismissed.',
+    { previewId: str },
+    scope.apply,
   );
   tool(
     'node_list',
@@ -161,7 +215,7 @@ export function tools(editor, preview, download) {
   for (const [name, desc, props, required] of [
     [
       'camera_set',
-      'Set the web preview camera for all camera nodes. This never changes the desktop camera or .baegraph. Use {camera:{mode:"manual",position:[480,180,-900],target:[480,270,0],focal_mm:40,roll:0}} (roll is optional in degrees), a preset mode target/grid/pulse, default for the inactive 50 mm view, or mode keys with duration 6 (24 fps) or 10 (0.01 s steps) and keys containing the same pose fields plus ascending seconds. Times snap to the nearest step. Sample with graph_preview.',
+      'Set the web preview camera for all camera nodes. This never changes the desktop camera or .baegraph. Use {camera:{mode:"manual",position:[480,180,-900],target:[480,270,0],focal_mm:40,roll:0}} (roll is optional in degrees), a preset mode target/grid/pulse, default for the inactive 50 mm view, or offset to shift an entire moving preset. Web cameras do not edit animation keys. Sample with graph_preview.',
       { camera: cameraSpec },
     ],
     [
@@ -172,7 +226,7 @@ export function tools(editor, preview, download) {
     ],
     [
       'wgsl_set',
-      'Replace all named ports of a WGSL node atomically. Keep keys for existing wires. Each output is one typed expression using input keys, uv:vec2f or time:f32, no statements or output references. Unwired defaults become BAE controls unless expose:false. Omit default for required wires. mat4 inputs must be connected with no default, exposure or id. Use matrix * vec4f(world,1.0) or matrix[0].xyz. Float range is [min,max], color is RGBA 0..1. Keep node and input keys stable. Input id is the native ID. Preserve options.wgsl_ids for plugin updates. Use node_set to change one default.',
+      'Replace all named WGSL ports atomically. For the user selection prefer selection_preview. Keep keys for existing wires. One typed expression per output using inputs, uv:vec2f or time:f32, no statements or output references. Unwired defaults become BAE controls unless expose:false. Omit default for required wires. mat4 inputs must be connected with no default, exposure or id. Use matrix * vec4f(world,1.0) or matrix[0].xyz. Float range is [min,max], color is RGBA 0..1. Keep node and input keys stable. Input id is the native ID. Preserve options.wgsl_ids for plugin updates. Use node_set to change one default.',
       { id: str, inputs, outputs },
     ],
     [

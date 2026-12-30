@@ -1,4 +1,5 @@
 export const templates = {
+  'tidal-light': '流光环',
   dusk: '暮光渐变',
   'prism-dial': '棱镜旋钮 · WGSL',
   'camera-target': '摄影机追踪标记 · 增强版',
@@ -283,6 +284,46 @@ export function remove(project, id) {
   g.nodes = g.nodes.filter((n) => n.id !== id);
   if (project.options.controls)
     project.options.controls = project.options.controls.filter((c) => c.node !== id);
+}
+// A page-local clipboard mirrors desktop fragments. The original node IDs
+// and native/plugin parameter numbers belong to the source graph.
+export function fragment(g, ids) {
+  const chosen = new Set(ids);
+  const nodes = visible(g).filter((n) => chosen.has(n.id));
+  if (!nodes.length) throw Error('请选择要复制的节点');
+  if (nodes.some((n) => n.operation.kind === 'color_output'))
+    throw Error('颜色输出不能复制，请把它移出选区');
+  const connections = g.connections.filter(
+    ({ from, to }) => chosen.has(from.node) && chosen.has(to.node),
+  );
+  return structuredClone({ nodes, connections });
+}
+export function paste({ graph: g, options }, part, dy) {
+  const { nodes, connections } = structuredClone(part);
+  const used = new Set([
+    ...g.nodes.map((n) => n.id),
+    ...(options.wgsl_ids ?? []).map((v) => v.node),
+  ]);
+  const ids = new Map();
+  let serial = 0;
+  for (const n of nodes) {
+    const op = n.operation;
+    let id;
+    do id = op.kind + '_' + ++serial;
+    while (used.has(id));
+    used.add(id);
+    ids.set(n.id, id);
+    if (op.kind === 'wgsl') for (const param of op.inputs ?? []) delete param.id;
+    const position = [n.position[0], n.position[1] + dy];
+    create(g, op, position, id);
+    Object.assign(g.nodes.at(-1), n, { id, position });
+  }
+  for (const edge of connections) {
+    edge.from.node = ids.get(edge.from.node);
+    edge.to.node = ids.get(edge.to.node);
+    g.connections.push(edge);
+  }
+  return [...ids.values()];
 }
 export function connect(g, from, to) {
   node(g, from.node);

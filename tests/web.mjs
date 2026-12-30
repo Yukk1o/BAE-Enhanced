@@ -7,6 +7,7 @@ import { prepareFrames } from '../_site/preview.mjs';
 import { insertionPoint } from '../_site/board.mjs';
 import { tools } from '../_site/tools.mjs';
 import { cameraTests } from './web-camera.mjs';
+import { selectionTests } from './web-selection.mjs';
 
 const core = await compiler(await readFile('_site/graph.wasm'));
 assert.deepEqual(insertionPoint([0, 0], []), [-90, -30]);
@@ -33,7 +34,7 @@ const api = Object.fromEntries(
 async function call(key, args) {
   return JSON.parse(await api[key].execute(args));
 }
-assert.equal(Object.keys(api).length, 18);
+assert.equal(Object.keys(api).length, 21);
 for (const name of Object.keys(templates)) {
   assert.equal((await call('graph_template', { name })).valid, true, name);
   if (name === 'camera-pulse') {
@@ -256,3 +257,4 @@ assert.equal((await call('node_set', { id: 'pulse', key: 'flip', value: 1 })).va
 assert.doesNotMatch(app.preview().shader, /params\.p/);
 console.log('Web graph, Wasm, exports and tool operations OK');
 await cameraTests(app, call);
+await selectionTests(core);

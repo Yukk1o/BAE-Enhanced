@@ -5,7 +5,6 @@ export const cameraRows = 7;
 export const modes = {
   default: '默认视角',
   manual: '手动',
-  keys: '关键帧',
   target: '追踪标记',
   grid: '透视网格',
   pulse: '日蚀扫描波',
@@ -64,7 +63,7 @@ const tracks = Object.fromEntries(
   ]),
 );
 const isPreset = (camera) => Object.hasOwn(tracks, camera?.mode);
-export const cameraKeys = (camera) => (isPreset(camera) ? tracks[camera.mode] : camera?.keys);
+const cameraKeys = (camera) => (isPreset(camera) ? tracks[camera.mode] : camera?.keys);
 export const duration = (camera) => (isPreset(camera) ? 6 : (camera?.duration ?? 10));
 // Range inputs serialize fractional steps as decimal strings. Canonicalize
 // at the playhead before comparing times or sampling a 24 fps composition.
@@ -90,12 +89,43 @@ function checkedPose(v) {
 
 export function checkedCamera(value) {
   const mode = value?.mode;
-  if (typeof mode !== 'string' || !Object.hasOwn(modes, mode)) throw Error('未知的预览摄影机模式');
-  if (mode !== 'keys' && mode !== 'manual') return { mode };
+  if (typeof mode !== 'string' || (mode !== 'keys' && !Object.hasOwn(modes, mode)))
+    throw Error('未知的预览摄影机模式');
+  if (mode === 'default') return { mode };
+  const offset = value.offset;
+  if (offset !== undefined) {
+    const valid = (a) =>
+      Array.isArray(a) &&
+      a.length === 3 &&
+      a.every((x) => Number.isFinite(x) && Math.abs(x) <= 2e6);
+    if (
+      mode === 'manual' ||
+      !valid(offset?.position) ||
+      !valid(offset.target) ||
+      !Number.isFinite(offset.focal_mm) ||
+      Math.abs(offset.focal_mm) > 999 ||
+      !Number.isFinite(offset.roll) ||
+      Math.abs(offset.roll) > 7200
+    )
+      throw Error('无效的运镜偏移');
+  }
+  const shot = offset
+    ? {
+        mode,
+        offset: {
+          position: [...offset.position],
+          target: [...offset.target],
+          focal_mm: offset.focal_mm,
+          roll: offset.roll,
+        },
+      }
+    : { mode };
+  if (isPreset(value)) return shot;
   const end = value.duration ?? 10;
   if (![6, 10].includes(end)) throw Error('镜头时长应为 6 或 10 秒');
   if (mode === 'manual')
     return { mode, ...(end === 6 ? { duration: 6 } : {}), ...checkedPose(value) };
+  // Legacy web projects retain their original motion for playback only.
   if (!Array.isArray(value.keys) || value.keys.length < 1 || value.keys.length > 301)
     throw Error('摄影机需要 1 至 301 个关键帧');
   let previous = -1;
@@ -108,7 +138,7 @@ export function checkedCamera(value) {
     previous = t;
     return { seconds: t, ...checkedPose(k) };
   });
-  return { mode, duration: end, keys };
+  return { ...shot, duration: end, keys };
 }
 
 export function cameraAt(camera, seconds) {
@@ -123,25 +153,25 @@ export function cameraAt(camera, seconds) {
   const a = keys[next < 0 ? keys.length - 1 : Math.max(0, next - 1)];
   const b = next < 1 ? a : keys[next];
   const f = a === b ? 0 : (t - a.seconds) / (b.seconds - a.seconds);
+  const blend = (field) =>
+    mix3(a[field], b[field], f).map((v, i) =>
+      Math.min(1e6, Math.max(-1e6, v + (camera.offset?.[field][i] ?? 0))),
+    );
   return {
-    position: mix3(a.position, b.position, f),
-    target: mix3(a.target, b.target, f),
-    focal_mm: mix(a.focal_mm, b.focal_mm, f),
-    roll: mix(a.roll, b.roll, f),
+    position: blend('position'),
+    target: blend('target'),
+    focal_mm: Math.min(
+      1000,
+      Math.max(1, mix(a.focal_mm, b.focal_mm, f) + (camera.offset?.focal_mm ?? 0)),
+    ),
+    roll: Math.min(3600, Math.max(-3600, mix(a.roll, b.roll, f) + (camera.offset?.roll ?? 0))),
     active: true,
   };
 }
 
 export function switchMode(camera, mode, seconds) {
   if (mode === 'manual') return still(camera, cameraAt(camera, seconds));
-  if (mode === 'keys') {
-    if (isPreset(camera)) return { mode, duration: 6, keys: structuredClone(tracks[camera.mode]) };
-    return {
-      mode,
-      duration: duration(camera),
-      keys: [{ seconds, ...checkedPose(cameraAt(camera, seconds)) }],
-    };
-  }
+  if (!Object.hasOwn(modes, mode)) throw Error('请选择预览镜头');
   return { mode };
 }
 
@@ -150,27 +180,21 @@ function still(camera, pose) {
   return checkedCamera({ ...manual(pose), duration: duration(camera) });
 }
 
-// The first edit of a moving shot makes a private key track. Only explicit
-// manual mode should stop an animated camera from following the timeline.
+// Edits affect the entire shot. Keep a single adjustment, even on a
+// legacy project. The motion samples themselves are never rewritten.
 export function setPose(camera, seconds, pose) {
-  const track = cameraKeys(camera);
-  if (!track) return still(camera, pose);
-  const keys = track.filter((k) => k.seconds !== seconds);
-  keys.push({ seconds, ...checkedPose(pose) });
+  if (!cameraKeys(camera)) return still(camera, pose);
+  const base = cameraAt({ ...camera, offset: undefined }, seconds);
+  const v = checkedPose(pose);
   return checkedCamera({
-    mode: 'keys',
-    duration: duration(camera),
-    keys: keys.sort((a, b) => a.seconds - b.seconds),
+    ...camera,
+    offset: {
+      position: difference(v.position, base.position),
+      target: difference(v.target, base.target),
+      focal_mm: v.focal_mm - base.focal_mm,
+      roll: v.roll - base.roll,
+    },
   });
-}
-
-export function toggleKey(camera, seconds) {
-  const pose = cameraAt(camera, seconds);
-  const track = cameraKeys(camera);
-  const keys = track.filter((k) => k.seconds !== seconds);
-  if (!keys.length) return still(camera, pose);
-  if (keys.length === track.length) return setPose(camera, seconds, pose);
-  return checkedCamera({ mode: 'keys', duration: duration(camera), keys });
 }
 
 // Local +Z points at the target. Local +Y points down in BAE.

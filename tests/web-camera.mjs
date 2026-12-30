@@ -10,7 +10,6 @@ import {
   playhead,
   setPose,
   switchMode,
-  toggleKey,
   uniforms,
   zoom,
 } from '../_site/camera.mjs';
@@ -46,25 +45,28 @@ export async function cameraTests(app, call) {
     const c = app.current.camera;
     assert.equal(c.mode, mode);
     assert(animated(c));
-    const baked = switchMode(c, 'keys', 0);
-    assert.equal(baked.keys.length, 25);
     for (let f = 0; f < 144; f++) {
       const t = f / 24;
       assert.equal(playhead(c, Number(t.toFixed(12))), t);
       const pose = cameraAt(c, t);
       basis(pose);
-      assert.deepEqual(cameraAt(baked, t), pose);
+      assert(pose.active);
     }
     assert.deepEqual(cameraAt(c, 0), cameraAt(c, 6));
     const edit = setPose(c, 1.5, { ...cameraAt(c, 1.5), roll: 15 });
-    assert.equal(edit.mode, 'keys');
+    assert.equal(edit.mode, mode);
     assert(animated(edit));
-    assert.equal(edit.keys.length, 25);
+    assert.equal(edit.keys, undefined);
     assert.equal(cameraAt(edit, 1.5).roll, 15);
-    assert.deepEqual(cameraAt(edit, 1.75), cameraAt(c, 1.75));
-    assert.deepEqual(switchMode(c, 'keys', 0), baked);
-    assert.equal(toggleKey(c, 1.5).keys.length, 24);
-    assert.equal(toggleKey(c, 1.625).keys.length, 26);
+    assert.deepEqual(cameraAt(edit, 1.75), { ...cameraAt(c, 1.75), roll: 15 });
+    const p = cameraAt(edit, 1.5);
+    p.position[0] += 143;
+    p.focal_mm += 2;
+    const shifted = setPose(edit, 1.5, p);
+    for (const t of [0, 1.5, 1.75, 5.75]) {
+      near(cameraAt(shifted, t).position[0] - cameraAt(c, t).position[0], 143);
+      near(cameraAt(shifted, t).focal_mm - cameraAt(c, t).focal_mm, 2);
+    }
     assert.equal(duration(switchMode(c, 'manual', 143 / 24)), 6);
     assert.throws(() => app.plugin(), /摄影机/);
   }
@@ -100,17 +102,27 @@ export async function cameraTests(app, call) {
   assert.notDeepEqual(pan.target, pose.target);
   assert(distance(navigate(pose, 'dolly', 0, -100, 300)) < distance(pose));
   near(focal(zoom(63.8)), 63.8);
-  const first = switchMode({ mode: 'default' }, 'keys', 0);
-  const second = setPose(first, 2, { ...pose, roll: 90 });
-  assert.equal(first.keys.length, 1);
-  assert.equal(second.keys.length, 2);
-  const halfway = cameraAt(second, 1);
-  near(halfway.roll, 45);
-  near(halfway.position[0], 750);
-  const added = toggleKey(second, 1);
-  assert.equal(added.keys.length, 3);
-  assert.deepEqual(toggleKey(added, 1), second);
-  assert.equal(toggleKey(first, 0).mode, 'manual');
+  assert.throws(() => switchMode(lens, 'keys', 0));
+  const legacy = checkedCamera({
+    mode: 'keys',
+    duration: 6,
+    keys: [
+      { seconds: 0, ...inactive },
+      { seconds: 2, ...pose, roll: 90 },
+    ],
+  });
+  near(cameraAt(legacy, 1).roll, 45);
+  near(cameraAt(legacy, 1).position[0], 750);
+  const restored = setPose(legacy, 1, { ...cameraAt(legacy, 1), roll: 50 });
+  assert.deepEqual(restored.keys, legacy.keys);
+  near(cameraAt(restored, 2).roll, 95);
+  const beforeLegacy = app.status().revision;
+  assert((await call('camera_set', { camera: legacy })).error);
+  assert.equal(app.status().revision, beforeLegacy);
+  app.load({ ...target, camera: legacy });
+  assert.deepEqual(app.current.camera, legacy);
+  app.undo();
+  const second = setPose(lens, 0, { ...pose, roll: 90 });
   const prior = app.status().revision;
   await call('camera_set', { camera: second });
   assert.equal(app.status().revision, prior + 1);
@@ -122,8 +134,10 @@ export async function cameraTests(app, call) {
   for (const camera of [
     { mode: 'other' },
     { mode: 'keys', keys: [] },
-    { mode: 'keys', keys: [...second.keys].reverse() },
-    { ...second, keys: [...second.keys, second.keys[1]] },
+    { mode: 'keys', keys: [...legacy.keys].reverse() },
+    { ...legacy, keys: [...legacy.keys, legacy.keys[1]] },
+    { ...second, offset: null },
+    { ...second, offset: { ...second.offset, roll: Infinity } },
     { ...moved, target: moved.position },
     { ...moved, position: [1, 2] },
     { ...moved, focal_mm: 0 },
@@ -150,5 +164,7 @@ export async function cameraTests(app, call) {
   assert.equal(app.current.camera, undefined);
   app.undo();
   assert.deepEqual(app.current.camera, second);
-  console.log('Web camera projection, tracks, controls, persistence and tool operations OK');
+  console.log(
+    'Web camera projection, preview motion, controls, persistence and tool operations OK',
+  );
 }

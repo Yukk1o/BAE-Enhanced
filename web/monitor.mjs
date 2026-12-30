@@ -3,6 +3,7 @@ import { title, visible } from './graph.mjs';
 import { prepareFrames, renderer } from './preview.mjs';
 import { animated, duration } from './camera.mjs';
 import { cameraControls, sampleCamera } from './camera-controls.mjs';
+import { fill } from './fields.mjs';
 
 export function monitor(app, notify) {
   const canvas = $('preview'),
@@ -76,6 +77,7 @@ export function monitor(app, notify) {
     const seconds = camera.time(),
       divisor = Number(scale.value);
     $('time').textContent = seconds.toFixed(2) + ' s';
+    fill(seek);
     const lens = camera.sample();
     if (!gpu) return;
     if (finalFrame && $('mini')) gpu.draw(finalFrame, seconds, 4, $('mini'), lens);
@@ -241,14 +243,14 @@ export function monitor(app, notify) {
     .catch((e) => disconnected(e.message));
   // MCP always uses the requested committed branch in a separate canvas. It
   // cannot return stale pixels from a previous revision or a transient edit.
-  async function snapshot(seconds = camera.time(), port, divisor = 1) {
+  async function snapshot(seconds = camera.time(), port, divisor = 1, previewer = app) {
     if (!Number.isFinite(seconds) || seconds < 0 || seconds > 10)
       throw Error('时间须在 0 到 10 秒之间');
     if (![1, 2, 4].includes(divisor)) throw Error('分辨率分母须为 1、2 或 4');
     if (port !== undefined && (typeof port?.node !== 'string' || typeof port?.port !== 'string'))
       throw Error('请提供节点和输出端口');
     const revision = app.status().revision;
-    const source = app.preview(port ? [port.node, port.port] : []);
+    const source = previewer.preview(port ? [port.node, port.port] : []);
     const lens = sampleCamera(app.current.camera, seconds);
     await ready;
     if (!gpu) throw Error(failure);
@@ -295,7 +297,16 @@ export function monitor(app, notify) {
     schedule();
   };
   resize(panel);
-  return { refresh, select, draft, snapshot, pin, camera, cameraChanged };
+  return {
+    refresh,
+    select,
+    draft,
+    snapshot,
+    pin,
+    camera,
+    cameraChanged,
+    editing: () => !!edit || camera.editing(),
+  };
 }
 
 function resize(panel) {
