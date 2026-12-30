@@ -111,7 +111,7 @@
 
 ### 10.1 读取当前效果顺序
 
-- 从面板出发，在主线程使用 `AEGP_GetLayerNumEffects` 和 `AEGP_GetLayerEffectByIndex` 取得同一图层完整顺序。SDK 的 ProjDumper 示例从 0 开始枚举。若当前实例位于 `i`，且 `i + 1 < count`，下一个实例引用为下标 `i + 1` 的 `AEGP_EffectRefH`。在末尾时没有下一个。参数控制器也占下标。只在画布的图像线中跨过已知纯控制器，保留禁用效果并显示旁通，缺失或未展开的效果不得当作透明控制器。
+- 从面板出发，在主线程使用 `AEGP_GetLayerNumEffects` 和 `AEGP_GetLayerEffectByIndex` 取得同一图层完整顺序。SDK 的 ProjDumper 示例从 0 开始枚举。若当前实例位于 `i`，且 `i + 1 < count`，下一个实例引用为下标 `i + 1` 的 `AEGP_EffectRefH`。在末尾时没有下一个。纯数值控件也占下标。只在画布的图像线中跨过已知纯控制器，保留禁用效果并显示旁通，缺失或未展开的效果不得当作透明控制器。
 - 从自有执行效果出发，可以用 `AEGP_GetEffectLayer` 和 `AEGP_GetNewEffectForEffect` 定位宿主对象。对有可访问参数的实例，按[效果与流](https://ae-plugins.docsforadobe.dev/aegps/aegp-suites/#streamrefs-and-effectrefs)由参数流向上找到 `ADBE Effect Parade` 的直接子组，检查父组为有序索引组后调用 `AEGP_GetStreamIndexInParent`，用同次枚举复核。无可用参数或结果有歧义时回到面板选取实例。不要假定每个效果都存在参数 1。按约定分别释放取得的流与效果引用，重排前取得的句柄全部作废。
 - 当前顺序线由真实栈推导，表示“这个目标现在接收的输入”。跨层、图层参数、控制表达式和图内扇出可以有多个使用者。按我们记录的端点反查使用者，不能把紧邻效果当作完整依赖集合。AE 没有承诺自动追踪渲染管线以外的读值，渲染回调不反向访问下游。
 - [已安装插件的键](https://ae-plugins.docsforadobe.dev/aegps/aegp-suites/#communication-with-a-layers-effects)识别类型。会话流 ID、下标、显示名都不能单独证明某个实例跨保存后的身份。明确点名的引用按[效果身份记录](effects.md#6-windows-效果节点面板)保存图层 ID、层内自分配实例键和特征。自己的效果可以在可保存的数据流内记录实例键，复制时检查冲突。对任意第三方效果不改名、不写入私有数据。无法唯一匹配时保留原始记录，要求重新指定。确认实例后才把实际栈的零基下标 `i` 转为取样阶段 `i + 1`，不能使用折叠后的卡片序号。
