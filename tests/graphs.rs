@@ -41,6 +41,51 @@ fn fast_paths_and_sampling_requirements() {
 }
 
 #[test]
+fn effect_examples_preserve_host_controls_and_layer_samples() {
+    // Saved host animations address a public port by ID, never by its uniform slot.
+    for (graph, samples, ports) in [
+        (
+            include_bytes!("../examples/effect-tint.baegraph").as_slice(),
+            1,
+            &[
+                ("filter", "gain", 1_226_908_430),
+                ("filter", "tint", 1_812_696_220),
+            ][..],
+        ),
+        (
+            include_bytes!("../examples/stardust-glow.baegraph").as_slice(),
+            5,
+            &[("glow", "gain", 2_048_760_439)][..],
+        ),
+    ] {
+        let program = checked_program(graph).unwrap();
+        let compiled = Compiled::new(graph).unwrap();
+        let preview = Preview::for_layer(graph, None).unwrap();
+        assert!(preview.sampled);
+        assert_eq!(compiled.plan.resamples, samples > 1);
+        assert_eq!(compiled.plan, preview.plan);
+        assert_eq!(
+            program
+                .steps
+                .iter()
+                .filter(|s| matches!(s.operation, Operation::SampleImage { .. }))
+                .count(),
+            samples
+        );
+        assert_eq!(program.controls.len(), ports.len());
+        assert_eq!(preview.controls, program.controls);
+        for (param, &port) in program.controls.iter().zip(ports) {
+            assert_eq!(
+                (param.node.as_str(), param.input.key.as_str(), param.id),
+                port
+            );
+            assert_eq!(compiled.constants[param.slot], param.default);
+            assert_eq!(preview.values[6 + param.slot], param.default);
+        }
+    }
+}
+
+#[test]
 fn editing_constants_does_not_change_the_shader() {
     let mut doc: Value = serde_json::from_slice(TIME_MIX).unwrap();
     let before = Compiled::new(TIME_MIX).unwrap();
