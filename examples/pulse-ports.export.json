@@ -1,6 +1,6 @@
 {
   "id": "io.yukk1o.pulse",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "wgsl_ids": [
     {"node": "pulse", "port": "rate", "id": 101},
     {"node": "pulse", "port": "center", "id": 102},

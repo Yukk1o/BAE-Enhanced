@@ -82,7 +82,7 @@ fn build_preview(
     } else {
         None
     };
-    let (program, _) = build_at(&doc, monitor.map(|_| root), HashSet::new())?;
+    let (program, _) = build_at(&doc, monitor.map(|_| root))?;
     let mut shader = String::from(concat!(
         include_str!("math.wgsl"),
         include_str!("preview.wgsl")

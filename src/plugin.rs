@@ -61,7 +61,7 @@ fn parameter_ids(
     for binding in &options.wgsl_ids {
         let key = (binding.node.clone(), binding.port.clone());
         if !crate::valid_id(&binding.node)
-            || !crate::valid_id(&binding.port)
+            || !crate::custom::valid_key(&binding.port)
             || ids.insert(key, binding.id).is_some()
         {
             return Err(format!(
@@ -266,8 +266,9 @@ pub fn export(bytes: &[u8], options: &Options) -> Result<Source, String> {
             .validate_expression()
             .map_err(|e| format!("{}: {e}", node.id))?;
     }
-    let reserved = options.controls.iter().map(|c| c.id).collect();
-    let (program, order) = build_at(&doc, None, reserved)?;
+    // Validate native identities independently. A pinned plugin port can use
+    // a different ID from the source graph. Check plugin collisions below.
+    let (program, order) = build_at(&doc, None)?;
     if program.plan.camera {
         return Err("Live composition camera data requires BAE Enhanced. Stock BAE WGSL plugins cannot read the camera. Save this graph as .baegraph.".into());
     }

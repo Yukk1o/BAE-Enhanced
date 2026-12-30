@@ -111,6 +111,8 @@ function exportDialog() {
   name.value = g.name || g.english_name;
   const error = el('p');
   error.style.color = '#ffb679';
+  for (const field of [id, version, name])
+    field.addEventListener('input', () => (error.textContent = ''));
   const b = button('下载 .baeplugin', () => {
     try {
       const next = structuredClone(app.current);
@@ -138,16 +140,7 @@ function exportDialog() {
     id,
     '版本号',
     version,
-    el(
-      'p',
-      '',
-      `${app.status().controlCount} 项公开参数。${app
-        .status()
-        .wgslControls.map((c) => c.name)
-        .join(
-          '、',
-        )}${app.status().wgslControls.length ? '。' : ''}下载后使用 BAE 安装。新效果请分配独立的插件 ID。`,
-    ),
+    el('p', '', `${app.status().controlCount} 项公开参数。发布新效果时请使用自己的插件 ID。`),
     error,
     b,
   );
@@ -178,6 +171,7 @@ function openProject(next) {
     error = el('p');
   field.placeholder = 'org.example.glow/graph';
   error.style.color = '#ffb679';
+  field.addEventListener('input', () => (error.textContent = ''));
   const open = button('用新 ID 打开副本', () => {
     try {
       const [value, effectId = effect, ...rest] = field.value.trim().split('/');

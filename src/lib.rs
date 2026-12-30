@@ -311,7 +311,7 @@ pub fn program(bytes: &[u8]) -> Option<Program> {
 /// The same compiler as `program`, retaining parameter diagnostics for hosts.
 pub fn checked_program(bytes: &[u8]) -> Result<Program, String> {
     let doc = parse(bytes).ok_or("invalid image graph document")?;
-    Ok(build_at(&doc, None, HashSet::new())?.0)
+    Ok(build_at(&doc, None)?.0)
 }
 
 fn parse(bytes: &[u8]) -> Option<Document> {
@@ -323,14 +323,10 @@ fn parse(bytes: &[u8]) -> Option<Document> {
 
 // Node indices can differ from instruction indices due to folded controls
 // and synthetic constants for unconnected mapping and WGSL inputs.
-fn build_at(
-    doc: &Document,
-    sink: Option<usize>,
-    reserved: HashSet<u32>,
-) -> Result<(Program, Vec<Option<usize>>), String> {
+fn build_at(doc: &Document, sink: Option<usize>) -> Result<(Program, Vec<Option<usize>>), String> {
     let (mut program, order) = sort(doc, sink)
         .ok_or("invalid graph format, missing inputs, invalid connections, types or parameters")?;
-    program.controls = controls::collect(doc, &program, &order, reserved)?;
+    program.controls = controls::collect(doc, &program, &order)?;
     Ok((program, order))
 }
 

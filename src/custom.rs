@@ -59,15 +59,17 @@ fn width(ty: Type) -> Result<usize, String> {
         Type::Image => Err("WGSL expects sampled color, not an image handle".into()),
     }
 }
+pub(super) fn valid_key(key: &str) -> bool {
+    key.len() <= 48
+        && key.starts_with(|c: char| c.is_ascii_alphabetic())
+        && key.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+        && !matches!(key, "uv" | "time")
+}
+
 fn keys<'a>(keys: impl Iterator<Item = &'a str>) -> Result<(), String> {
     let mut seen = std::collections::HashSet::new();
     for k in keys {
-        if k.len() > 48
-            || !k.starts_with(|c: char| c.is_ascii_alphabetic())
-            || !k.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
-            || matches!(k, "uv" | "time")
-            || !seen.insert(k)
-        {
+        if !valid_key(k) || !seen.insert(k) {
             return Err(format!("invalid, reserved or duplicate WGSL port '{k}'"));
         }
     }

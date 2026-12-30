@@ -207,6 +207,7 @@ fn authoring_profiles_pin_both_community_effects() {
         let opts = serde_json::from_str(config).unwrap();
         let src = export(graph, &opts).unwrap();
         assert_eq!(src.match_name, expected);
+        assert_eq!(src.profile.version.as_deref(), Some("0.2.1"));
         assert_eq!(src.wgsl_controls.len(), 4);
         for (i, control) in src.wgsl_controls.iter().enumerate() {
             assert_eq!(control["id"], 101 + i);

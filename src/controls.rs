@@ -29,7 +29,6 @@ pub(super) fn collect(
     doc: &Document,
     program: &Program,
     order: &[Option<usize>],
-    mut ids: HashSet<u32>,
 ) -> Result<Vec<WgslParam>, String> {
     if !doc
         .nodes
@@ -38,6 +37,7 @@ pub(super) fn collect(
     {
         return Ok(Vec::new());
     }
+    let mut ids = HashSet::new();
     let wired: HashSet<_> = doc
         .connections
         .iter()

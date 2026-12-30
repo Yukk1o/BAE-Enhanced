@@ -247,3 +247,27 @@ fn explicit_native_numbers_are_never_truncated_in_an_export() {
     profile.wgsl_ids[0].id = 10_000_000;
     assert!(export(GRAPH, &profile).unwrap_err().contains("9999999"));
 }
+
+#[test]
+fn a_pinned_plugin_id_is_independent_of_the_native_number() {
+    let mut doc = graph();
+    doc["nodes"][0]["operation"]["inputs"][0]["id"] = json!(33);
+    let bytes = serde_json::to_vec(&doc).unwrap();
+    let mut options: Options = serde_json::from_value(json!({
+        "controls": [{"node":"dark", "id":33, "name":"底色", "english_name":"Dark"}],
+        "wgsl_ids": [{"node":"pulse", "port":"rate", "id":161}]
+    }))
+    .unwrap();
+    let result = export(&bytes, &options).unwrap();
+    assert_eq!(ids(&result)["rate"], 161);
+    assert_eq!(result.wgsl_controls[0]["native_id"], 33);
+    assert!(result.manifest.contains("id = 33\n"));
+    for invalid in ["bad.name", "time", "uv", "3value"] {
+        options.wgsl_ids[0].port = invalid.into();
+        assert!(
+            export(&bytes, &options)
+                .unwrap_err()
+                .contains("WGSL binding")
+        );
+    }
+}
