@@ -483,7 +483,7 @@ export function picker(title, items, anchor) {
     ]),
   );
   for (const item of items) {
-    const category = group(item[3], item[1]);
+    const category = item[4] ?? group(item[3], item[1]);
     if (!groups.has(category)) groups.set(category, []);
     groups.get(category).push(item);
   }
@@ -499,7 +499,7 @@ export function picker(title, items, anchor) {
     const query = input.value.trim().toLowerCase();
     for (const [label, entries] of groups) {
       let shown = false;
-      for (const [name, key, fn, kind] of entries) {
+      for (const [name, key, fn, kind, , symbol] of entries) {
         if (!(name + ' ' + key + ' ' + label).toLowerCase().includes(query)) continue;
         if (!shown) list.append(el('div', 'picker-category', label));
         shown = true;
@@ -507,10 +507,12 @@ export function picker(title, items, anchor) {
           d.close();
           fn();
         });
-        b.innerHTML = kind
-          ? nodeIcon(kind)
-          : icon(label === 'WGSL' ? 'wgsl' : key.startsWith('camera-') ? 'camera' : 'graph');
-        b.append(el('span', '', name.split(' · ')[0]));
+        b.innerHTML =
+          symbol ??
+          (kind
+            ? nodeIcon(kind)
+            : icon(label === 'WGSL' ? 'wgsl' : key.startsWith('camera-') ? 'camera' : 'graph'));
+        b.append(el('span', '', symbol ? name : name.split(' · ')[0]));
         b.title = key;
         b.onpointermove = () => hover(b, false);
         b.onfocus = () => hover(b, false);

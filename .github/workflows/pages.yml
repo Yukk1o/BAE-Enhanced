@@ -2,7 +2,7 @@ name: Graph editor
 on:
   push:
     branches: [main]
-    paths: ['web/**', 'assets/node-graphs/**', 'examples/**', 'src/**', 'Cargo.*', 'tools/build-web.mjs', 'tests/web.mjs', '.github/workflows/pages.yml']
+    paths: ['web/**', 'assets/node-graphs/**', 'examples/**', 'src/**', 'Cargo.*', 'tools/build-web.mjs', 'tests/web*.mjs', '.github/workflows/pages.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -20,6 +20,7 @@ jobs:
       - run: cargo test --locked
       - run: node tools/build-web.mjs
       - run: node tests/web.mjs
+      - run: node --test tests/web-particles.mjs
       - uses: actions/upload-pages-artifact@v4
         with:
           path: _site

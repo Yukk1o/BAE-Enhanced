@@ -309,7 +309,7 @@ export function monitor(app, notify) {
   };
 }
 
-function resize(panel) {
+export function resize(panel) {
   const grip = $('resize-preview'),
     screen = $('screen');
   let start;

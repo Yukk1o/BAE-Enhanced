@@ -1,5 +1,5 @@
 // Keep layout in graph space so zoom does not change the saved positions.
-export function columns(boxes, connections) {
+export function columns(boxes, connections, alignSources = false) {
   const incoming = new Map([...boxes.keys()].map((id) => [id, []]));
   for (const { from, to } of connections) {
     if (incoming.has(from.node)) incoming.get(to.node)?.push(from.node);
@@ -9,6 +9,17 @@ export function columns(boxes, connections) {
   function level(id) {
     if (!depths.has(id)) depths.set(id, 1 + Math.max(-1, ...incoming.get(id).map(level)));
     return depths.get(id);
+  }
+  // Put independent instance providers beside their first consumer.
+  // Numbered depths remain unchanged for the original image graph.
+  if (alignSources) {
+    for (const id of boxes.keys()) level(id);
+    for (const [id, inputs] of incoming) {
+      if (inputs.length) continue;
+      const destinations = connections.filter((e) => e.from.node === id && boxes.has(e.to.node));
+      if (destinations.length)
+        depths.set(id, Math.min(...destinations.map((e) => depths.get(e.to.node))) - 1);
+    }
   }
   for (const [id, box] of boxes) (groups[level(id)] ??= []).push([id, box]);
   const positions = [];

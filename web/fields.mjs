@@ -40,7 +40,8 @@ export function dragNumbers(root, onCancel) {
       const raw = original + dx * step * (event.shiftKey ? 0.1 : 1);
       const lo = field.min || slider?.min || -Infinity,
         hi = field.max || slider?.max || Infinity;
-      const value = Number(Math.max(lo, Math.min(hi, raw)).toFixed(6));
+      const bounded = Math.max(lo, Math.min(hi, raw));
+      const value = field.step === '1' ? Math.round(bounded) : Number(bounded.toFixed(6));
       if (value !== field.valueAsNumber) preview(value);
     });
     listen('pointerup', () => {

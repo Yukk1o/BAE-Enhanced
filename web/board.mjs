@@ -76,10 +76,17 @@ const tone = {
   vec3: '#dfa3fb',
   mat4: '#edb57f',
   image: '#79cee4',
+  instance: '#c499f9',
+  particles: '#e4b465',
+  angle: '#f1a1bd',
+  speed: '#f1a1bd',
+  pixels: '#83bfed',
+  ratio: '#9edbbc',
+  integer: '#a8b3ff',
 };
 export function typeMark(type) {
   const mark = el('span', 'type-mark');
-  mark.style.color = tone[type];
+  mark.style.color = tone[type] ?? tone.float;
   mark.innerHTML = icon(type);
   mark.title = type;
   return mark;
@@ -197,6 +204,16 @@ export function board(editor, select, notify, add, draft, pin, scope) {
     y = (root.clientHeight - (bottom + top) * z) / 2;
     update();
   }
+  function focus(id) {
+    fit();
+    if (!positions.has(id) || root.clientWidth > 680 || z >= 0.9) return;
+    const box = positions.get(id);
+    autoFit = false;
+    z = 0.9;
+    x = root.clientWidth / 2 - (box.offsetLeft + box.offsetWidth / 2) * z;
+    y = root.clientHeight / 2 - (box.offsetTop + box.offsetHeight / 2) * z;
+    update();
+  }
   function zoom(value, cx = root.clientWidth / 2, cy = root.clientHeight / 2) {
     autoFit = false;
     const next = Math.min(2.5, Math.max(0.02, value));
@@ -306,9 +323,12 @@ export function board(editor, select, notify, add, draft, pin, scope) {
     if (!def) return el('span');
     const [key, type] = def,
       btn = el('button', 'port ' + dir);
-    btn.append(typeMark(type), el('span', '', custom ? key : names[key] || key.toUpperCase()));
+    btn.append(
+      typeMark(type),
+      el('span', '', def[2] ?? (custom ? key : names[key] || key.toUpperCase())),
+    );
     btn.dataset.type = type;
-    btn.style.setProperty('--tone', tone[type]);
+    btn.style.setProperty('--tone', tone[type] ?? tone.float);
     btn.title = `${id}.${key} · ${type} · ${dir === 'out' ? '右键预览，再次右键返回最终输出' : '右键断开'}`;
     btn.dataset.port = key;
     ends.set(loc(id, key, dir), btn);
@@ -460,9 +480,10 @@ export function board(editor, select, notify, add, draft, pin, scope) {
       box.classList.toggle('collapsed', !!n.collapsed);
       box.style.left = n.position[0] + 'px';
       box.style.top = n.position[1] + 'px';
-      box.style.setProperty('--tone', tone[outputs[0]?.[1] || 'color']);
-      head.innerHTML = nodeIcon(k);
-      const caption = n.display_name || (op.outputs?.length ? 'WGSL' : title(op));
+      box.style.setProperty('--tone', tone[outputs[0]?.[1] || 'color'] ?? tone.float);
+      head.innerHTML = editor.nodeIcon?.(n) ?? nodeIcon(k);
+      const caption =
+        n.display_name || editor.caption?.(n) || (op.outputs?.length ? 'WGSL' : title(op));
       const fold = el('button', 'fold-node');
       fold.title = (n.collapsed ? '展开' : '折叠') + ' ' + caption;
       fold.setAttribute('aria-label', fold.title);
@@ -473,7 +494,9 @@ export function board(editor, select, notify, add, draft, pin, scope) {
       head.append(el('span', 'caption', caption), fold);
       box.append(head);
       // Keep the output sockets together above the editable input rows.
-      const parameters = new Map((op.inputs ?? []).map((p) => [p.key, p]));
+      const parameters = new Map(
+        (editor.parameters?.(n) ?? op.inputs ?? []).map((p) => [p.key, p]),
+      );
       const paired = [],
         fields = [];
       for (const def of inputs) {
@@ -523,11 +546,12 @@ export function board(editor, select, notify, add, draft, pin, scope) {
         c.id = 'mini';
         box.append(c);
       }
+      editor.decorate?.(n, box, head);
       nodes.append(box);
       positions.set(n.id, box);
     }
     highlight();
-    if (reset) fit();
+    if (reset) focus(editor.focusNode?.());
     wires();
   }
   const cancelDrag = gestures({
@@ -557,7 +581,7 @@ export function board(editor, select, notify, add, draft, pin, scope) {
   $('arrange').onclick = () => {
     if (!positions.size) return;
     editor.apply('move_selection', {
-      positions: columns(positions, editor.current.graph.connections),
+      positions: columns(positions, editor.current.graph.connections, editor.alignSources),
     });
     fit();
   };
@@ -622,7 +646,7 @@ export function board(editor, select, notify, add, draft, pin, scope) {
       const r = positions.get(id).getBoundingClientRect(),
         view = root.getBoundingClientRect();
       if (r.left < view.left || r.right > view.right || r.top < view.top || r.bottom > view.bottom)
-        fit();
+        focus(editor.focusNode ? id : undefined);
     },
     insertion: () =>
       insertionPoint(

@@ -363,19 +363,28 @@ async function start() {
   $('templates').onclick = () =>
     picker(
       '示例',
-      Object.entries(graph.templates).map(([k, title]) => [
-        title,
-        k,
-        async () => {
-          try {
-            const rev = app.status().revision,
-              next = await graph.loadTemplate(k);
-            if (app.status().revision === rev) app.load(next);
-          } catch (e) {
-            notify(e.message);
-          }
-        },
-      ]),
+      [
+        ...Object.entries(graph.templates).map(([k, title]) => [
+          title,
+          k,
+          async () => {
+            try {
+              const rev = app.status().revision,
+                next = await graph.loadTemplate(k);
+              if (app.status().revision === rev) app.load(next);
+            } catch (e) {
+              notify(e.message);
+            }
+          },
+        ]),
+        [
+          '粒子节点实验室',
+          'particle-editor',
+          () => window.open('?mode=particles', '_blank', 'noopener'),
+          'graph',
+          '实验功能',
+        ],
+      ],
       $('templates'),
     );
   $('add').onclick = () => add();
@@ -423,7 +432,11 @@ async function start() {
     .classList.toggle('ok', toolCount > 0);
   $('webmcp').title = toolCount ? `${toolCount} 个工具已注册` : '查看 WebMCP 启用方法';
 }
-const ready = start().catch((e) => {
+const ready = (
+  new URLSearchParams(location.search).get('mode') === 'particles'
+    ? import('./particle-editor.mjs').then(({ startParticles }) => startParticles())
+    : start()
+).catch((e) => {
   $('status').textContent = '初始化失败 · ' + e.message;
   console.error(e);
 });
