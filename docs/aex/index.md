@@ -33,6 +33,7 @@
 | [实例与逐粒子模拟](particles.md) | 实例提供者、粒子流、每粒子字段、时间回放、图像输出 | BAE 已观察到历史输入影响。自研模拟待双端对照 |
 | [图像、实例与纹理图层](texture-layers.md) | 同层画面、外部图片辅助层与图层取样阶段 | BAE 导出 AEP 后，AE 2026「设置遮罩」四组画面一致。自动转换与 Particular 未验证 |
 | [已有 AE 效果与 Particular](effects.md) | 目标效果发现、参数绑定、贴图图层与缺失恢复 | BAE 实测内置效果和第三方 Mir。Particular 待验证 |
+| [Particular 的时间采样与普通 AEP 导出](effects.md#11-particular-的时间采样与普通-aep-导出) | 四路直读、重复取帧、从原生工程导出插件参数 | AE 26.0x67 四路已验。桌面回看及命令行导出待修复 |
 | [从效果控件创建节点](effects.md#5-从效果控件创建节点) | 选择参数、强类型输入、同层偏移、原生控件、断开与重开 | BAE 已验证 CC Particle Systems II 与 Mir。AE 26.0 已验证粒子动画和普通 AEP 对照帧 |
 | [AE 效果节点面板](effects.md#6-windows-效果节点面板) | Windows x64 AEGP、同层控制器、实例记录、属性定位、数值快照 | AE 26.0 实测已读取、接线、断开、定位、保存、重开、复制并识别导入连线 |
 | [专用控制效果](effects.md#7-专用控制效果) | AE 新建时共用 BAE-Enhanced 宿主效果，稳定槽位和可改名控件，BAE 普通 AEP 继续用内置控制 | 数值接线已在 AE 原型验证。后续插件验收见[两端协作记录](https://github.com/Yukk1o/BAE-Enhanced/discussions/3) |
