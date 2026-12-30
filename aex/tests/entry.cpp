@@ -127,6 +127,9 @@ void controller_labels(SPBasicSuite& basic) {
     in.inter.add_param = [](PF_ProgPtr, PF_ParamIndex i, PF_ParamDefPtr p) -> PF_Err {
         CHECK(i == -1 && next < slots::limit);
         CHECK(!!(p->flags & PF_ParamFlag_SUPERVISE) == (next == slots::record));
+        CHECK(!!(p->ui_flags & PF_PUI_INVISIBLE));
+        CHECK(!!(p->ui_flags & PF_PUI_NO_ECW_UI) == (next == slots::record));
+        CHECK((p->param_type == PF_Param_ARBITRARY_DATA) == (next == slots::record));
         defs[next++] = *p;
         return PF_Err_NONE;
     };

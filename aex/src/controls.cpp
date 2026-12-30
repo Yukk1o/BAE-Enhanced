@@ -30,7 +30,9 @@ PF_Err setup(PF_InData* in, PF_OutData* out) {
     // AEGP writes the per-instance record. AE may defer its next UI pass
     // until another command, especially with the Effect Controls tab hidden.
     data.flags = PF_ParamFlag_CANNOT_TIME_VARY | PF_ParamFlag_SUPERVISE;
-    data.ui_flags = PF_PUI_INVISIBLE;
+    // Arbitrary data has no standard AE widget. INVISIBLE alone still lets
+    // AE try to create one when the Effect Controls window changes layers.
+    data.ui_flags = PF_PUI_INVISIBLE | PF_PUI_NO_ECW_UI;
     std::snprintf(data.PF_DEF_NAME, sizeof data.PF_DEF_NAME, "BAE interfaces");
     data.u.arb_d.dephault = make_record(in->utils, {});
     if (const auto err = PF_ADD_PARAM(in, -1, &data)) {
