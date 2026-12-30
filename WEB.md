@@ -37,7 +37,7 @@
 
 如果浏览器未提供 [WebMCP API](https://developer.chrome.com/docs/ai/webmcp/imperative-api)，仍可手动操作。请确认客户端启动参数、页面 ID 和标签页一致。`execute_webmcp_tool` 的 `input` 是字符串化的 JSON。WebMCP 只在页面打开时可用，工具调用不需要远程后端。
 
-## 17 个工具
+## 18 个工具
 
 | 用途 | 工具 |
 |---|---|
@@ -47,6 +47,7 @@
 | 定义 WGSL 输入和输出 | `wgsl_set` |
 | 连接、断开输入 | `node_connect`、`node_disconnect` |
 | 发布渐变参数、设置常量控件和插件身份 | `parameter_publish`、`profile_set` |
+| 设置网页预览的摄影机和运镜关键帧 | `camera_set` |
 | 按端口、时间和分辨率预览 PNG，或请求浏览器下载 | `graph_preview`、`plugin_export` |
 
 分步编辑期间可以存在未连接节点。错误的类型和循环连线会被拒绝。导出前需有唯一的颜色输出，所有节点均参与计算。工具返回的名称、源图和表达式属于用户数据。`plugin_export` 只发起浏览器下载，不会自动安装，下载位置和权限由浏览器管理。
@@ -57,7 +58,7 @@
 
 1. **查看分支**。右键 `amount` 输出，预览区会显示灰度遮罩。右键 `light` 查看光色。再次右键同一输出，或在预览下拉框中选择「最终输出」，就能回到合成结果。「跟随选择」取所选节点的第一个输出。没有输出的节点会回到最终结果。
 2. **试调参数**。先拖动时间条或播放，再调整速度 `rate`。桌面上点击「应用更改」后才会把 WGSL 草稿记入撤销记录。网页拖动滑块时实时预览，松手提交一次。表达式编辑出错时，预览区会保留最后一次成功的画面并提示错误。网页关闭编辑框即可放弃未应用的更改。
-3. **调整大小和清晰度**。单击「预览」折叠或展开，拖动时间条下方的分隔线调整高度，双击复原。可选完整、1/2、1/4 三种分辨率，分别为 960 × 540、480 × 270、240 × 135。预览使用独立的 0 到 10 秒循环和 30 fps 时间基准。分辨率只改变采样密度，像素坐标和 `Resolution` 以完整画面为准。
+3. **调整大小和清晰度**。单击「预览」折叠或展开，拖动时间条下方的分隔线调整高度，双击复原。可选完整、1/2、1/4 三种分辨率，分别为 960 × 540、480 × 270、240 × 135。预览默认循环 10 秒，时间基准为 30 fps。三个摄影机示例与桌面工程一致，循环 6 秒，时间基准为 24 fps。分辨率只改变采样密度，像素坐标和 `Resolution` 以完整画面为准。
 
 预览仅计算目标端口所依赖的节点。未接到最终输出的分支也可以预览，分支自身需要满足输入和类型要求。标量显示为灰度，二维向量映射到红绿通道，三维向量映射到 RGB，颜色保留透明度。网页使用内置彩环作为「示例输入」。[桌面集成版](docs/desktop.md#图层预览)可在节点面板直接查看实际图层、前序效果和关键帧，也能跟随合成时间。保存和插件导出仍会校验整张图。
 
@@ -77,7 +78,17 @@
 
 ### 摄影机和矩阵
 
-打开[摄影机追踪标记](https://yukk1o.github.io/BAE-Enhanced/?template=camera-target)或[摄影机透视网格](https://yukk1o.github.io/BAE-Enhanced/?template=camera-grid)。用 WebMCP 时，调用 `graph_template` 并传入 `{"name":"camera-target"}` 或 `{"name":"camera-grid"}`。网页使用默认摄影机。需要实时镜头时保存 `.baegraph`，在增强版中载入图层。此类图的 `graph_validate` 返回 `nativeOnly: true`，无法通过 `plugin_export` 导出。
+打开[日蚀扫描波](https://yukk1o.github.io/BAE-Enhanced/?template=camera-pulse)，按播放，或在预览里拖动镜头。参见[在网页中调节镜头](docs/camera.md#在网页中调节镜头)。
+
+用 WebMCP 时，先调用 `graph_template`，将 `name` 设为 `camera-pulse`、`camera-grid` 或 `camera-target`。用 `graph_preview` 采样时，结果中的 `camera` 给出该时刻的机位。以下参数可通过 `camera_set` 设置手动镜头，`focal_mm` 单位为毫米，`roll` 单位为度。
+
+```json
+{"camera":{"mode":"manual","position":[480,180,-900],"target":[480,320,1200],"focal_mm":40,"roll":0}}
+```
+
+将 `mode` 设为 `grid`、`pulse` 或 `target` 可以切换运镜，`default` 恢复默认视角。自定义动画用 `mode: "keys"`，在 `camera` 中传入 `duration`（6 或 10 秒）和 `keys` 数组。每个关键帧包含 `seconds` 和上述四个镜头参数，按时间递增。可用 `graph_get` 读取完整网页工程，再用 `graph_replace` 恢复 `graph`、`options` 和 `camera`。
+
+网页工程 JSON 保存模拟镜头。`.baegraph` 在桌面增强版中读取真实的合成摄影机。此类图的 `graph_validate` 返回 `nativeOnly: true`，无法通过 `plugin_export` 导出。
 
 `camera.view_projection` 可连接到 `project_point.matrix`。WGSL 的 `mat4` 输入必须接线，省略 `default`、`expose` 和 `id`。支持矩阵相乘、与四维向量相乘、`transpose` 和常量列索引。具体坐标和端口见[摄影机指南](docs/camera.md#在-wgsl-中使用矩阵)。
 

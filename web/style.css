@@ -1307,6 +1307,225 @@ textarea {
 #preview-scale {
   width: 62px;
 }
+#edit-camera[hidden],
+.camera-keys[hidden] {
+  display: none;
+}
+#edit-camera[aria-pressed='true'],
+.camera-keys [aria-pressed='true'] {
+  color: var(--blue);
+  background: #57a8ff1a;
+}
+#preview.camera-input {
+  cursor: grab;
+  touch-action: none;
+}
+#preview.camera-input:active {
+  cursor: grabbing;
+}
+#preview-state {
+  pointer-events: none;
+}
+.camera-settings {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  gap: 0.6rem;
+}
+#properties:has(.camera-settings) {
+  grid-template-columns: minmax(0, 1fr);
+  padding: 0.85rem;
+}
+.camera-settings :is(input, select, button),
+#edit-camera {
+  min-height: 44px;
+}
+.camera-settings button,
+#edit-camera {
+  min-width: 44px;
+}
+.camera-head,
+.camera-keys,
+.camera-row {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+.camera-head strong {
+  font-size: 1rem;
+  font-weight: 600;
+}
+.camera-head select,
+.camera-coordinate,
+.camera-row input {
+  flex: 1;
+  min-width: 0;
+}
+.camera-head button,
+.camera-keys button {
+  color: #99ceff;
+}
+.camera-keys button {
+  font-size: 1.2rem;
+}
+.camera-keys small {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+}
+.camera-row > span {
+  min-width: 3.1rem;
+  color: #cccfd6;
+}
+.camera-coordinate {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.1rem;
+  font-size: 0.82rem;
+  color: #b9bcc5;
+}
+.camera-coordinate span {
+  padding-left: 0.25rem;
+}
+.camera-row input[type='number'] {
+  padding: 0.3rem;
+  appearance: textfield;
+  -moz-appearance: textfield;
+}
+.camera-row input::-webkit-inner-spin-button,
+.camera-row input::-webkit-outer-spin-button {
+  appearance: none;
+}
+.camera-row input:invalid {
+  outline: 1px solid #f7ab78;
+}
+.camera-row input[type='range'] {
+  flex: 1 1 45%;
+  padding: 0;
+}
+.camera-row > input[type='number'] {
+  flex: 1 0 4.4rem;
+}
+.camera-row > small {
+  min-width: 1.6rem;
+}
+.camera-row .camera-fov {
+  margin-left: auto;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.camera-hint {
+  font-size: 0.86rem;
+  line-height: 1.5;
+  color: #b5b9c2;
+}
+@media (pointer: fine) {
+  .camera-settings :is(input, select, button),
+  #edit-camera {
+    min-height: 28px;
+  }
+  .camera-settings button,
+  #edit-camera {
+    min-width: 28px;
+  }
+}
+@media (max-width: 639px) {
+  aside:has(.camera-settings):has(#show-params[aria-pressed='true']) {
+    height: 68%;
+  }
+  aside:has(.camera-settings):has(#show-params[aria-pressed='true']) .monitor {
+    display: block;
+    flex: none;
+    max-height: 52%;
+    border-bottom: 1px solid var(--line);
+  }
+  aside:has(.camera-settings) .monitor .monitor-tools {
+    gap: 0.25rem;
+    padding-inline: 0.45rem;
+  }
+  aside:has(.camera-settings) .camera-row {
+    gap: 0.5rem;
+  }
+  aside:has(.camera-settings):has(#show-params[aria-pressed='true']) #resize-preview {
+    display: none;
+  }
+  aside:has(.camera-settings):has(#show-params[aria-pressed='true']) #screen {
+    max-width: min(
+      calc(var(--image-height, 300px) * 16 / 9),
+      max(8rem, calc((35dvh - 143px) * 16 / 9))
+    );
+  }
+}
+@media (min-width: 640px) and (max-width: 1023px) and (max-height: 600px) {
+  main:has(#edit-camera:not([hidden])) {
+    flex-direction: row;
+  }
+  aside:has(#edit-camera:not([hidden])) {
+    flex: 0 0 clamp(20rem, 43vw, 29rem);
+    flex-direction: column;
+    height: auto;
+    border: 0;
+    border-left: 1px solid var(--line);
+  }
+  aside:has(#edit-camera:not([hidden])) .monitor {
+    flex: none;
+    border-bottom: 1px solid var(--line);
+  }
+  aside:has(#edit-camera:not([hidden])) .camera-row {
+    gap: 0.35rem;
+  }
+  aside:has(#edit-camera:not([hidden])) .inspector {
+    min-height: 0;
+  }
+  aside:has(#edit-camera:not([hidden])) #resize-preview,
+  aside:has(.camera-settings) .inspector h2,
+  main:has(#edit-camera:not([hidden])) #hint {
+    display: none;
+  }
+  aside:has(#edit-camera:not([hidden])) #screen {
+    max-width: min(
+      calc(var(--image-height, 300px) * 16 / 9),
+      max(8rem, calc((47dvh - 112px) * 16 / 9))
+    );
+  }
+}
+@media (pointer: coarse) {
+  #undo,
+  #redo,
+  .camera-settings button,
+  .mobile-tabs button,
+  #edit-camera {
+    touch-action: manipulation;
+  }
+  aside:has(.camera-settings) .monitor-tools :is(select, button),
+  aside:has(.camera-settings) #play {
+    min-height: 44px;
+    min-width: 44px;
+  }
+}
+@media (max-width: 639px) and (pointer: coarse),
+  (min-width: 640px) and (max-width: 1023px) and (max-height: 600px) and (pointer: coarse) {
+  nav #add {
+    min-width: 44px;
+    font-size: 0;
+    gap: 0;
+    padding: 0;
+  }
+  nav #undo,
+  nav #redo {
+    min-width: 44px;
+  }
+  nav button {
+    min-width: 32px;
+    padding: 0 6px;
+  }
+  nav i {
+    display: none;
+  }
+  #counts,
+  footer i {
+    display: none;
+  }
+}
 .monitor.folded > :not(.monitor-tools),
 .monitor.folded .monitor-tools select {
   display: none;

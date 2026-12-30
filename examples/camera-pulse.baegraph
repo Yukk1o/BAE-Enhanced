@@ -1,0 +1,800 @@
+{
+  "format": "baegraph",
+  "format_version": 6,
+  "id": "camera_pulse",
+  "name": "日蚀扫描波",
+  "english_name": "Eclipse Sweep",
+  "working_space": "srgb",
+  "alpha_mode": "straight",
+  "nodes": [
+    {
+      "id": "camera",
+      "version": 1,
+      "position": [
+        0,
+        92
+      ],
+      "operation": {
+        "kind": "camera"
+      }
+    },
+    {
+      "id": "rays",
+      "version": 1,
+      "position": [
+        248,
+        96
+      ],
+      "operation": {
+        "kind": "wgsl",
+        "inputs": [
+          {
+            "key": "position",
+            "type": "vec3"
+          },
+          {
+            "key": "forward",
+            "type": "vec3"
+          },
+          {
+            "key": "right",
+            "type": "vec3"
+          },
+          {
+            "key": "up",
+            "type": "vec3"
+          },
+          {
+            "key": "zoom",
+            "type": "float"
+          },
+          {
+            "key": "resolution",
+            "type": "vec2"
+          }
+        ],
+        "outputs": [
+          {
+            "key": "dir",
+            "type": "vec3",
+            "expression": "normalize(max(zoom, 1.0) * forward + right * ((uv.x - 0.5) * resolution.x) - up * ((uv.y - 0.5) * resolution.y))"
+          },
+          {
+            "key": "eye",
+            "type": "vec3",
+            "expression": "position"
+          },
+          {
+            "key": "lens",
+            "type": "float",
+            "expression": "zoom"
+          }
+        ]
+      }
+    },
+    {
+      "id": "sky",
+      "version": 1,
+      "position": [
+        493,
+        -138
+      ],
+      "operation": {
+        "kind": "wgsl",
+        "inputs": [
+          {
+            "key": "dir",
+            "type": "vec3"
+          },
+          {
+            "key": "sun",
+            "type": "vec3",
+            "name": "光源方向",
+            "english_name": "Light Direction",
+            "default": [
+              -0.072,
+              -0.085,
+              1
+            ],
+            "expose": false
+          }
+        ],
+        "outputs": [
+          {
+            "key": "dusk",
+            "type": "vec3",
+            "expression": "mix(vec3f(0.016,0.026,0.094),vec3f(0.201,0.317,0.52),exp(-8.8 * abs(dir.y))) + vec3f(0.34,0.1,0.09)*exp(-44.0*abs(dir.y))"
+          },
+          {
+            "key": "sunDist",
+            "type": "float",
+            "expression": "distance(dir,sun / max(length(sun),0.0001))"
+          },
+          {
+            "key": "refl",
+            "type": "float",
+            "expression": "distance(dir.xz / max(length(dir.xz),0.0001),sun.xz / max(length(sun.xz),0.0001))"
+          },
+          {
+            "key": "h",
+            "type": "float",
+            "expression": "dir.y"
+          }
+        ]
+      }
+    },
+    {
+      "id": "ground",
+      "version": 1,
+      "position": [
+        493,
+        206
+      ],
+      "operation": {
+        "kind": "wgsl",
+        "inputs": [
+          {
+            "key": "dir",
+            "type": "vec3"
+          },
+          {
+            "key": "eye",
+            "type": "vec3"
+          },
+          {
+            "key": "lens",
+            "type": "float"
+          },
+          {
+            "key": "floorY",
+            "type": "float",
+            "name": "地面高度 Y",
+            "english_name": "Floor Y",
+            "default": 594,
+            "range": [
+              320,
+              1100
+            ],
+            "expose": false
+          },
+          {
+            "key": "spacing",
+            "type": "float",
+            "name": "网格间距",
+            "english_name": "Cell Size",
+            "default": 124,
+            "range": [
+              30,
+              300
+            ],
+            "expose": false
+          }
+        ],
+        "outputs": [
+          {
+            "key": "coord",
+            "type": "vec2",
+            "expression": "(eye.xz - vec2f(480.0, 1350.0) + dir.xz * ((floorY-eye.y)/max(dir.y,0.001))) / max(spacing,1.0)"
+          },
+          {
+            "key": "pixel",
+            "type": "float",
+            "expression": "max(0.0001,(floorY-eye.y)/(max(dir.y,0.001)*max(spacing,1.0)*max(lens,1.0)))"
+          },
+          {
+            "key": "tilt",
+            "type": "float",
+            "expression": "max(dir.y,0.001)"
+          },
+          {
+            "key": "mask",
+            "type": "float",
+            "expression": "step(eye.y,floorY) * smoothstep(0.0,0.11,dir.y)"
+          },
+          {
+            "key": "width",
+            "type": "float",
+            "expression": "min(4.0, 1.0 + abs(dir.x)/max(dir.y,0.001) * 0.6)"
+          }
+        ]
+      }
+    },
+    {
+      "id": "atmosphere",
+      "version": 1,
+      "position": [
+        746,
+        -135
+      ],
+      "operation": {
+        "kind": "wgsl",
+        "inputs": [
+          {
+            "key": "dusk",
+            "type": "vec3"
+          },
+          {
+            "key": "sunDist",
+            "type": "float"
+          },
+          {
+            "key": "refl",
+            "type": "float"
+          },
+          {
+            "key": "h",
+            "type": "float"
+          },
+          {
+            "key": "gold",
+            "type": "color",
+            "name": "天光",
+            "english_name": "Sky Light",
+            "default": [
+              1,
+              0.32,
+              0.117,
+              1
+            ],
+            "expose": false
+          }
+        ],
+        "outputs": [
+          {
+            "key": "sky",
+            "type": "vec3",
+            "expression": "mix(vec3f(0.039,0.044,0.108)+0.16*gold.rgb*exp(-145.0*abs(sunDist-0.052)),dusk+gold.rgb*(0.51*exp(-7.2*sunDist)+0.53*exp(-34.0*abs(sunDist-0.052))) + vec3f(0.54,0.21,0.035)*exp(-11.0*refl-39.0*abs(h)),smoothstep(0.0509,0.0522,sunDist)) + vec3f(1.0,0.69,0.31)*(1.55*exp(-562.0*abs(sunDist-0.052)) + 0.26*exp(-143.0*abs(sunDist-0.052)))"
+          },
+          {
+            "key": "water",
+            "type": "vec3",
+            "expression": "mix(vec3f(0.102,0.127,0.247),vec3f(0.009,0.019,0.062),smoothstep(0.0,0.22,h)) + gold.rgb*0.76*exp(-18.0*refl-11.0*abs(h))"
+          }
+        ]
+      }
+    },
+    {
+      "id": "lattice",
+      "version": 1,
+      "position": [
+        746,
+        178
+      ],
+      "operation": {
+        "kind": "wgsl",
+        "inputs": [
+          {
+            "key": "coord",
+            "type": "vec2"
+          },
+          {
+            "key": "pixel",
+            "type": "float"
+          },
+          {
+            "key": "tilt",
+            "type": "float"
+          },
+          {
+            "key": "mask",
+            "type": "float"
+          },
+          {
+            "key": "width",
+            "type": "float"
+          },
+          {
+            "key": "ink",
+            "type": "color",
+            "name": "网格颜色",
+            "english_name": "Grid Color",
+            "default": [
+              0.24,
+              0.62,
+              0.86,
+              1
+            ],
+            "expose": false
+          }
+        ],
+        "outputs": [
+          {
+            "key": "blend",
+            "type": "float",
+            "expression": "mask"
+          },
+          {
+            "key": "lines",
+            "type": "vec3",
+            "expression": "0.69 * (ink.rgb * ink.a * (0.40 * (1.0 - smoothstep(0.0, 1.19 * pixel * width,abs(fract(coord.x + 0.5)-0.5))) + (1.0 - smoothstep(0.03,0.14,pixel/tilt)) * 0.48 * (1.0 - smoothstep(0.0,1.3 * pixel,abs(fract(coord.y + 0.5)-0.5) * tilt)) + 0.45*exp(-2.5*length(fract(coord+0.5)-0.5)/pixel)) * smoothstep(0.012,0.112,tilt))"
+          },
+          {
+            "key": "pad",
+            "type": "vec3",
+            "expression": "vec3f(1.0,0.44,0.16)*(0.9*exp(-31.0*abs(length(coord)-0.7)) + 0.46*exp(-3.2*length(coord))) + vec3f(1.0,0.88,0.67)*1.4*exp(-11.0*length(coord))"
+          }
+        ]
+      }
+    },
+    {
+      "id": "ripple",
+      "version": 1,
+      "position": [
+        746,
+        568
+      ],
+      "operation": {
+        "kind": "wgsl",
+        "inputs": [
+          {
+            "key": "coord",
+            "type": "vec2"
+          },
+          {
+            "key": "rate",
+            "type": "float",
+            "name": "扩散速度",
+            "english_name": "Sweep Speed",
+            "expose": true,
+            "default": 0.5,
+            "range": [
+              0,
+              2
+            ]
+          },
+          {
+            "key": "span",
+            "type": "float",
+            "name": "光带宽度",
+            "english_name": "Band Width",
+            "expose": true,
+            "default": 0.13,
+            "range": [
+              0.04,
+              0.6
+            ]
+          }
+        ],
+        "outputs": [
+          {
+            "key": "phaseDist",
+            "type": "float",
+            "expression": "(fract(length(coord)/5.5 - time*rate + 0.38) - 0.5) * 5.5 / max(span,0.02)"
+          },
+          {
+            "key": "fade",
+            "type": "float",
+            "expression": "smoothstep(0.24,1.25,length(coord)) * (1.0 - smoothstep(6.2,12.5,length(coord)))"
+          },
+          {
+            "key": "arc",
+            "type": "float",
+            "expression": "atan2(coord.y,coord.x+0.00001)"
+          }
+        ]
+      }
+    },
+    {
+      "id": "pulse",
+      "version": 1,
+      "position": [
+        1002,
+        345
+      ],
+      "operation": {
+        "kind": "wgsl",
+        "inputs": [
+          {
+            "key": "phaseDist",
+            "type": "float"
+          },
+          {
+            "key": "fade",
+            "type": "float"
+          },
+          {
+            "key": "arc",
+            "type": "float"
+          },
+          {
+            "key": "tint",
+            "type": "color",
+            "name": "光色",
+            "english_name": "Glow Color",
+            "expose": true,
+            "default": [
+              0.06,
+              0.87,
+              1,
+              1
+            ]
+          }
+        ],
+        "outputs": [
+          {
+            "key": "emission",
+            "type": "vec3",
+            "expression": "fade * tint.a * (tint.rgb * (0.98*exp(-1.38*abs(phaseDist)) + 0.29*exp(-0.23*abs(phaseDist)) + 0.39*exp(-2.3*abs(phaseDist+2.6)) + 0.25*exp(-1.8*abs(phaseDist+3.6))) + vec3f(0.75,0.94,1.0)*exp(-5.2*abs(phaseDist)) + tint.rgb*0.74*smoothstep(0.7,0.96,cos(arc*96.0))*exp(-1.2*abs(phaseDist-1.8)))"
+          },
+          {
+            "key": "shine",
+            "type": "float",
+            "expression": "1.0 + fade*3.3*exp(-0.34*abs(phaseDist))"
+          }
+        ]
+      }
+    },
+    {
+      "id": "compose",
+      "version": 1,
+      "position": [
+        1260,
+        75
+      ],
+      "operation": {
+        "kind": "wgsl",
+        "inputs": [
+          {
+            "key": "sky",
+            "type": "vec3"
+          },
+          {
+            "key": "water",
+            "type": "vec3"
+          },
+          {
+            "key": "blend",
+            "type": "float"
+          },
+          {
+            "key": "lines",
+            "type": "vec3"
+          },
+          {
+            "key": "pad",
+            "type": "vec3"
+          },
+          {
+            "key": "emission",
+            "type": "vec3"
+          },
+          {
+            "key": "shine",
+            "type": "float"
+          }
+        ],
+        "outputs": [
+          {
+            "key": "rgba",
+            "type": "color",
+            "expression": "vec4f(mix(sky, water + lines*shine + pad + emission, blend) * (1.0 - 0.54*dot(uv-0.5,uv-0.5)),1.0)"
+          }
+        ]
+      }
+    },
+    {
+      "id": "out",
+      "version": 1,
+      "position": [
+        1500,
+        92
+      ],
+      "operation": {
+        "kind": "color_output"
+      }
+    }
+  ],
+  "connections": [
+    {
+      "from": {
+        "node": "camera",
+        "port": "position"
+      },
+      "to": {
+        "node": "rays",
+        "port": "position"
+      }
+    },
+    {
+      "from": {
+        "node": "camera",
+        "port": "forward"
+      },
+      "to": {
+        "node": "rays",
+        "port": "forward"
+      }
+    },
+    {
+      "from": {
+        "node": "camera",
+        "port": "right"
+      },
+      "to": {
+        "node": "rays",
+        "port": "right"
+      }
+    },
+    {
+      "from": {
+        "node": "camera",
+        "port": "up"
+      },
+      "to": {
+        "node": "rays",
+        "port": "up"
+      }
+    },
+    {
+      "from": {
+        "node": "camera",
+        "port": "zoom"
+      },
+      "to": {
+        "node": "rays",
+        "port": "zoom"
+      }
+    },
+    {
+      "from": {
+        "node": "camera",
+        "port": "resolution"
+      },
+      "to": {
+        "node": "rays",
+        "port": "resolution"
+      }
+    },
+    {
+      "from": {
+        "node": "rays",
+        "port": "dir"
+      },
+      "to": {
+        "node": "sky",
+        "port": "dir"
+      }
+    },
+    {
+      "from": {
+        "node": "rays",
+        "port": "dir"
+      },
+      "to": {
+        "node": "ground",
+        "port": "dir"
+      }
+    },
+    {
+      "from": {
+        "node": "rays",
+        "port": "eye"
+      },
+      "to": {
+        "node": "ground",
+        "port": "eye"
+      }
+    },
+    {
+      "from": {
+        "node": "rays",
+        "port": "lens"
+      },
+      "to": {
+        "node": "ground",
+        "port": "lens"
+      }
+    },
+    {
+      "from": {
+        "node": "sky",
+        "port": "dusk"
+      },
+      "to": {
+        "node": "atmosphere",
+        "port": "dusk"
+      }
+    },
+    {
+      "from": {
+        "node": "sky",
+        "port": "sunDist"
+      },
+      "to": {
+        "node": "atmosphere",
+        "port": "sunDist"
+      }
+    },
+    {
+      "from": {
+        "node": "sky",
+        "port": "refl"
+      },
+      "to": {
+        "node": "atmosphere",
+        "port": "refl"
+      }
+    },
+    {
+      "from": {
+        "node": "sky",
+        "port": "h"
+      },
+      "to": {
+        "node": "atmosphere",
+        "port": "h"
+      }
+    },
+    {
+      "from": {
+        "node": "ground",
+        "port": "coord"
+      },
+      "to": {
+        "node": "lattice",
+        "port": "coord"
+      }
+    },
+    {
+      "from": {
+        "node": "ground",
+        "port": "pixel"
+      },
+      "to": {
+        "node": "lattice",
+        "port": "pixel"
+      }
+    },
+    {
+      "from": {
+        "node": "ground",
+        "port": "tilt"
+      },
+      "to": {
+        "node": "lattice",
+        "port": "tilt"
+      }
+    },
+    {
+      "from": {
+        "node": "ground",
+        "port": "mask"
+      },
+      "to": {
+        "node": "lattice",
+        "port": "mask"
+      }
+    },
+    {
+      "from": {
+        "node": "atmosphere",
+        "port": "sky"
+      },
+      "to": {
+        "node": "compose",
+        "port": "sky"
+      }
+    },
+    {
+      "from": {
+        "node": "atmosphere",
+        "port": "water"
+      },
+      "to": {
+        "node": "compose",
+        "port": "water"
+      }
+    },
+    {
+      "from": {
+        "node": "lattice",
+        "port": "blend"
+      },
+      "to": {
+        "node": "compose",
+        "port": "blend"
+      }
+    },
+    {
+      "from": {
+        "node": "lattice",
+        "port": "lines"
+      },
+      "to": {
+        "node": "compose",
+        "port": "lines"
+      }
+    },
+    {
+      "from": {
+        "node": "lattice",
+        "port": "pad"
+      },
+      "to": {
+        "node": "compose",
+        "port": "pad"
+      }
+    },
+    {
+      "from": {
+        "node": "compose",
+        "port": "rgba"
+      },
+      "to": {
+        "node": "out",
+        "port": "color"
+      }
+    },
+    {
+      "from": {
+        "node": "ground",
+        "port": "width"
+      },
+      "to": {
+        "node": "lattice",
+        "port": "width"
+      }
+    },
+    {
+      "from": {
+        "node": "ground",
+        "port": "coord"
+      },
+      "to": {
+        "node": "ripple",
+        "port": "coord"
+      }
+    },
+    {
+      "from": {
+        "node": "ripple",
+        "port": "phaseDist"
+      },
+      "to": {
+        "node": "pulse",
+        "port": "phaseDist"
+      }
+    },
+    {
+      "from": {
+        "node": "ripple",
+        "port": "fade"
+      },
+      "to": {
+        "node": "pulse",
+        "port": "fade"
+      }
+    },
+    {
+      "from": {
+        "node": "ripple",
+        "port": "arc"
+      },
+      "to": {
+        "node": "pulse",
+        "port": "arc"
+      }
+    },
+    {
+      "from": {
+        "node": "pulse",
+        "port": "emission"
+      },
+      "to": {
+        "node": "compose",
+        "port": "emission"
+      }
+    },
+    {
+      "from": {
+        "node": "pulse",
+        "port": "shine"
+      },
+      "to": {
+        "node": "compose",
+        "port": "shine"
+      }
+    }
+  ],
+  "public_parameters": []
+}

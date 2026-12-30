@@ -18,6 +18,7 @@ for (const name of [
   'prism-dial.baegraph',
   'camera-target.baegraph',
   'camera-grid.baegraph',
+  'camera-pulse.baegraph',
   'pulse-ports.baegraph',
   'aurora.baegraph',
   'published-gradient.baegraph',

@@ -1,5 +1,6 @@
 import * as graph from './graph.mjs';
 import { pack } from './compiler.mjs';
+import { checkedCamera } from './camera.mjs';
 
 export function editor(core, initial, changed) {
   let project,
@@ -13,7 +14,17 @@ export function editor(core, initial, changed) {
     return problem ? { problem } : { source: core.compile(next.graph, next.options) };
   }
   function commit(next, mode = 'edit', label = '') {
-    const checked = inspect(next);
+    const cameraOnly = project && next.graph === project.graph && next.options === project.options;
+    if (next.graph.nodes?.some((n) => n.operation?.kind === 'camera')) {
+      next = {
+        ...next,
+        camera: checkedCamera(next.camera === undefined ? { mode: 'default' } : next.camera),
+      };
+    } else if (next.camera !== undefined) {
+      if (mode === 'load') throw Error('当前节点图不含合成摄影机');
+      next = { graph: next.graph, options: next.options };
+    }
+    const checked = cameraOnly ? { source, problem: issue } : inspect(next);
     if (mode === 'load' && checked.problem) throw Error(checked.problem);
     if (project) {
       if (mode === 'undo') future.push(project);
@@ -30,9 +41,15 @@ export function editor(core, initial, changed) {
     source = checked.source;
     issue = checked.problem;
     revision++;
-    changed?.(mode, label);
+    changed?.(cameraOnly ? 'camera' : mode, label);
   }
   function apply(action, params) {
+    if (action === 'camera_set') {
+      if (!project.camera) throw Error('当前节点图不含合成摄影机');
+      if (params.camera === undefined) throw Error('请提供预览摄影机参数');
+      commit({ ...project, camera: params.camera });
+      return status();
+    }
     const draft = structuredClone(project),
       g = draft.graph;
     let selected = params.id;

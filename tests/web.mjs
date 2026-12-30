@@ -6,6 +6,7 @@ import { editor } from '../_site/editor.mjs';
 import { prepareFrames } from '../_site/preview.mjs';
 import { insertionPoint } from '../_site/board.mjs';
 import { tools } from '../_site/tools.mjs';
+import { cameraTests } from './web-camera.mjs';
 
 const core = await compiler(await readFile('_site/graph.wasm'));
 assert.deepEqual(insertionPoint([0, 0], []), [-90, -30]);
@@ -32,9 +33,17 @@ const api = Object.fromEntries(
 async function call(key, args) {
   return JSON.parse(await api[key].execute(args));
 }
-assert.equal(Object.keys(api).length, 17);
+assert.equal(Object.keys(api).length, 18);
 for (const name of Object.keys(templates)) {
   assert.equal((await call('graph_template', { name })).valid, true, name);
+  if (name === 'camera-pulse') {
+    assert.equal(app.current.camera.mode, 'pulse');
+    assert.equal(app.status().nativeOnly, true);
+    assert.equal(app.status().controlCount, 3);
+    assert.equal(app.preview().timed, true);
+    assert.match((await call('plugin_export')).error, /摄影机/);
+    continue;
+  }
   if (name === 'camera-grid') {
     const result = await call('graph_validate');
     assert.ok(result.nativeOnly);
@@ -246,3 +255,4 @@ assert.equal(badMenu.revision, prism.revision);
 assert.equal((await call('node_set', { id: 'pulse', key: 'flip', value: 1 })).valid, true);
 assert.doesNotMatch(app.preview().shader, /params\.p/);
 console.log('Web graph, Wasm, exports and tool operations OK');
+await cameraTests(app, call);

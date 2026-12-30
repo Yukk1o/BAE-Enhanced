@@ -1,3 +1,5 @@
+import { cameraRows, cameraSlot } from './camera.mjs';
+
 // A new, unwired node can fail while Color Output still renders, or vice
 // versa. Isolate synchronous graph errors as well as GPU rejections.
 export async function prepareFrames(app, gpu, port, edit, hasSink) {
@@ -16,7 +18,8 @@ export async function renderer(canvas, lost) {
   const device = await adapter.requestDevice(),
     format = navigator.gpu.getPreferredCanvasFormat();
   device.lost.then(() => lost?.('GPU 连接已中断，重新加载可恢复预览'));
-  const data = new Float32Array((2 + 233) * 4);
+  const lensOffset = (2 + cameraSlot) * 4;
+  const data = new Float32Array(lensOffset + cameraRows * 4);
   const buffer = device.createBuffer({
     size: data.byteLength,
     usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
@@ -50,10 +53,11 @@ export async function renderer(canvas, lost) {
     pipelines.set(shader, entry);
     if (pipelines.size > 6) pipelines.delete(pipelines.keys().next().value);
     const state = await entry;
-    return { ...state, timed, sampled, values: new Float32Array(values.flat()) };
+    const usesCamera = values.length === cameraSlot + cameraRows;
+    return { ...state, timed, sampled, usesCamera, values: new Float32Array(values.flat()) };
   }
   let last;
-  function draw(frame, seconds, divisor, dest = canvas) {
+  function draw(frame, seconds, divisor, dest = canvas, camera) {
     const w = 960 / divisor,
       h = 540 / divisor;
     // Never clear the canvas for a failed or obsolete compile.
@@ -65,8 +69,13 @@ export async function renderer(canvas, lost) {
       dest.getContext('webgpu').configure({ device, format, alphaMode: 'premultiplied' });
       configured.add(dest);
     }
-    data.set([0, 0, w, h, 1 / divisor, 1 / divisor, seconds, 30]);
+    data.set([0, 0, w, h, 1 / divisor, 1 / divisor, seconds, camera?.fps ?? 30]);
     if (frame !== last) data.set(frame.values, 8);
+    if (frame.usesCamera) {
+      const rows = camera?.rows ?? frame.values.subarray(cameraSlot * 4);
+      if (frame === last) device.queue.writeBuffer(buffer, lensOffset * 4, rows);
+      else data.set(rows, lensOffset);
+    }
     device.queue.writeBuffer(buffer, 0, data, 0, frame === last ? 8 : 8 + frame.values.length);
     last = frame;
     const commands = device.createCommandEncoder();
@@ -89,8 +98,8 @@ export async function renderer(canvas, lost) {
   return {
     prepare,
     draw,
-    thumbnail(frame, seconds, divisor) {
-      draw(frame, seconds, divisor, snapshot);
+    thumbnail(frame, seconds, divisor, camera) {
+      draw(frame, seconds, divisor, snapshot, camera);
       const c = document.createElement('canvas');
       c.width = 160;
       c.height = 90;

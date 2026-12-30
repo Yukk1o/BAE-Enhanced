@@ -8,10 +8,19 @@
 |---|---|---|---|
 | 摄影机追踪标记 | [下载 CameraTarget.bae](https://github.com/Yukk1o/BAE-Enhanced/raw/refs/heads/main/examples/projects/CameraTarget.bae) | [camera-target.baegraph](../examples/camera-target.baegraph) | [打开标记](https://yukk1o.github.io/BAE-Enhanced/?template=camera-target) |
 | 摄影机透视网格 | [下载 CameraGrid.bae](https://github.com/Yukk1o/BAE-Enhanced/raw/refs/heads/main/examples/projects/CameraGrid.bae) | [camera-grid.baegraph](../examples/camera-grid.baegraph) | [打开网格](https://yukk1o.github.io/BAE-Enhanced/?template=camera-grid) |
+| 日蚀扫描波 | [下载 CameraPulse.bae](https://github.com/Yukk1o/BAE-Enhanced/raw/refs/heads/main/examples/projects/CameraPulse.bae) | [camera-pulse.baegraph](../examples/camera-pulse.baegraph) | [打开扫描波](https://yukk1o.github.io/BAE-Enhanced/?template=camera-pulse) |
 
-工程为 960 × 540、24 fps、6 秒，无需外部素材。打开后选择 `Target` 或 `Grid` 图层，在「窗口 → 节点图」中点击「从图层载入」，切换到「图层输入」并拖动时间条。单独的节点图只包含模板默认值，网页预览使用固定镜头。
+工程为 960 × 540、24 fps、6 秒，无需外部素材。打开后选择 `Target`、`Grid` 或 `Pulse` 图层，在「窗口 → 节点图」中点击「从图层载入」，切换到「图层输入」并拖动时间条。
 
 在原版 BAE 里，可以通过[效果控件表达式](#用摄影机控制光环)传入投影位置，或[采样预合成](#用摄影机画面生成倒影)制作水面倒影。
+
+## 在网页中调节镜头
+
+1. 在支持 WebGPU 的浏览器里打开上面的任一网页示例，点播放或拖动时间条。点击预览上方的摄影机图标或选中「合成摄影机」，可调位置、目标点、焦距、滚转和缩放。
+2. 在预览里拖动可环绕目标点，按住 Shift 拖动可平移，滚轮可推拉。调整示例镜头时会自动记录当前关键帧，保留其余运镜。用左右箭头跳转，点菱形添加或删除关键帧。
+3. 选「手动」固定当前机位。要从静止镜头开始制作动画，选「关键帧」，拖到另一个时间再调节镜头。「重置」恢复 50 mm 默认视角。误操作可撤销。
+
+保存为网页工程 `.json` 可保留模拟镜头和关键帧。单独的 `.baegraph` 只保存节点，重新在网页打开时使用默认视角，可从摄影机菜单选择运镜。在增强版中将图应用到图层后，镜头由合成提供。AI 也能通过 [WebMCP](../WEB.md#摄影机和矩阵) 调节网页镜头。
 
 ## 在增强版中跟踪世界坐标
 
@@ -22,7 +31,7 @@
 
 ![选择合成摄影机后，在右侧检查位置、朝向、缩放和焦距](images/camera-nodes.png)
 
-示例工程把目标偏移的 Z 值调到了 620，让视差更明显。网页和桌面「示例输入」使用 960 × 540、50 mm 的默认摄影机。图层模式读取当前时刻参与合成的最上方摄影机，包含父级变换、朝向、目标点和缩放动画。调整两台摄影机的入点和出点即可切换镜头。没有活动摄影机时，优先使用合成保留的默认视角，否则使用 BAE 根据合成尺寸和像素宽高比计算的默认摄影机。
+示例工程和网页示例把目标偏移的 Z 值调到了 620，让视差更明显。桌面「示例输入」使用 960 × 540、50 mm 的默认摄影机。图层模式读取当前时刻参与合成的最上方摄影机，包含父级变换、朝向、目标点和缩放动画。调整两台摄影机的入点和出点即可切换镜头。没有活动摄影机时，优先使用合成保留的默认视角，否则使用 BAE 根据合成尺寸和像素宽高比计算的默认摄影机。
 
 节点位于普通二维预合成内部时，它读取内层合成的摄影机。把预合成时间伸缩设为 200%，外层第 60 帧会显示内层第 30 帧的视角。希望标记跟随外层镜头时，把节点效果放到外层合成。
 
@@ -39,7 +48,7 @@
 | `zoom` | `float` | 透视摄影机缩放，单位为合成像素 |
 | `focal_mm` | `float` | 按 36 mm 水平画幅换算的等效焦距，等于 `36 × zoom / 合成宽度` |
 | `resolution` | `vec2` | 完整合成宽高，不随预览缩放改变 |
-| `active` | `float` | 活动摄影机为 1，默认视角及示例输入为 0 |
+| `active` | `float` | 活动摄影机和网页模拟镜头为 1，默认视角及桌面示例输入为 0 |
 | `view` | `mat4` | 世界空间到摄影机空间 |
 | `projection` | `mat4` | 摄影机空间到齐次裁剪空间 |
 | `view_projection` | `mat4` | `projection * view` |

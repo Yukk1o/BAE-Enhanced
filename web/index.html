@@ -28,8 +28,9 @@
     <main>
       <section id="workspace">
         <nav>
-          <button id="add"><b data-i="plus"></b>添加节点<b data-i="down"></b></button><i></i>
-          <button id="undo" data-i="undo" aria-label="撤销" title="撤销 Ctrl+Z"></button
+          <button id="add" aria-label="添加节点" title="添加节点">
+            <b data-i="plus"></b>添加节点<b data-i="down"></b></button
+          ><i></i> <button id="undo" data-i="undo" aria-label="撤销" title="撤销 Ctrl+Z"></button
           ><button id="redo" data-i="redo" aria-label="重做" title="重做 Ctrl+Y"></button>
           <button
             id="remove"
@@ -69,6 +70,14 @@
               <b data-i="down"></b>预览
             </button>
             <select id="preview-port" aria-label="预览输出"></select>
+            <button
+              id="edit-camera"
+              type="button"
+              data-i="camera"
+              title="调节预览摄影机"
+              aria-label="调节预览摄影机"
+              hidden
+            ></button>
             <select id="preview-scale" aria-label="预览分辨率">
               <option value="1">完整</option>
               <option value="2">1/2</option>

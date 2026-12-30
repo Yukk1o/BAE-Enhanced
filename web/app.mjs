@@ -23,15 +23,34 @@ function action(name, args) {
     return app.apply(name, args);
   } catch (e) {
     screen.draft();
-    inspect(app, selected, action, screen.draft);
+    inspect(app, selected, action, screen.draft, screen.camera);
     notify(e.message);
   }
 }
 function choose(id) {
+  screen.camera.flush();
   selected = id;
   view.highlight(id);
   screen.select(id);
-  inspect(app, selected, action, screen.draft);
+  properties();
+}
+function properties() {
+  const lens = $('edit-camera');
+  const camera = app.current.graph.nodes.find((n) => n.operation.kind === 'camera');
+  lens.hidden = !camera;
+  const active =
+    !!camera &&
+    app.current.graph.nodes.some((n) => n.id === selected && n.operation.kind === 'camera');
+  lens.setAttribute('aria-pressed', String(active));
+  lens.onclick = () => {
+    if (!camera) return;
+    choose(camera.id);
+    if ($('fold-preview').getAttribute('aria-expanded') === 'false') $('fold-preview').click();
+    $('show-params').click();
+    view.reveal(camera.id);
+  };
+  inspect(app, selected, action, screen.draft, screen.camera);
+  if (active) document.querySelector('.inspector').scrollTop = 0;
 }
 function add(position) {
   picker(
@@ -51,12 +70,16 @@ function add(position) {
 }
 function refresh(mode, id) {
   if (!view) return;
+  $('undo').disabled = !app.undoable;
+  $('redo').disabled = !app.redoable;
+  if (mode === 'camera') return screen.cameraChanged();
   const g = app.current.graph,
     visible = graph.visible(g),
     state = app.status();
   if (id) selected = id;
   if (mode === 'load' || !visible.some((n) => n.id === selected))
     selected = (
+      visible.find((n) => n.operation.kind === 'camera') ||
       visible.find((n) => n.operation.kind === 'wgsl') ||
       visible.find((n) => n.operation.kind === 'gradient') ||
       visible.find((n) => 'value' in n.operation) ||
@@ -64,17 +87,15 @@ function refresh(mode, id) {
     )?.id;
   $('name').textContent = g.name || g.english_name;
   $('status').textContent =
-    state.issue || (state.nativeOnly ? '默认摄影机预览 · 仅增强版' : '节点图有效');
+    state.issue || (state.nativeOnly ? '模拟摄影机 · 仅增强版' : '节点图有效');
   $('status').previousElementSibling.className = 'led ' + (state.valid ? 'ok' : 'wait');
   $('counts').textContent =
     `${visible.length} 个节点  ·  ${g.connections.length - g.public_parameters.length} 条连线`;
   $('export').disabled = !state.valid || state.nativeOnly;
   $('export').title = state.nativeOnly ? '原版插件无法读取摄影机，请保存 .baegraph' : '导出插件';
-  $('undo').disabled = !app.undoable;
-  $('redo').disabled = !app.redoable;
   view.render(selected, ['load', 'undo', 'redo'].includes(mode));
-  inspect(app, selected, action, screen.draft);
   screen.refresh(mode, selected);
+  properties();
 }
 function download(name, blob) {
   const a = el('a');
@@ -199,8 +220,9 @@ function openProject(next) {
   );
 }
 function save() {
+  screen.camera.flush();
   const body = dialog('保存节点图'),
-    { graph: g, options } = app.current;
+    { graph: g, options, camera } = app.current;
   const write = (file, v) => {
     download(file, new Blob([JSON.stringify(v, null, 2)], { type: 'application/json' }));
     $('info').close();
@@ -211,14 +233,14 @@ function save() {
       '',
       app.status().issue ||
         (app.status().nativeOnly &&
-          '网页使用 960 × 540 的默认摄影机。请将节点图保存为 .baegraph，在 BAE 增强版中绑定合成摄影机。') ||
+          '网页工程会保存预览机位和运镜关键帧。单独保存的 .baegraph 只包含节点，载入增强版后跟随合成摄影机。') ||
         (g.format_version >= 4
           ? '桌面增强版可打开 .baegraph。需要更新插件时，请保存网页工程以保留参数编号。'
           : '节点图可在桌面增强版中打开。网页工程同时保留导出配置和参数编号。'),
     ),
     button('保存 .baegraph', () => write(g.id + '.baegraph', g)),
     el('p'),
-    button('保存网页工程 .json', () => write(g.id + '.json', { graph: g, options })),
+    button('保存网页工程 .json', () => write(g.id + '.json', { graph: g, options, camera })),
   );
   for (const b of body.querySelectorAll('button')) b.disabled = !app.status().valid;
 }
@@ -232,7 +254,7 @@ async function start() {
     graph.loadTemplate(Object.hasOwn(graph.templates, template) ? template : 'dusk'),
   ]);
   app = editor(core, init, refresh);
-  screen = monitor(app);
+  screen = monitor(app, notify);
   view = board(app, choose, notify, add, screen.draft, screen.pin);
   const mobileTabs = document.querySelectorAll('.mobile-tabs button');
   for (const tab of mobileTabs) {
@@ -258,7 +280,7 @@ async function start() {
       if (file.size > 524288) throw Error('文件过大');
       const data = JSON.parse(await file.text());
       const next = data.graph
-        ? { graph: data.graph, options: data.options ?? {} }
+        ? { graph: data.graph, options: data.options ?? {}, camera: data.camera }
         : { graph: data, options: {} };
       openProject(next);
     } catch (e) {
@@ -285,8 +307,14 @@ async function start() {
       ]),
     );
   $('add').onclick = () => add();
-  $('undo').onclick = app.undo;
-  $('redo').onclick = app.redo;
+  $('undo').onclick = () => {
+    screen.camera.flush();
+    app.undo();
+  };
+  $('redo').onclick = () => {
+    screen.camera.flush();
+    app.redo();
+  };
   $('remove').onclick = () => selected && action('node_remove', { id: selected });
   document.onkeydown = (e) => {
     if (document.querySelector('dialog[open]') || e.target.matches('input,select,textarea')) return;
@@ -294,6 +322,7 @@ async function start() {
       mod = e.ctrlKey || e.metaKey;
     if (mod && ['z', 'y', 's', 'o'].includes(k)) {
       e.preventDefault();
+      screen.camera.flush();
       if (k === 's') save();
       else if (k === 'o') $('open').click();
       else if (k === 'y' || e.shiftKey) app.redo();

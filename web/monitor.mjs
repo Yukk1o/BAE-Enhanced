@@ -1,8 +1,10 @@
 import { $, icon } from './board.mjs';
 import { title, visible } from './graph.mjs';
 import { prepareFrames, renderer } from './preview.mjs';
+import { animated, duration } from './camera.mjs';
+import { cameraControls, sampleCamera } from './camera-controls.mjs';
 
-export function monitor(app) {
+export function monitor(app, notify) {
   const canvas = $('preview'),
     output = $('preview-port'),
     scale = $('preview-scale');
@@ -22,8 +24,29 @@ export function monitor(app) {
     queued = 0,
     playing = false,
     tickId,
-    stamp;
+    stamp,
+    elapsed;
   let failure = '正在初始化 WebGPU…';
+  const camera = cameraControls(app, stop, paint, notify);
+  function timeline() {
+    const length = duration(app.current.camera);
+    seek.max = length;
+    seek.step = length === 6 ? 1 / 24 : 0.01;
+  }
+  function transport() {
+    const lens = app.current.camera;
+    timeline();
+    const moving = current?.usesCamera && animated(lens);
+    play.disabled = !(current?.timed || moving);
+    if (play.disabled) stop();
+    camera.enable(current?.usesCamera && lens);
+  }
+  function cameraChanged() {
+    camera.cancel();
+    stop();
+    transport();
+    paint();
+  }
   function hint(text, error = false) {
     status.hidden = !text || !hasFrame;
     empty.hidden = hasFrame;
@@ -45,26 +68,33 @@ export function monitor(app) {
   function report(message) {
     stop();
     current = undefined;
+    camera.enable(false);
     play.disabled = true;
     hint(message, true);
   }
   function paint() {
-    const seconds = Number(seek.value),
+    const seconds = camera.time(),
       divisor = Number(scale.value);
     $('time').textContent = seconds.toFixed(2) + ' s';
+    const lens = camera.sample();
     if (!gpu) return;
-    if (finalFrame && $('mini')) gpu.draw(finalFrame, seconds, 4, $('mini'));
+    if (finalFrame && $('mini')) gpu.draw(finalFrame, seconds, 4, $('mini'), lens);
     if (!current) return;
-    gpu.draw(current, seconds, divisor);
-    if ($('draft-preview')) gpu.draw(current, seconds, 4, $('draft-preview'));
+    gpu.draw(current, seconds, divisor, canvas, lens);
+    if ($('draft-preview')) gpu.draw(current, seconds, 4, $('draft-preview'), lens);
     hasFrame = true;
     $('resolution').textContent = `${canvas.width} × ${canvas.height}`;
   }
   function tick(now) {
     if (!playing) return;
-    if (now - stamp >= 32) {
-      seek.value = (Number(seek.value) + Math.min(now - stamp, 250) / 1000) % 10;
-      stamp = now;
+    elapsed = (elapsed + Math.max(0, Math.min(now - stamp, 250)) / 1000) % Number(seek.max);
+    stamp = now;
+    // Accumulate unrounded time, then sample whole frames. Never feed a
+    // rounded playhead back into the clock on slower or faster displays.
+    const fps = duration(app.current.camera) === 6 ? 24 : 30;
+    const next = Math.floor(elapsed * fps) / fps;
+    if (Math.abs(next - camera.time()) > 0.005) {
+      seek.value = next;
       paint();
     }
     tickId = requestAnimationFrame(tick);
@@ -108,10 +138,16 @@ export function monitor(app) {
     busy = true;
     try {
       if (panel.classList.contains('folded') && !$('draft-preview')) {
+        current = undefined;
+        finalFrame = undefined;
+        camera.enable(false);
         const mini = $('mini');
         if (mini) {
           const frame = await gpu.prepare(app.preview([], edit));
-          if (ticket === sequence) gpu.draw(frame, Number(seek.value), 4, mini);
+          if (ticket === sequence) {
+            finalFrame = frame;
+            gpu.draw(frame, camera.time(), 4, mini, camera.sample());
+          }
         }
         return;
       }
@@ -126,8 +162,7 @@ export function monitor(app) {
         return;
       }
       current = branch.value;
-      if (!current.timed) stop();
-      play.disabled = !current.timed;
+      transport();
       paint();
       const note = [];
       if (current.sampled) note.push('示例输入');
@@ -163,6 +198,10 @@ export function monitor(app) {
     schedule();
   }
   function refresh(mode, id) {
+    camera.cancel();
+    camera.enable(false);
+    timeline();
+    if (mode === 'load' && app.current.camera) seek.value = 0;
     selected = id;
     edit = undefined;
     if (mode === 'load') {
@@ -202,7 +241,7 @@ export function monitor(app) {
     .catch((e) => disconnected(e.message));
   // MCP always uses the requested committed branch in a separate canvas. It
   // cannot return stale pixels from a previous revision or a transient edit.
-  async function snapshot(seconds = Number(seek.value), port, divisor = 1) {
+  async function snapshot(seconds = camera.time(), port, divisor = 1) {
     if (!Number.isFinite(seconds) || seconds < 0 || seconds > 10)
       throw Error('时间须在 0 到 10 秒之间');
     if (![1, 2, 4].includes(divisor)) throw Error('分辨率分母须为 1、2 或 4');
@@ -210,6 +249,7 @@ export function monitor(app) {
       throw Error('请提供节点和输出端口');
     const revision = app.status().revision;
     const source = app.preview(port ? [port.node, port.port] : []);
+    const lens = sampleCamera(app.current.camera, seconds);
     await ready;
     if (!gpu) throw Error(failure);
     const frame = await gpu.prepare(source);
@@ -222,18 +262,23 @@ export function monitor(app) {
       sampled: frame.sampled,
       width: 960 / divisor,
       height: 540 / divisor,
-      png: gpu.thumbnail(frame, seconds, divisor),
+      ...(frame.usesCamera ? { camera: lens.pose } : {}),
+      png: gpu.thumbnail(frame, seconds, divisor, lens),
     };
   }
   play.disabled = true;
   play.onclick = () => {
+    camera.flush();
+    if (play.disabled) return;
     if (playing) return stop();
     playing = true;
+    elapsed = camera.time();
     stamp = performance.now();
     play.innerHTML = icon('pause');
     tickId = requestAnimationFrame(tick);
   };
   seek.oninput = () => {
+    camera.flush();
     stop();
     paint();
   };
@@ -250,7 +295,7 @@ export function monitor(app) {
     schedule();
   };
   resize(panel);
-  return { refresh, select, draft, snapshot, pin };
+  return { refresh, select, draft, snapshot, pin, camera, cameraChanged };
 }
 
 function resize(panel) {

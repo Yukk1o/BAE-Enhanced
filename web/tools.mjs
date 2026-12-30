@@ -1,4 +1,38 @@
 import { catalog, templates, loadTemplate, fields, title } from './graph.mjs';
+import { modes } from './camera.mjs';
+const axis = {
+  type: 'array',
+  items: { type: 'number', minimum: -1e6, maximum: 1e6 },
+  minItems: 3,
+  maxItems: 3,
+};
+const lens = {
+  position: axis,
+  target: axis,
+  focal_mm: { type: 'number', minimum: 1, maximum: 1000 },
+  roll: { type: 'number', minimum: -3600, maximum: 3600 },
+};
+const cameraSpec = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['mode'],
+  properties: {
+    mode: { type: 'string', enum: Object.keys(modes) },
+    ...lens,
+    duration: { type: 'number', enum: [6, 10] },
+    keys: {
+      type: 'array',
+      minItems: 1,
+      maxItems: 301,
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['seconds', 'position', 'target', 'focal_mm'],
+        properties: { seconds: { type: 'number', minimum: 0, maximum: 10 }, ...lens },
+      },
+    },
+  },
+};
 const str = { type: 'string' },
   pair = { type: 'array', items: { type: 'number' }, minItems: 2, maxItems: 2 };
 const portType = { type: 'string', enum: ['float', 'vec2', 'vec3', 'color', 'mat4'] },
@@ -75,7 +109,7 @@ export function tools(editor, preview, download) {
   }
   tool(
     'graph_get',
-    'Read the current editable BAE graph, export profile and revision.',
+    'Read the current editable BAE graph, export profile, web preview camera (if present) and revision.',
     {},
     () => ({ ...editor.status(), ...editor.current }),
     [],
@@ -83,7 +117,7 @@ export function tools(editor, preview, download) {
   );
   tool(
     'node_list',
-    'List supported operations with example values and typed input/output ports. Math also accepts vec2 and vec3. Use kind wgsl with inputs and outputs as in wgsl_set. See pulse-ports template. The camera node reads a live composition in BAE Enhanced and the 960x540 default camera on the web. Wire view_projection to project_point.matrix and a vec3 world point to project_point.point for top-left UV and visibility. Camera graphs are nativeOnly and cannot export a stock plugin.',
+    'List supported operations and typed ports. Math also accepts vec2 and vec3. Use wgsl_set for WGSL ports. The camera node reads a live composition in BAE Enhanced and a simulated 960x540 camera on the web (camera_set). Wire view_projection to project_point.matrix and a vec3 world point to project_point.point for top-left UV and visibility. Camera graphs are nativeOnly and cannot export a stock plugin.',
     {},
     () =>
       catalog.map((operation) => ({
@@ -117,14 +151,19 @@ export function tools(editor, preview, download) {
   tool(
     'graph_replace',
     'Atomically replace the canvas with a complete valid .baegraph object and optional export options.',
-    { graph: { type: 'object' }, options: { type: 'object' } },
-    ({ graph, options = {} }) => {
-      editor.load({ graph, options });
+    { graph: { type: 'object' }, options: { type: 'object' }, camera: cameraSpec },
+    ({ graph, options = {}, camera }) => {
+      editor.load({ graph, options, ...(camera !== undefined ? { camera } : {}) });
       return editor.status();
     },
     ['graph'],
   );
   for (const [name, desc, props, required] of [
+    [
+      'camera_set',
+      'Set the web preview camera for all camera nodes. This never changes the desktop camera or .baegraph. Use {camera:{mode:"manual",position:[480,180,-900],target:[480,270,0],focal_mm:40,roll:0}} (roll is optional in degrees), a preset mode target/grid/pulse, default for the inactive 50 mm view, or mode keys with duration 6 (24 fps) or 10 (0.01 s steps) and keys containing the same pose fields plus ascending seconds. Times snap to the nearest step. Sample with graph_preview.',
+      { camera: cameraSpec },
+    ],
     [
       'node_create',
       'Add a node using an operation from node_list and [x,y]. A disconnected draft is allowed.',

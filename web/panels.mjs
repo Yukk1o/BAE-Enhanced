@@ -20,7 +20,7 @@ function dropdown(options, current, onChange) {
   s.onchange = () => onChange(s.value);
   return s;
 }
-export function inspect(app, selected, action, draft) {
+export function inspect(app, selected, action, draft, camera) {
   const g = app.current.graph,
     p = $('properties');
   const settings = p.dataset.selected === selected && p.dataset.settings === 'true';
@@ -38,6 +38,7 @@ export function inspect(app, selected, action, draft) {
   const op = n.operation,
     send = (key, value) => action('node_set', { id: n.id, key, value });
   const custom = op.kind === 'wgsl' && op.outputs?.length;
+  if (op.kind === 'camera') return camera.mount(p);
   if (!custom) p.append(el('strong', '', graph.title(op)));
   function valueField(key, name, value, publish = false) {
     const values = [value].flat(),
@@ -59,7 +60,7 @@ export function inspect(app, selected, action, draft) {
       input.onchange = () => {
         if (!Number.isFinite(input.valueAsNumber)) {
           draft();
-          inspect(app, selected, action, draft);
+          inspect(app, selected, action, draft, camera);
           return;
         }
         send(key, read());
@@ -160,7 +161,7 @@ export function inspect(app, selected, action, draft) {
     for (const [id, title] of ['参数', '控件设置'].entries()) {
       const tab = button(title, () => {
         p.dataset.settings = String(!!id);
-        inspect(app, selected, action, draft);
+        inspect(app, selected, action, draft, camera);
         p.querySelectorAll('.parameter-tabs button')[id].focus({ preventScroll: true });
       });
       tab.setAttribute('aria-pressed', String(!!id === settings));

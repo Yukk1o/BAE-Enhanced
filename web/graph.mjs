@@ -3,6 +3,7 @@ export const templates = {
   'prism-dial': '棱镜旋钮 · WGSL',
   'camera-target': '摄影机追踪标记 · 增强版',
   'camera-grid': '摄影机透视网格 · 增强版',
+  'camera-pulse': '日蚀扫描波 · 增强版',
   'pulse-ports': '脉冲光环 · WGSL',
   aurora: '极光 · WGSL',
   'compact-gradient': '三节点渐变',
@@ -396,6 +397,11 @@ export async function loadTemplate(key) {
     ])
       connect(graph, { node: a, port: b }, { node: c, port: d });
     for (const key of ['a', 'b']) publish(graph, key, true);
+  }
+  if (key.startsWith('camera-')) {
+    // The bundled project places its marker farther behind the target.
+    if (key === 'camera-target') setValue(graph, 'target', 'offset', [0, 0, 620]);
+    return { graph, options, camera: { mode: key.slice(7) } };
   }
   return { graph, options };
 }
