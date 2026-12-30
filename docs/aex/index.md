@@ -1,6 +1,6 @@
-# BAE增强 AEX 实现方案
+# BAE-Enhanced 的 After Effects 实现方案
 
-同一张节点图在 BAE 增强版与 After Effects 中应产生相近的效果。Windows 端由 BAE增强 AEX（`.aex`）读取图、执行运算并接入 AE。普通用户只需制作和分享节点数据，无须为自己的节点编译插件。
+同一张节点图在 BAE 增强版与 After Effects 中应产生相近的效果。Windows 端由 BAE-Enhanced（`.aex`）读取图、执行运算并接入 AE。普通用户只需制作和分享节点数据，无须为自己的节点编译插件。
 
 **当前状态**　以下是实施设计。网页验证、BAE 实机结果和 AE 插件验收分开记录。本文没有宣称已发布 AEX，或能在 AE 中直接打开 `.bae` 工程。
 
@@ -27,7 +27,7 @@
 | [已有 AE 效果与 Particular](effects.md) | 目标效果发现、参数绑定、贴图图层与缺失恢复 | BAE 实测内置效果和第三方 Mir。Particular 待验证 |
 | [从效果控件创建节点](effects.md#5-从效果控件创建节点) | 选择参数、强类型输入、同层偏移、原生控件、断开与重开 | BAE 已验证 CC Particle Systems II 与 Mir。AE 26.0 已验证粒子动画和普通 AEP 对照帧 |
 | [AE 效果节点面板](effects.md#6-windows-效果节点面板) | Windows x64 AEGP、同层控制器、实例记录、属性定位、数值快照 | AE 26.0 实测已读取、接线、断开、定位、保存、重开、复制并识别导入连线 |
-| [专用控制效果](effects.md#7-专用控制效果) | AE 新建时共用 BAE增强 AEX 宿主效果，稳定槽位和可改名控件，BAE 普通 AEP 继续用内置控制 | 数值接线已在 AE 原型验证。AEX 实现暂缓 |
+| [专用控制效果](effects.md#7-专用控制效果) | AE 新建时共用 BAE-Enhanced 宿主效果，稳定槽位和可改名控件，BAE 普通 AEP 继续用内置控制 | 数值接线已在 AE 原型验证。AEX 实现暂缓 |
 | [颜色、开关和菜单控制](effects.md#8-颜色开关和菜单控制) | 原生控件、独立动画副本、同域复用与普通 AEP 交换 | BAE 设计中，AE 未验证。图层沿用引用选择器 |
 | [WGSL、图像、摄影机与混合图](images.md) | SmartFX 输入、效果摄影机、图像后处理、原版导出边界 | BAE 已验证发射量与辉光联动。AE 未验证 |
 | [性能复用与回归](performance.md) | 按需读取、资源复用、实例表、多帧渲染和读回 | 已核对旧实现与历史记录。新插件需重测 |

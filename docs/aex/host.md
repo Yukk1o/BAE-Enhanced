@@ -1,4 +1,4 @@
-# BAE增强 AEX 宿主与工程生命周期
+# BAE-Enhanced 的 AE 宿主与工程生命周期
 
 [能力索引](index.md) · 对应 [Issue #2](https://github.com/Yukk1o/BAE-Enhanced/issues/2)
 
