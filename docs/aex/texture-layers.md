@@ -57,3 +57,12 @@ BAE 已区分图层开关 `enabled`、图层的羞怯标记 `shy` 和合成级�
 用 BAE 重新读入前两份 AEP，核对合成开关、图层标记、视频开关和目标引用。AE 用 Photoshop 模板输出单帧 PSD，将两端的 RGB 逐像素对比。4 组各 57,600 个像素均一致。默认 H.264 输出存在转码差异，不用作像素基准。
 
 此测试验证了现有导出器、关掉视频的源层与「设置遮罩」的组合。AE 时间线的视觉折叠未人工核对。Particular、动态预合成、多帧采样、增强版的自动转换及 BAE 增强插件仍待单独验证。
+
+## 图层的取样阶段与宿主版本
+
+SDK 27 头文件 `AE_GeneralPlug.h` 和 [AEGP Stream Suite 7](https://ae-plugins.docsforadobe.dev/aegps/aegp-suites/#aegp_streamsuite7)将 `PF_Param_LAYER` 的图层身份与渲染阶段分开。`0` 取原始源，`-2` 取遮罩后、效果前的画面，`-1` 取所有效果后的画面。正数 `N` 表示包含该层前 `N` 个效果的画面。它指向当前顺序，不能直接作为持久的实例 ID。
+
+1. 主线程按实际宿主探测套件和目标流类型。取得 Stream Suite 7 才使用阶段入口。本机 AE 26.0 是否提供该套件**未验证**。老宿主只允许已实测的输入方式，不能把缺少接口解释成默认包含效果。
+2. 重新枚举目标实例，读取当前阶段和图层，对候选图层先检查 `AEGP_GetStreamInputStageCycleSafeLimit`，再检查项目依赖和采样时间。用 `AEGP_SetStreamLayerParamAndStageValue` 一次写入，回读验证。在效果增删、重排、导入和重开后复查阶段。若不匹配，保留原始信息并报告异常。不要在效果的渲染线程里调用这些写操作。
+3. [Particular 的 Sprite](https://help.maxon.net/rg/en-us/Content/html/24-Trapcode-Particular-particle-sprite-controls.html)需要图层与时间采样语义。用同一张带透明度的图，分别检查当前帧、出生帧与循环取样。使用粒子效果渲染出的图像与向模拟器提供粒子贴图是两种独立能力。前者成功不说明后者可用，更不能证明可访问第三方内部粒子数据。
+4. 验收记录 AE 版本、可用套件、插件版本、实际获取的阶段、源图层是否可见。分别测试中间效果变序、删除、循环和取消。效果拒绝阶段设置时，不回退到其他画面，必要时询问用户是否愿意显式建立纹理源层。以上跨层阶段操作在 AE 和 BAE 都未验证。
