@@ -25,6 +25,7 @@ fn standalone_effects_follow_the_checked_plan() {
     ] {
         let src = export(data, &Options::default()).unwrap();
         let plan = compile(data).unwrap();
+        assert!(src.match_name.len() <= 31);
         assert!(ids.insert(src.match_name));
         assert_eq!(src.manifest.contains("non-param-vary"), plan.timed);
         assert_eq!(
@@ -161,4 +162,82 @@ fn cli_preserves_existing_files_and_cleans_failed_packs() {
     assert!(!run("export", "new.baeplugin"));
     assert_eq!(fs::read_dir(&root).unwrap().count(), 2);
     fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn aep_ids_have_exact_limits_and_preserve_short_legacy_names() {
+    let mut opts = profile();
+    assert_eq!(export(TIME_MIX, &opts).unwrap().match_name.len(), 31);
+    opts.id.as_mut().unwrap().push('x');
+    assert!(export(TIME_MIX, &opts).unwrap_err().contains("31 ASCII"));
+    opts.id = Some("org.example.test".into());
+    opts.controls[0].id = 9_999_999;
+    assert!(
+        export(TIME_MIX, &opts)
+            .unwrap()
+            .manifest
+            .contains("id = 9999999")
+    );
+    opts.controls[0].id = 10_000_000;
+    assert!(export(TIME_MIX, &opts).unwrap_err().contains("9999999"));
+    let mut doc: Value = serde_json::from_slice(SOLID).unwrap();
+    let mut labels = std::collections::HashSet::new();
+    for tail in ['x', 'X', 'y'] {
+        doc["id"] = json!(format!("{}{tail}", "a".repeat(127)));
+        let source = export(&serde_json::to_vec(&doc).unwrap(), &Options::default()).unwrap();
+        assert!(source.match_name.len() <= 31);
+        assert!(labels.insert(source.match_name));
+    }
+}
+
+#[test]
+fn authoring_profiles_pin_both_community_effects() {
+    for (graph, config, expected) in [
+        (
+            include_bytes!("../examples/prism-dial.baegraph").as_slice(),
+            include_str!("../examples/prism-dial.export.json"),
+            "io.yukk1o.prism/graph",
+        ),
+        (
+            include_bytes!("../examples/pulse-ports.baegraph").as_slice(),
+            include_str!("../examples/pulse-ports.export.json"),
+            "io.yukk1o.pulse/graph",
+        ),
+    ] {
+        let opts = serde_json::from_str(config).unwrap();
+        let src = export(graph, &opts).unwrap();
+        assert_eq!(src.match_name, expected);
+        assert_eq!(src.wgsl_controls.len(), 4);
+        for (i, control) in src.wgsl_controls.iter().enumerate() {
+            assert_eq!(control["id"], 101 + i);
+            assert!(control["native_id"].as_u64().unwrap() > 9_999_999);
+        }
+        let saved: Options =
+            serde_json::from_slice(&serde_json::to_vec(&src.profile).unwrap()).unwrap();
+        assert_eq!(export(graph, &saved).unwrap().manifest, src.manifest);
+    }
+}
+
+#[test]
+fn cli_profile_roundtrip_never_overwrites_an_existing_map() {
+    let root = std::env::temp_dir().join(format!("bae-profile-test-{}", std::process::id()));
+    fs::create_dir(&root).unwrap();
+    let path = root.join("profile.json");
+    let run = || {
+        Command::new(env!("CARGO_BIN_EXE_bae-graph"))
+            .args(["profile", "examples/pulse-ports.baegraph", "-o"])
+            .arg(&path)
+            .output()
+            .unwrap()
+            .status
+            .success()
+    };
+    assert!(run());
+    let bytes = fs::read(&path).unwrap();
+    let opts: Options = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(opts.wgsl_ids.len(), 4);
+    assert!(opts.id.is_some());
+    assert!(!run());
+    assert_eq!(bytes, fs::read(&path).unwrap());
+    fs::remove_dir_all(&root).unwrap();
 }

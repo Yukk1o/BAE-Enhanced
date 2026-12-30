@@ -1,13 +1,14 @@
 use bae_graph_core::plugin::{Options, Source, export};
 use std::{
     env, fs,
-    io::{self, Read},
+    io::{self, Read, Write},
     path::{Path, PathBuf},
     process::{Command, ExitCode},
 };
 
 const HELP: &str = "bae-graph export GRAPH.baegraph -o FILE.baeplugin [--bae PATH]
 bae-graph source GRAPH.baegraph -o NEW_DIRECTORY
+bae-graph profile GRAPH.baegraph -o NEW_PROFILE.json
 
 Options: --profile FILE.json  --id com.example.effect  --version 0.1.0
 Packing uses --bae, BAE_EXE or bae on PATH. Existing outputs are never replaced.";
@@ -89,7 +90,7 @@ fn run() -> Result<()> {
         println!("{HELP}");
         return Ok(());
     }
-    if cmd != "export" && cmd != "source" {
+    if cmd != "export" && cmd != "source" && cmd != "profile" {
         return Err(HELP.into());
     }
     let graph = PathBuf::from(args.next().ok_or(HELP)?);
@@ -114,7 +115,19 @@ fn run() -> Result<()> {
     options.id = id.or(options.id);
     options.version = version.or(options.version);
     let source = export(&read(&graph)?, &options)?;
-    if cmd == "source" {
+    if cmd == "profile" {
+        let mut body = serde_json::to_vec_pretty(&source.profile)?;
+        body.push(b'\n');
+        if body.len() > 256 * 1024 {
+            return Err("the export profile exceeds 256 KiB".into());
+        }
+        let mut file = fs::File::create_new(&output)?;
+        if let Err(error) = file.write_all(&body).and_then(|_| file.sync_all()) {
+            drop(file);
+            let _ = fs::remove_file(&output);
+            return Err(error.into());
+        }
+    } else if cmd == "source" {
         write_source(&output, &source)?;
     } else {
         let exe = bae

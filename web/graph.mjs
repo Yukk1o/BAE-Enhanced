@@ -366,7 +366,9 @@ export async function loadTemplate(key) {
     return r.json();
   };
   const graph = await fetchJson((key === 'dusk' ? 'compact-gradient' : key) + '.baegraph');
-  const options = key === 'time-mix' ? await fetchJson('time-mix.export.json') : {};
+  const options = ['time-mix', 'prism-dial', 'pulse-ports'].includes(key)
+    ? await fetchJson(key + '.export.json')
+    : {};
   if (key === 'dusk') {
     Object.assign(graph, { name: templates.dusk, english_name: 'Dusk', id: 'dusk' });
     const grad = node(graph, 'gradient');

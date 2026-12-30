@@ -111,7 +111,9 @@
 
 有默认值的未接线输入会自动公开，`expose: false` 可以隐藏它。无默认值的输入必须接线。接线会暂停导出该控件，断线后恢复先前的默认值和编号。点控件使用图层像素数值，表达式自行决定坐标含义。示例将中心设为 `[0.5,0.5]` 并按 UV 解释。
 
-`graph_validate` 返回控件总数 `controlCount` 和自动公开的 `wgslControls`。生成的编号取决于节点 ID 和输入键名，修改显示名称或排序不影响编号。需要更换键名时可把旧编号填入输入的 `id`，取值 1 至 2147483647。含渐变的图保留 1 至 5，编号冲突会中止导出。当 `valid` 为真、`nativeOnly` 为假时，先用 `graph_preview` 检查效果，再用 `plugin_export` 下载插件。
+对可导出的图，`graph_validate` 返回控件总数 `controlCount` 和自动公开的 `wgslControls`。`id` 是插件参数编号，`native_id` 是增强版原生端口编号。保存网页工程或传回 `graph_get` 中的 `options.wgsl_ids`，便能在调整端口后继续使用旧编号。调用 `profile_set` 时省略这份映射会沿用当前记录。
+
+为兼容 `.aep`，`插件 ID/效果 ID` 合计最多 31 个 ASCII 字符，插件参数编号从 1 到 9999999。含渐变的图保留 1 至 5。参见[保留动画参数的编号](docs/plugins.md#保留动画参数的编号)。当 `valid` 为真、`nativeOnly` 为假时，先用 `graph_preview` 检查效果，再用 `plugin_export` 下载插件。
 
 ### 单表达式节点
 

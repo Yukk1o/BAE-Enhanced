@@ -96,7 +96,17 @@ function exportDialog() {
     id = el('input'),
     version = el('input'),
     name = el('input');
+  const effectId = match.split('/')[1];
   id.value = match.split('/')[0];
+  const limit = 31 - effectId.length - 1;
+  const hint = el('span');
+  const count = () => {
+    const n = id.value.trim().length;
+    hint.textContent = `插件 ID · ${n}/${limit}`;
+    hint.style.color = n > limit ? '#ffb679' : '';
+  };
+  id.addEventListener('input', count);
+  count();
   version.value = options.version || '0.1.0';
   name.value = g.name || g.english_name;
   const error = el('p');
@@ -105,6 +115,8 @@ function exportDialog() {
     try {
       const next = structuredClone(app.current);
       next.options.id = id.value.trim();
+      if (next.options.id.length > limit)
+        throw Error(`为兼容 .aep，插件 ID 与 /${effectId} 合计最多 31 个字符。`);
       next.options.version = version.value.trim();
       if (name.value !== (g.name || g.english_name)) {
         next.graph.name = name.value.trim();
@@ -122,7 +134,7 @@ function exportDialog() {
   body.append(
     '效果名称',
     name,
-    '插件 ID',
+    hint,
     id,
     '版本号',
     version,
@@ -140,6 +152,58 @@ function exportDialog() {
     b,
   );
 }
+// An old web project can pin an ID while still using the native long
+// parameter numbers. Offer a new identity before exporting with short IDs.
+function openProject(next) {
+  const { graph: g, options } = next;
+  const id = options.id;
+  const effect = options.effect_id ?? 'graph';
+  const legacyPorts =
+    !options.wgsl_ids &&
+    g.nodes?.some(
+      (n) =>
+        n.operation?.kind === 'wgsl' &&
+        n.operation.inputs?.some((p) => p.expose !== false && p.default != null),
+    );
+  if (
+    !id ||
+    g.nodes?.some((n) => n.operation?.kind === 'camera') ||
+    (!legacyPorts && id.length + 1 + effect.length <= 31)
+  ) {
+    app.load(next);
+    return;
+  }
+  const body = dialog('更新插件 ID'),
+    field = el('input'),
+    error = el('p');
+  field.placeholder = 'org.example.glow/graph';
+  error.style.color = '#ffb679';
+  const open = button('用新 ID 打开副本', () => {
+    try {
+      const [value, effectId = effect, ...rest] = field.value.trim().split('/');
+      if (!value || value === id || rest.length) throw Error('请填写一个新的插件 ID');
+      app.load({ graph: g, options: { ...options, id: value, effect_id: effectId } });
+      $('info').close();
+    } catch (e) {
+      error.textContent = e.message;
+    }
+  });
+  open.className = 'primary';
+  body.append(
+    el(
+      'p',
+      '',
+      legacyPorts
+        ? '这个工程尚未保存短参数编号。请为副本分配新 ID，让旧工程继续使用原来的插件。'
+        : '这个工程的插件 ID 过长。请给副本分配一个较短的 ID。',
+    ),
+    el('span', '', `原 ID · ${id}/${effect}`),
+    el('span', '', '新插件 ID/效果 ID · 合计最多 31 个 ASCII 字符'),
+    field,
+    error,
+    open,
+  );
+}
 function save() {
   const body = dialog('保存节点图'),
     { graph: g, options } = app.current;
@@ -155,8 +219,8 @@ function save() {
         (app.status().nativeOnly &&
           '网页使用 960 × 540 的默认摄影机。请将节点图保存为 .baegraph，在 BAE 增强版中绑定合成摄影机。') ||
         (g.format_version >= 4
-          ? `含 WGSL 节点的 v${g.format_version} 源图可用新版增强版桌面面板打开。原版 BAE 请安装导出的插件。`
-          : '节点图可在桌面增强版中打开。网页工程同时保留导出配置。'),
+          ? '桌面增强版可打开 .baegraph。需要更新插件时，请保存网页工程以保留参数编号。'
+          : '节点图可在桌面增强版中打开。网页工程同时保留导出配置和参数编号。'),
     ),
     button('保存 .baegraph', () => write(g.id + '.baegraph', g)),
     el('p'),
@@ -202,8 +266,7 @@ async function start() {
       const next = data.graph
         ? { graph: data.graph, options: data.options ?? {} }
         : { graph: data, options: {} };
-      core.compile(next.graph, next.options);
-      app.load(next);
+      openProject(next);
     } catch (e) {
       notify(e.message);
     } finally {

@@ -58,6 +58,12 @@ for (const name of Object.keys(templates)) {
     continue;
   }
   assert.equal(app.status().nativeOnly, false);
+  assert.match(app.status().matchName, /^[a-z0-9.-]+\/[a-z][a-z0-9_-]*$/);
+  assert.ok(app.status().matchName.length <= 31, name);
+  assert.ok(
+    app.status().wgslControls.every((p) => p.id >= 1 && p.id <= 9999999),
+    name,
+  );
   assert.ok((await call('plugin_export')).size > 500);
   assert.match(app.preview().shader, /fn evaluate/);
   assert.deepEqual(
@@ -135,6 +141,19 @@ assert.equal(
 );
 const pulse = await call('graph_template', { name: 'pulse-ports' });
 assert.equal(pulse.controlCount, 4);
+assert.equal(pulse.matchName, 'io.yukk1o.pulse/graph');
+assert.deepEqual(
+  pulse.wgslControls.map((p) => p.id),
+  [101, 102, 103, 104],
+);
+const originalProfile = (await call('graph_get')).options;
+assert.equal(originalProfile.wgsl_ids.length, 4);
+const invalidProfile = await call('profile_set', {
+  options: { id: 'org.example.far.too.long.for.aep' },
+});
+assert.match(invalidProfile.error, /31 ASCII/);
+assert.equal(invalidProfile.revision, pulse.revision);
+assert.deepEqual((await call('graph_get')).options, originalProfile);
 assert.doesNotMatch(app.preview().shader, /params\.p/);
 const request = { seconds: 1, output: { node: 'pulse', port: 'amount' }, divisor: 4 };
 assert.deepEqual(await call('graph_preview', request), { ...request, png: 'mock' });
@@ -190,7 +209,33 @@ assert.equal(app.preview(['pulse', 'light']).values[10][0], 0.75);
 await call('wgsl_set', patch);
 assert.equal(app.status().controlCount, 4);
 assert.equal((await call('graph_undo')).controlCount, 5);
+assert.equal(updated.wgslControls[4].id, 105);
+await call('wgsl_set', patch);
+const withRetired = (await call('graph_get')).options.wgsl_ids;
+assert.equal(withRetired.find((p) => p.port === 'gain').id, 105);
+const changed = await call('profile_set', { options: { id: 'org.demo.glow', version: '1.1.0' } });
+assert.equal(changed.matchName, 'org.demo.glow/graph');
+assert.equal(
+  (await call('profile_set', { options: { version: '1.2.0' } })).matchName,
+  changed.matchName,
+);
+const saved = await call('graph_get');
+assert.deepEqual(saved.options.wgsl_ids, withRetired);
+app.load(JSON.parse(JSON.stringify({ graph: saved.graph, options: saved.options })));
+const inserted = await call('wgsl_set', {
+  ...patch,
+  inputs: [{ key: 'alpha', type: 'float', default: 0.5 }, ...inputs],
+});
+assert.equal(inserted.wgslControls[0].id, 106);
+assert.deepEqual(inserted.wgslControls.slice(1), pulse.wgslControls);
+assert.equal((await call('graph_undo')).controlCount, 4);
+assert.deepEqual((await call('graph_get')).options.wgsl_ids, withRetired);
 const prism = await call('graph_template', { name: 'prism-dial' });
+assert.equal(prism.matchName, 'io.yukk1o.prism/graph');
+assert.deepEqual(
+  prism.wgslControls.map((p) => p.id),
+  [101, 102, 103, 104],
+);
 assert.deepEqual(
   prism.wgslControls.map((p) => p.control),
   ['angle', 'checkbox', 'popup', 'slider'],

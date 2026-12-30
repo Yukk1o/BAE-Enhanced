@@ -55,6 +55,8 @@ class Client:
         result = self.send('tools/call', dict(name=tool, arguments=kwargs))
         if result.get('isError'):
             raise RuntimeError(result['content'][0]['text'])
+        if tool == 'stage_describe':
+            return result['content'][0]['text']
         if tool == 'render_frame':
             png = next(i for i in result['content'] if i['type'] == 'image')
             return Image.open(io.BytesIO(base64.b64decode(png['data']))).convert('RGBA')

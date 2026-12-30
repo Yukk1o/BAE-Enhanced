@@ -13,7 +13,6 @@ export function editor(core, initial, changed) {
     return problem ? { problem } : { source: core.compile(next.graph, next.options) };
   }
   function commit(next, mode = 'edit', label = '') {
-    if (mode === 'load') core.compile(next.graph, next.options);
     const checked = inspect(next);
     if (mode === 'load' && checked.problem) throw Error(checked.problem);
     if (project) {
@@ -24,7 +23,10 @@ export function editor(core, initial, changed) {
       }
       if (!['undo', 'redo'].includes(mode)) future.length = 0;
     }
-    project = next;
+    // Keep the plugin's disk IDs in the web project, separate from the
+    // native graph. A retired or temporarily wired port keeps its number.
+    const ids = checked.source?.wgslIds;
+    project = ids?.length ? { ...next, options: { ...next.options, wgsl_ids: ids } } : next;
     source = checked.source;
     issue = checked.problem;
     revision++;
@@ -79,8 +81,10 @@ export function editor(core, initial, changed) {
         break;
       case 'profile_set':
         if (source?.nativeOnly) throw Error('实时摄影机需要 BAE 增强版，请保存 .baegraph');
-        core.compile(g, params.options);
-        draft.options = params.options;
+        if (!params.options || typeof params.options !== 'object' || Array.isArray(params.options))
+          throw Error('请提供导出配置对象');
+        draft.options = { ...draft.options, ...structuredClone(params.options) };
+        core.compile(g, draft.options);
         break;
       case 'rename':
         g.name = params.name;

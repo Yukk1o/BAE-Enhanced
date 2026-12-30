@@ -1,0 +1,10 @@
+{
+  "id": "io.yukk1o.prism",
+  "version": "0.2.0",
+  "wgsl_ids": [
+    {"node": "pulse", "port": "angle", "id": 101},
+    {"node": "pulse", "port": "flip", "id": 102},
+    {"node": "pulse", "port": "bands", "id": 103},
+    {"node": "pulse", "port": "rate", "id": 104}
+  ]
+}

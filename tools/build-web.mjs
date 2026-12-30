@@ -22,6 +22,8 @@ for (const name of [
   'aurora.baegraph',
   'published-gradient.baegraph',
   'time-mix.export.json',
+  'prism-dial.export.json',
+  'pulse-ports.export.json',
 ]) {
   copyFileSync(join('examples', name), join(output, 'graphs', name));
 }

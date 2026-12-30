@@ -7,6 +7,8 @@ from pathlib import Path
 import shutil
 import subprocess
 import tempfile
+import tomllib
+import zipfile
 
 from PIL import ImageChops
 
@@ -117,6 +119,39 @@ def author(exe, env, path, graph, ports, plugin=None, attrs=None):
     return attrs, frames
 
 
+def check_aep(exe, env, path, match, attrs, expected):
+    """Measure BAE's own .aep writer and reader with the plug-in actually loaded."""
+    comp = '/comps/' + path.stem
+    saved = path.with_suffix('.aep')
+
+    def check(call):
+        desc = call('stage_describe', root=comp, detail='full', max_chars=60000)
+        if f'match_name: "{match}"' not in desc:
+            raise AssertionError(f'{path.stem}: missing effect {match}')
+        for port, attr in attrs.items():
+            marker = f'{attr}: 4 keys f0..f144'
+            if port == 'rate':
+                marker += ' expr "value + 0.35'
+            if desc.count(marker) != 1:
+                raise AssertionError(f'{path.stem}: missing or duplicated animation on {port}')
+
+    with host(exe, env, path, False, reopen=True) as call:
+        check(call)
+        call('script_run', active_comp=comp,
+             source='app.project.save(new File(' + json.dumps(saved.as_posix()) + '));')
+    if not saved.is_file():
+        raise AssertionError('Missing saved .aep')
+    with host(exe, env, saved, False, reopen=True) as call:
+        check(call)
+        for frame, scale in SAMPLES:
+            restored = call('render_frame', comp=comp, frame=frame, scale=scale)
+            diff = delta(expected[str(frame)], restored)
+            print(path.stem, '.aep', frame, restored.size, diff)
+            if max(diff[:3]) > 1 or diff[3] != 0:
+                raise AssertionError(f'{path.stem} frame {frame}: .aep RGBA mismatch')
+    return saved
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ['compiler', 'bae', 'enhanced']:
@@ -133,19 +168,29 @@ def main():
             title = name.title().replace('-', '')
             package = root / (title + '.baeplugin')
             command = [args.compiler, 'export', graph, '-o', package, '--bae', args.bae,
-                       '--id', 'com.yukk1o.' + title.lower()]
+                       '--profile', ROOT / 'examples' / (name + '.export.json')]
             plugin = subprocess.check_output(command, env=env, encoding='utf8', timeout=120).split(' -> ', 1)[0]
             subprocess.run([args.bae, 'plugin', 'install', package, '--json'], env=env,
                            check=True, stdout=subprocess.DEVNULL, timeout=120)
             a, b = root / (title + '.bae'), root / (title + 'Plugin.bae')
             attrs, expected = author(args.enhanced, native, a, graph, ports)
-            _, actual = author(args.bae, env, b, graph, ports, plugin, attrs)
+            # Native projects and standalone plugins have distinct persistent IDs.
+            with zipfile.ZipFile(package) as archive:
+                manifest = tomllib.loads(archive.read('bae-plugin.toml').decode('utf8'))
+            params = manifest['effect'][0]['param']
+            if len(plugin) > 31 or not all(1 <= p['id'] <= 9_999_999 for p in params):
+                raise AssertionError('Effect or parameter ID is unsafe for .aep')
+            published = {port: f"param:{p['id']:04d}" for port, p in zip(ports, params, strict=True)}
+            if len(set(published.values())) != len(attrs):
+                raise AssertionError('Exported an incomplete control map')
+            _, actual = author(args.bae, env, b, graph, ports, plugin, published)
             for key, ref in expected.items():
                 diff = delta(ref, actual[key])
                 print(title, key, ref.size, diff)
                 if max(diff[:3]) > 1 or diff[3] != 0:
                     raise AssertionError(f'{title} {key}: RGBA mismatch')
-            files.extend([graph, package, a, b])
+            saved = check_aep(args.bae, env, b, plugin, published, actual)
+            files.extend([graph, package, a, b, saved])
             for frame, scale in SAMPLES:
                 if scale == 1:
                     stills[f'{title}-{frame:03d}.png'] = expected[str(frame)]

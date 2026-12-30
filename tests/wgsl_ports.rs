@@ -49,7 +49,21 @@ fn host_controls_follow_each_compilation_not_the_display_order() {
     for bytes in [GRAPH, PRISM_DIAL] {
         let mut g: Value = serde_json::from_slice(bytes).unwrap();
         let expected = plugin(&g).unwrap();
-        let keys = ids(&expected);
+        let keys: std::collections::BTreeMap<_, _> = expected
+            .wgsl_controls
+            .iter()
+            .map(|p| {
+                (
+                    p["port"].as_str().unwrap(),
+                    p["native_id"].as_u64().unwrap(),
+                )
+            })
+            .collect();
+        assert!(
+            ids(&expected)
+                .values()
+                .all(|id| (1..=9_999_999).contains(id))
+        );
         g["nodes"][0]["operation"]["inputs"]
             .as_array_mut()
             .unwrap()
@@ -93,7 +107,8 @@ fn wires_replace_defaults_and_required_inputs_need_a_source() {
     assert_eq!(wired_native.controls.len(), 3);
     assert!(wired_native.controls.iter().all(|c| c.input.key != "rate"));
     let mut conflict = g.clone();
-    conflict["nodes"][0]["operation"]["inputs"][1]["id"] = json!(ids(&saved)["rate"]);
+    conflict["nodes"][0]["operation"]["inputs"][1]["id"] =
+        saved.wgsl_controls[0]["native_id"].clone();
     assert!(compile(&serde_json::to_vec(&conflict).unwrap()).is_none());
     assert!(
         !wired
@@ -101,7 +116,12 @@ fn wires_replace_defaults_and_required_inputs_need_a_source() {
             .contains(&format!("params.p{}", ids(&saved)["rate"]))
     );
     g["nodes"][0]["operation"]["inputs"][0] = json!({"key":"rate","type":"float"});
-    assert_eq!(plugin(&g).unwrap().shader, wired.shader);
+    assert_eq!(
+        export(&serde_json::to_vec(&g).unwrap(), &saved.profile)
+            .unwrap()
+            .shader,
+        wired.shader
+    );
     g["nodes"].as_array_mut().unwrap().pop();
     g["connections"].as_array_mut().unwrap().pop();
     assert!(plugin(&g).is_err());
@@ -180,4 +200,50 @@ fn scalar_controls_match_the_bae_shader_abi() {
     }
     g["nodes"][0]["operation"]["outputs"][1]["expression"] = json!("1.0 +\n  missing");
     assert!(plugin(&g).unwrap_err().contains("'amount': 2:3:"));
+}
+
+#[test]
+fn saved_ids_survive_port_insertion_hiding_retirement_and_reordering() {
+    let mut g = graph();
+    let original = plugin(&g).unwrap();
+    let before = ids(&original);
+    assert_eq!(before.len(), 4);
+    let inputs = g["nodes"][0]["operation"]["inputs"].as_array_mut().unwrap();
+    inputs.reverse();
+    inputs.insert(0, json!({"key":"alpha","type":"float","default":0.25}));
+    let expanded = export(&serde_json::to_vec(&g).unwrap(), &original.profile).unwrap();
+    let second = ids(&expanded);
+    for (port, id) in before {
+        assert_eq!(second[port], id);
+    }
+    let retired = second["alpha"];
+    g["nodes"][0]["operation"]["inputs"][0]["key"] = json!("beta");
+    g["nodes"][0]["operation"]["inputs"][1]["expose"] = json!(false);
+    let changed = export(&serde_json::to_vec(&g).unwrap(), &expanded.profile).unwrap();
+    assert_ne!(ids(&changed)["beta"], retired);
+    assert_eq!(changed.profile.wgsl_ids.len(), 6);
+    let mut opts = changed.profile;
+    opts.wgsl_ids[0].id = opts.wgsl_ids[1].id;
+    assert!(
+        export(GRAPH, &opts)
+            .unwrap_err()
+            .contains("duplicate control id")
+    );
+}
+
+#[test]
+fn explicit_native_numbers_are_never_truncated_in_an_export() {
+    let mut g = graph();
+    let inputs = g["nodes"][0]["operation"]["inputs"].as_array_mut().unwrap();
+    inputs[0]["id"] = json!(1_000_000_009);
+    inputs[1]["id"] = json!(1_000_000_008);
+    inputs[2]["id"] = json!(9_999_999);
+    let a = plugin(&g).unwrap();
+    assert_eq!(ids(&a)["phase"], 9_999_999);
+    assert_ne!(ids(&a)["rate"], ids(&a)["center"]);
+    assert!(ids(&a).values().all(|i| (1..=9_999_999).contains(i)));
+    assert_eq!(a.wgsl_controls[0]["native_id"], 1_000_000_009);
+    let mut profile = a.profile;
+    profile.wgsl_ids[0].id = 10_000_000;
+    assert!(export(GRAPH, &profile).unwrap_err().contains("9999999"));
 }

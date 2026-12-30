@@ -45,6 +45,29 @@ target/release/bae-graph source assets/node-graphs/wave.baegraph -o Wave
 bae plugin check Wave
 ```
 
+### 保留动画参数的编号
+
+同一效果更新后，旧工程要靠插件 ID、效果 ID 和参数编号找回关键帧。请把导出配置和节点图一起保存。网页中选择「保存网页工程 .json」即可保留两者，单独的 `.baegraph` 只保存原生节点图。
+
+命令行首次导出时，先生成一份配置。下面用「脉冲光环」制作自己的效果。
+
+```sh
+bae-graph profile examples/pulse-ports.baegraph --id org.example.glow --version 1.0.0 -o glow-v1.json
+bae-graph export examples/pulse-ports.baegraph --profile glow-v1.json -o Glow.baeplugin
+```
+
+增加端口后，用上一版配置生成新配置。旧文件会保留。
+
+```sh
+bae-graph profile examples/pulse-ports.baegraph --profile glow-v1.json --version 1.1.0 -o glow-v2.json
+bae-graph export examples/pulse-ports.baegraph --profile glow-v2.json -o Glow-v2.baeplugin
+```
+
+- 为兼容 BAE 的 `.aep` 读写，`插件 ID/效果 ID` 合计最多 31 个 ASCII 字符，包含斜杠。手填的 ID 超长时，导出器会提示修改。
+- `wgsl_ids` 按节点 ID 和端口键名保存插件参数编号。编号为 1 到 9999999 的整数。新编号从 101 开始分配，跳过已占用的编号。接线、隐藏或删除控件后请保留旧记录，避免旧动画绑定到新控件。
+- 改显示名、排序或默认值可继续用原配置。改键名时请同步修改配置里的对应键名，保留原编号和控件类型。旧导出器生成的长编号不会自动转换已有工程。更换编号时请另取插件 ID，旧工程继续使用旧插件。
+- 「棱镜旋钮」和「脉冲光环」的示例配置分别见 [prism-dial.export.json](../examples/prism-dial.export.json) 和 [pulse-ports.export.json](../examples/pulse-ports.export.json)。做自己的插件时请换用自己的 ID。
+
 ### 为常量设置效果控件
 
 已公开的渐变参数和[未接线的 WGSL 公开输入](controls.md#哪些端口会出现)会自动导出。其他常量默认固定。可用[时间混色配置](../examples/time-mix.export.json)给颜色和浮点常量指定参数。配置里的 `node` 指向节点 ID，`id` 是工程保存的参数编号。浮点参数需要 `range`，`multiplier` 为 `true` 时控件默认值为 1，按倍率调整原常量。

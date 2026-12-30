@@ -65,7 +65,7 @@ fn dispatch(bytes: &[u8]) -> Result<Value, String> {
         Request::Compile { graph, options } => {
             let source = export(graph.as_bytes(), &options)?;
             Ok(
-                json!({"matchName":source.match_name,"manifest":source.manifest,"shader":source.shader,"locale":source.locale_zh,"controlCount":source.control_count,"wgslControls":source.wgsl_controls}),
+                json!({"matchName":source.match_name,"wgslIds":source.profile.wgsl_ids,"manifest":source.manifest,"shader":source.shader,"locale":source.locale_zh,"controlCount":source.control_count,"wgslControls":source.wgsl_controls}),
             )
         }
     }

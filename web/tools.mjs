@@ -96,7 +96,7 @@ export function tools(editor, preview, download) {
   );
   tool(
     'graph_validate',
-    'Check the current graph. Returns controlCount and wgslControls with stable BAE IDs for valid graphs.',
+    'Check the graph. On exportable graphs wgslControls.id is the plugin disk ID, native_id belongs to the desktop graph. Keep the options.wgsl_ids map from graph_get for later edits.',
     {},
     editor.status,
     [],
@@ -133,7 +133,7 @@ export function tools(editor, preview, download) {
     ],
     [
       'wgsl_set',
-      'Replace all named ports of a WGSL node atomically. Keep keys for existing wires. Each output is one typed expression using input keys, uv:vec2f or time:f32, no statements or output references. Unwired defaults become BAE controls unless expose:false. Omit default for required wires. mat4 inputs must be connected with no default, exposure or id. Use matrix * vec4f(world,1.0) or matrix[0].xyz. Float range is [min,max], color is RGBA 0..1. Keep node and input keys stable or specify a unique integer id. Use node_set to change one default.',
+      'Replace all named ports of a WGSL node atomically. Keep keys for existing wires. Each output is one typed expression using input keys, uv:vec2f or time:f32, no statements or output references. Unwired defaults become BAE controls unless expose:false. Omit default for required wires. mat4 inputs must be connected with no default, exposure or id. Use matrix * vec4f(world,1.0) or matrix[0].xyz. Float range is [min,max], color is RGBA 0..1. Keep node and input keys stable. Input id is the native ID. Preserve options.wgsl_ids for plugin updates. Use node_set to change one default.',
       { id: str, inputs, outputs },
     ],
     [
@@ -160,7 +160,7 @@ export function tools(editor, preview, download) {
     ],
     [
       'profile_set',
-      'Set export options. Example {"id":"com.example.demo","version":"1.0.0","controls":[{"node":"rate","id":6,"name":"速度","english_name":"Speed","range":[0,10],"multiplier":true}]}',
+      'Update export options. Plugin ID, slash and effect ID must fit in 31 ASCII characters. Use disk IDs 1–9999999. Omitted fields are preserved, including wgsl_ids. To clear manual controls pass controls:[]. Example {"id":"com.example.demo","version":"1.0.0","controls":[{"node":"rate","id":6,"name":"速度","english_name":"Speed","range":[0,10],"multiplier":true}]}',
       { options: { type: 'object' } },
     ],
   ])

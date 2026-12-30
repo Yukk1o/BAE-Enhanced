@@ -1,21 +1,22 @@
 //! Export a validated graph to a standalone BAE API 1.0 effect. This module
 //! does not need a filesystem, a BAE installation or a graphics device.
 use crate::{Control, Operation, Type, WgslControl, build_at, parse, wgsl};
-use serde::Deserialize;
-use std::collections::{HashMap, HashSet};
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt::Write;
 
-#[derive(Default, Deserialize)]
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Options {
     pub id: Option<String>,
     pub effect_id: Option<String>,
     pub version: Option<String>,
     pub controls: Vec<Binding>,
+    pub wgsl_ids: Vec<PortId>,
 }
 
 /// Explicit disk IDs keep animated controls stable when nodes are reordered.
-#[derive(Deserialize)]
+#[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Binding {
     pub node: String,
@@ -27,8 +28,78 @@ pub struct Binding {
     pub multiplier: bool,
 }
 
+/// The profile is the plugin's persistent identity map. Desktop graphs keep their
+/// native parameter IDs. Even disconnected and retired ports reserve their numbers.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PortId {
+    pub node: String,
+    pub port: String,
+    pub id: u32,
+}
+
+type PortIds = BTreeMap<(String, String), u32>;
+
+fn parameter_ids(
+    doc: &crate::Document,
+    options: &Options,
+    gradient: bool,
+) -> Result<PortIds, String> {
+    let mut ids = PortIds::new();
+    let mut used = HashSet::new();
+    let mut reserve = |id: u32| {
+        if !(1..=MAX_DISK_ID).contains(&id) || (gradient && id <= 5) || !used.insert(id) {
+            return Err(format!(
+                "invalid, reserved or duplicate control id {id} (expected 1..={MAX_DISK_ID} for .aep)"
+            ));
+        }
+        Ok(())
+    };
+    for binding in &options.controls {
+        reserve(binding.id)?;
+    }
+    for binding in &options.wgsl_ids {
+        let key = (binding.node.clone(), binding.port.clone());
+        if !crate::valid_id(&binding.node)
+            || !crate::valid_id(&binding.port)
+            || ids.insert(key, binding.id).is_some()
+        {
+            return Err(format!(
+                "invalid or duplicate WGSL binding {}.{}",
+                binding.node, binding.port
+            ));
+        }
+        reserve(binding.id)?;
+    }
+    for node in &doc.nodes {
+        let Operation::Wgsl { inputs, .. } = &node.operation else {
+            continue;
+        };
+        for input in inputs.iter().filter(|p| p.public()) {
+            let key = (node.id.clone(), input.key.clone());
+            if ids.contains_key(&key) {
+                continue;
+            }
+            // Honour explicit short numbers in the graph. Larger numbers are
+            // native identities only and get fresh plugin numbers, never prefixes.
+            let id = input.id.filter(|n| *n <= MAX_DISK_ID).unwrap_or(0);
+            if id != 0 {
+                reserve(id)?;
+            }
+            ids.insert(key, id);
+        }
+    }
+    let mut vacant = (101..=MAX_DISK_ID).filter(|n| !used.contains(n));
+    for id in ids.values_mut().filter(|n| **n == 0) {
+        *id = vacant.next().ok_or("no free .aep parameter ID")?;
+    }
+    Ok(ids)
+}
+
 #[derive(Debug)]
 pub struct Source {
+    /// Retain this profile for later exports of the same effect.
+    pub profile: Options,
     pub match_name: String,
     pub manifest: String,
     pub shader: String,
@@ -54,27 +125,37 @@ fn quoted(name: &str) -> Result<String, String> {
     serde_json::to_string(name).map_err(|e| e.to_string())
 }
 
-fn identifiers(graph_id: &str, options: &Options) -> Result<(String, String, String), String> {
+const MAX_MATCH_NAME: usize = 31;
+const MAX_DISK_ID: u32 = 9_999_999;
+
+fn identifiers(
+    graph_id: &str,
+    options: &Options,
+    wgsl: bool,
+) -> Result<(String, String, String), String> {
+    let effect = options.effect_id.as_deref().unwrap_or("graph");
     let id = options.id.clone().unwrap_or_else(|| {
-        // Keep common ids readable. Escape punctuation and uppercase without
-        // conflating distinct document ids such as a_b and a-b.
+        // Keep existing short non-WGSL names. Compiled WGSL ports use a
+        // separate namespace so old projects never bind to the new disk IDs.
         if graph_id.split('_').all(|part| {
             !part.is_empty()
                 && part
                     .bytes()
                     .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
         }) {
-            return format!("local.baegraph.{}", graph_id.replace('_', "."));
-        }
-        let mut id = String::from("local.baegraph-x.g");
-        for byte in graph_id.bytes() {
-            if byte.is_ascii_lowercase() || byte.is_ascii_digit() {
-                id.push(byte as char);
-            } else {
-                write!(id, "-{byte:02x}").unwrap();
+            let prefix = if wgsl { "local.fx" } else { "local.baegraph" };
+            let name = format!("{prefix}.{}", graph_id.replace('_', "."));
+            if name.len() + 1 + effect.len() <= MAX_MATCH_NAME {
+                return name;
             }
         }
-        id
+        // A compact, case-sensitive local *plugin* identity. Never truncate
+        // two long graph IDs to a common prefix. Public IDs are author-supplied.
+        let key = graph_id.bytes().fold(0xcbf29ce484222325u64, |hash, b| {
+            (hash ^ u64::from(b)).wrapping_mul(0x100000001b3)
+        });
+        let kind = if wgsl { 'w' } else { 'g' };
+        format!("local.{kind}{key:016x}")
     });
     if id.len() > 128
         || !id.contains('.')
@@ -89,7 +170,6 @@ fn identifiers(graph_id: &str, options: &Options) -> Result<(String, String, Str
     {
         return Err("invalid plugin id, specify --id com.example.effect".into());
     }
-    let effect = options.effect_id.as_deref().unwrap_or("graph");
     if effect.len() > 64
         || !effect
             .as_bytes()
@@ -100,6 +180,11 @@ fn identifiers(graph_id: &str, options: &Options) -> Result<(String, String, Str
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b"_-".contains(&b))
     {
         return Err("invalid effect_id".into());
+    }
+    if id.len() + effect.len() + 1 > MAX_MATCH_NAME {
+        return Err(format!(
+            "plugin_id/effect_id must fit in {MAX_MATCH_NAME} ASCII characters for .aep, choose a shorter ID"
+        ));
     }
     let version = options.version.as_deref().unwrap_or("0.1.0");
     if version.split('.').count() != 3
@@ -186,7 +271,8 @@ pub fn export(bytes: &[u8], options: &Options) -> Result<Source, String> {
     if program.plan.camera {
         return Err("Live composition camera data requires BAE Enhanced. Stock BAE WGSL plugins cannot read the camera. Save this graph as .baegraph.".into());
     }
-    let (id, effect, version) = identifiers(&doc.id, options)?;
+    let disk_ids = parameter_ids(&doc, options, program.plan.gradient.is_some())?;
+    let (id, effect, version) = identifiers(&doc.id, options, !disk_ids.is_empty())?;
     let en = quoted(if doc.english_name.is_empty() {
         &doc.name
     } else {
@@ -207,6 +293,20 @@ pub fn export(bytes: &[u8], options: &Options) -> Result<Source, String> {
         ("generator", "Generate")
     };
     let mut source = Source {
+        profile: Options {
+            id: Some(id.clone()),
+            effect_id: Some(effect.clone()),
+            version: Some(version.clone()),
+            controls: options.controls.clone(),
+            wgsl_ids: disk_ids
+                .iter()
+                .map(|((node, port), &id)| PortId {
+                    node: node.clone(),
+                    port: port.clone(),
+                    id,
+                })
+                .collect(),
+        },
         wgsl_controls: vec![],
         control_count: 0,
         match_name: format!("{id}/{effect}"),
@@ -263,15 +363,8 @@ fn graph_sample(p:vec2f)->vec4f {
         source.gradient(&doc, g)?;
     }
     let mut bindings = HashMap::new();
-    let mut ids = HashSet::new();
     for control in &options.controls {
         let id = control.id;
-        if !(1..=i32::MAX as u32).contains(&id)
-            || !ids.insert(id)
-            || (program.plan.gradient.is_some() && id <= 5)
-        {
-            return Err(format!("invalid, reserved or duplicate control id {id}"));
-        }
         let index = doc
             .nodes
             .iter()
@@ -305,7 +398,7 @@ fn graph_sample(p:vec2f)->vec4f {
     }
     for parameter in &program.controls {
         let port = &parameter.input;
-        let id = parameter.id;
+        let id = disk_ids[&(parameter.node.clone(), port.key.clone())];
         let index = parameter.step;
         let (v, ty) = (parameter.default, port.ty);
         let control = port.control.unwrap_or_default();
@@ -355,7 +448,7 @@ fn graph_sample(p:vec2f)->vec4f {
         };
         bindings.insert(index, expr);
         source.wgsl_controls.push(serde_json::json!({
-            "node": parameter.node, "port": port.key, "id": id, "type": ty,
+            "node": parameter.node, "port": port.key, "id": id, "native_id": parameter.id, "type": ty,
             "name": zh, "english_name": en, "default": port.default,
             "control": if ty==Type::Float {Some(control)} else {None},
         }));
