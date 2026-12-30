@@ -6,6 +6,8 @@ from pathlib import Path
 import subprocess
 import tempfile
 
+from PIL import Image
+
 from compare_controls import TICKS, delta, host
 from effect_nodes import FRAMES, frame, particles, save
 
@@ -70,6 +72,28 @@ def compare(a, b, tolerance=0):
     diff = delta(a, b)
     assert max(diff) <= tolerance, diff
     return diff
+
+
+def exchange_samples(call, comp, fx):
+    # Exercise both ends of the animation, including a frame beyond the last key.
+    # An opaque solid cannot reveal the checkbox state from pixels alone.
+    frames = [10, 58]
+    check(call, fx, {SHAPE: [2, 5], SWITCH: [True, True]}, frames=frames)
+    return {n: call('render_frame', comp=comp, frame=n, scale=1) for n in frames}
+
+
+def project_depth(call, comp):
+    return call('script_run', active_comp=comp, source='app.project.bitsPerChannel;')['result']
+
+
+def exchange_deltas(folder, linked, direct):
+    results = {}
+    for n in (10, 36, 58):
+        name = 'linked.png' if n == 36 else f'frame-{n}.png'
+        with Image.open(folder / name) as native:
+            results[n] = dict(aep_delta=compare(linked[n], direct[n], tolerance=1),
+                              round_trip=compare(native, linked[n], tolerance=1))
+    return results
 
 
 def create(call, project):
@@ -165,19 +189,22 @@ def main():
         env = dict(os.environ, BAE_HOME=tmp, BAE_AEX_ONLY_PLUGIN_PATH='1')
         with host(exe, env, project, True) as call:
             sample = create(call, project)
+            depth = project_depth(call, sample[0])
         print('Typed values, animation, matching controls and separators passed')
         with host(exe, env, project, True, reopen=True) as call:
             reopen(call, sample, direct)
         with host(exe, env, project, True, reopen=True) as call:
             copy_layer(call, sample, folder / 'Color-Copy.bae')
         print('Copy, reopen, undo, redo, disconnect and direct render passed')
-        comp, _, fx, _, _, linked = sample
+        comp, _, fx, _, _, _ = sample
         images = []
         for source in (project, direct):
             aep = source.with_suffix('.aep')
             subprocess.run([exe, '--safe-mode', 'export-aep', source, '--out', aep],
                            env=env, check=True, timeout=120)
             with host(exe, env, aep, True, reopen=True) as call:
+                actual = project_depth(call, comp)
+                assert actual == depth, (source.name, depth, actual)
                 check_animation(call, fx, EDITED, tolerance=1 / 255 + 1e-5)
                 if source == project:
                     code = '''var g=app.project.activeItem.layer("Sparks").property("ADBE Effect Parade");
@@ -185,14 +212,13 @@ def main():
                         names;'''
                     names = call('script_run', active_comp=comp, source=code)['result']
                     assert names == ['CC Particle Systems II', *SOURCE_MATCHES], names
-                images.append(frame(call, comp, source.with_suffix('.aep.png')))
-        aep_delta = compare(*images, tolerance=1)
-        round_trip = compare(linked, images[0], tolerance=1)
-        print('Plain AEP readback in BAE, max differences', aep_delta)
-        print('Native project vs exported AEP, max differences', round_trip)
+                mid = frame(call, comp, source.with_suffix('.aep.png'))
+                images.append({36: mid, **exchange_samples(call, comp, fx)})
+        exchange = exchange_deltas(folder, *images)
+        print('Plain AEP vs direct keys and native vs plain AEP in BAE', exchange)
         print('After Effects and dedicated AEX not tested')
         evidence = dict(frames=FRAMES, midpoints=[12, 36], original=ORIGINAL, edited=EDITED,
-                        aep_delta=aep_delta, round_trip=round_trip)
+                        depth=depth, exchange=exchange, **exchange[36])
         (folder / 'checks.json').write_text(json.dumps(evidence, indent=2) + '\n', encoding='utf8')
 
 

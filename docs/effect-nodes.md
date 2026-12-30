@@ -35,9 +35,9 @@
 
 `.bae` 工程保留布局、封装、端口顺序、连接和关键帧。复制整个图层后，副本使用自己的控制器。明确取自其他图层的属性仍指向原来源。[滤镜源文件](../examples/effect-tint.baegraph)可单独编辑，完整的宿主连接保存在工程里。
 
-普通 AEP 通过内置表达式控制传递动画。节点创建的菜单在导出副本里用滑块表示，按原菜单从 1 开始的编号选择。输入小数、越界值或分隔项编号时，目标读取当前帧的原动画。请保留 `.bae` 源工程，以便继续编辑菜单和接线。
+普通 AEP 通过内置表达式控制传递动画。节点创建的菜单在导出副本里用滑块表示，按原菜单从 1 开始的编号选择。输入小数、越界值或分隔项编号时，目标读取当前帧的原动画。未改过位深的 BAE 工程按默认 16 位导出，手动选过的位深保留。请保留 `.bae` 源工程，以便继续编辑菜单和接线。
 
-普通菜单示例已在 [After Effects 26.0 实测](https://github.com/Yukk1o/BAE-Enhanced/discussions/3#discussioncomment-20922979)，打开时无须加载增强插件。颜色与开关工程、混合画布和 WGSL 实时渲染尚未在 AE 验证。
+[菜单](https://github.com/Yukk1o/BAE-Enhanced/discussions/3#discussioncomment-20922979)和[颜色与开关](https://github.com/Yukk1o/BAE-Enhanced/discussions/3#discussioncomment-20923604)普通 AEP 示例已在 After Effects 26.0 实测，打开时无须加载增强插件。比较画面时先核对两份工程的位深。混合画布和 WGSL 实时渲染尚未在 AE 验证。
 
 第三方效果需要自行安装与授权。Mir 已在 BAE 验证数值联动。Particular 与这套混合画布的联动未验证。
 
@@ -62,6 +62,7 @@
 ```powershell
 python tests/effect_nodes.py --enhanced ./bae.exe --out ./effect-node-check
 python tests/effect_controls.py --enhanced ./bae.exe --out ./effect-control-check
+python tests/aep_project_depth.py --enhanced ./bae.exe --project ./effect-control-check/Color-Controls.bae --out ./depth-check
 python tests/menu_exchange.py --enhanced ./bae.exe --out ./menu-exchange-check
 python tests/node_canvas.py --enhanced ./bae.exe --out ./canvas-check
 python tests/effect_tint.py --enhanced ./bae.exe --out ./tint-check
@@ -70,6 +71,8 @@ python tests/graph_resolution.py --enhanced ./bae.exe --out ./resolution-check
 ```
 
 第一个示例 `EffectNodes.bae` 演示发射率和速度偏移。[第二个脚本](../tests/effect_controls.py)生成 `Color-Controls.bae`，演示颜色、开关和粒子类型。拖到第 10、36、58 帧查看星芒、球体和柔光点。两个脚本都生成普通 AEP 和直接关键帧对照。AE 实现与验收进度见[实现记录](aex/effects.md#8-颜色开关和菜单控制)。
+
+[位深测试](../tests/aep_project_depth.py)从 `Color-Controls.bae` 另存测试副本，核对默认精度、显式 8、16、32 位和只修改其他项目设置时的 AEP 文件头与重开结果。两端对照时先确认[工程位深](aex/effects.md#9-普通-aep-的工程位深)相同。
 
 [菜单交换脚本](../tests/menu_exchange.py)生成 `Menu-Exchange.aep`，在 BAE 中重开文件，检查实际写入的控件、有效的菜单编号以及无效值回退。
 

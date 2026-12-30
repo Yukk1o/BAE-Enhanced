@@ -7,7 +7,7 @@ import subprocess
 import tempfile
 
 from compare_controls import TICKS, delta, host
-from effect_controls import ORIGINAL, SHAPE, animate, attr, read
+from effect_controls import ORIGINAL, SHAPE, animate, attr, project_depth, read
 from effect_nodes import FRAMES, particles, save
 
 PROBES = [0, 12, 24, 36, 48]
@@ -53,6 +53,7 @@ def main():
         env = dict(os.environ, BAE_HOME=tmp, BAE_AEX_ONLY_PLUGIN_PATH='1')
         with host(exe, env, project, True) as call:
             comp, layer, effect = particles(call, parameters={19: .27, 20: .03})
+            result['depth'] = project_depth(call, comp)
             animate(call, effect, SHAPE, SHAPE, VALID)
             save(call, comp, direct)
             animate(call, effect, SHAPE, SHAPE, ORIGINAL[SHAPE])
@@ -70,6 +71,7 @@ def main():
         references = {}
         for file, levels in [(direct, VALID), (fallback, ORIGINAL[SHAPE])]:
             with host(exe, env, file.with_suffix('.aep'), True, reopen=True) as call:
+                assert project_depth(call, comp) == result['depth']
                 assert len(call('prim_get', path=layer + '/effects')['children']) == 1
                 assert values(call, effect, SHAPE) == steps(levels)
                 references[file] = pictures(call, comp)
@@ -77,6 +79,7 @@ def main():
             references[direct], references[fallback], strict=True
         )), 'The two references must be visually distinct'
         with host(exe, env, aep, True, reopen=True) as call:
+            assert project_depth(call, comp) == result['depth']
             parent = layer + '/effects'
             children = call('prim_get', path=parent)['children']
             assert len(children) == 2
