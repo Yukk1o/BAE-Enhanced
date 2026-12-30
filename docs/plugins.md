@@ -26,6 +26,8 @@ bae plugin install TimeMix.baeplugin
 
 ## 导出节点图
 
+含「合成摄影机」的图依赖实时合成数据，网页和命令行会阻止导出。要在原版中跟随镜头，可用[摄影机跟随光环和表达式](camera.md#用摄影机控制光环)。
+
 在仓库根目录使用 Rust 工具链构建 `bae-graph`。下面的示例把[可调渐变](../examples/published-gradient.baegraph)的两种颜色、两个位置和衰减值导出为原版效果控件。
 
 ```sh
