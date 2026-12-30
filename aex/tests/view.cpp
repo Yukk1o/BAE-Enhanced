@@ -169,6 +169,11 @@ void mode_buttons() {
     CHECK(click(L"Velocity") == Mode::offset);
     CHECK(listener.calls == 2);
     CHECK(DestroyWindow(hwnd));
+    s.expression_sources.insert(strength.id);
+    screenshot(canvas, m, 700, 310, 96, "modes-controlled.bmp");
+    CHECK(std::none_of(m.zones.begin(), m.zones.end(),
+                       [](const Zone& z){return z.hit.tool == Tool::mode;}));
+    s.expression_sources.clear();
     s.locked = true;
     screenshot(canvas, m, 700, 310, 96, "modes-locked.bmp");
     CHECK(std::none_of(m.zones.begin(), m.zones.end(),

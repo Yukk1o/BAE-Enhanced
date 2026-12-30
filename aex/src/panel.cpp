@@ -257,7 +257,7 @@ void Panel::connections(View key) {
         if (const auto imported = s.imported(*p)) {
             popup.add(L"识别偏移连线   " + imported->name, command(Action::adopt, key, imported->id));
         } else if (const auto direct = s.imported(*p, Mode::direct)) {
-            popup.add(L"识别直读连线   " + direct->name,
+            popup.add(L"接入已有直读   " + direct->name,
                       {Action::adopt, Text(key), direct->id, {}, Mode::direct});
         } else if (p->expression_on || !p->expression.empty()) {
             popup.add(L"已有表达式，不能覆盖", {}, false, false);
@@ -271,9 +271,14 @@ void Panel::connections(View key) {
     const auto choice = popup.pick(window, pixels(model.mouse, dpi));
     if (!choice || !window) return;
     if (choice->action == Action::rename) { start_name(choice->source); return; }
-    if (choice->action == Action::adopt &&
-        MessageBoxW(window, L"把当前表达式识别为该端口的连线？\n识别后可以从面板断开，断开会清除这条表达式。",
-                    L"BAE Enhanced", MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2) != IDYES) return;
+    if (choice->action == Action::adopt) {
+        const auto* src = s.effect(choice->source);
+        if (!src) return;
+        const auto message = L"接入现有控制器「" + src->name +
+            L"」？\n接入时保留原表达式和关键帧。之后在面板里断开会清除这条表达式。";
+        if (MessageBoxW(window, message.c_str(), L"BAE Enhanced",
+                        MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2) != IDYES || !window) return;
+    }
     queue(*choice);
 }
 void Panel::click(const Hit& hit) {

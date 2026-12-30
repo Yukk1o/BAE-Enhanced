@@ -380,6 +380,61 @@ void input_modes() {
     }
 }
 
+void named_direct_controls() {
+    // A BAE-exported AEP uses the author's native slider name, with no
+    // marker in the name and no ownership metadata in the expression.
+    Fake h(true);
+    const Source rate{9, L"发射量", {Kind::scalar, {}}};
+    h.state.effects.push_back({rate.id, rate.name, Text(rate.type.control())});
+    auto& p = h.state.properties.front();
+    p.expression = L"effect(\"发射量\")(1).value;";
+    p.expression_on = true;
+    auto s = h.save();
+    const auto before = h.get(7, 1);
+    const Request adopt{Action::adopt, p.key, rate.id, {}, Mode::direct};
+    CHECK(!s.imported(p) && s.imported(p, Mode::direct) == rate);
+    CHECK(!s.node()->pin(p.key)->source && s.store.sources.empty());
+    const auto writes = h.attempts;
+    auto protect = [&] {
+        const auto live = h.read(0, 0);
+        const auto formula = h.get(7, 1);
+        rejects([&] { execute(h, live, adopt); });
+        CHECK(h.attempts == writes && h.get(7, 1) == formula && h.meta.text == s.raw);
+    };
+    p.expression += L" // edited";
+    protect();
+    p.expression = L"thisComp.layer(1)." + before.text;
+    protect();
+    p.expression = expression(rate);
+    CHECK(!s.imported(p));
+    protect();
+    p.expression = before.text;
+    p.expression_on = false;
+    protect();
+    p.expression_on = true;
+    h.control = {L"time", false};
+    protect();
+    h.control = {};
+    h.state.effects.push_back({22, rate.name, Text(rate.type.control())});
+    protect();
+    h.state.effects.pop_back();
+    h.state.effects[2].match = L"ADBE Angle Control";
+    protect();
+    h.state.effects[2].match = rate.type.control();
+    h.state.effects[2].name = L"改名";
+    rejects([&] { execute(h, s, adopt); });
+    h.state.effects[2].name = rate.name;
+    s = execute(h, s, adopt);
+    CHECK(h.attempts == writes + 1 && h.get(7, 1) == before);
+    CHECK(s.store.sources == std::vector<Source>{rate} && s.owns(*s.node()->pin(p.key)));
+    s = execute(h, h.read(0, 0), {Action::set_mode, p.key, rate.id, {}, Mode::offset});
+    CHECK(h.get(7, 1) == Formula{expression(rate), true});
+    s = execute(h, s, {Action::set_mode, p.key, rate.id, {}, Mode::direct});
+    CHECK(h.get(7, 1) == before);
+    s.expression_sources.insert(rate.id);
+    CHECK(!s.can_switch(*s.node()->pin(p.key)) && !s.imported(p, Mode::direct));
+}
+
 void mode_protection() {
     Fake h(true);
     const auto s = execute(h, h.save(), wire);
@@ -549,6 +604,7 @@ int main() {
         identities();
         shared_offset();
         input_modes();
+        named_direct_controls();
         mode_protection();
         dedicated();
         bench();

@@ -314,6 +314,7 @@ class Session final : public Host {
                 continue;
             }
             if (formula(offset) != Formula{}) {
+                s.expression_sources.insert(pin.source);
                 s.offsets.emplace(pin.source, L"表达式");
                 continue;
             }

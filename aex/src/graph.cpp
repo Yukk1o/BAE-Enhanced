@@ -258,15 +258,22 @@ bool Snapshot::owns(const Pin& pin) const {
 bool Snapshot::can_switch(const Pin& pin) const {
     const auto* p = property(pin.key);
     const auto* src = store.source(pin.source);
-    return !locked && issue.empty() && p && p->enabled && p->connectable &&
+    return !locked && issue.empty() && !expression_sources.contains(pin.source) &&
+           p && p->enabled && p->connectable &&
            p->expression_on && src && usable(*src) && owns(pin);
 }
 std::optional<Source> Snapshot::imported(const Property& p, Mode mode) const {
     if (!p.enabled || !p.connectable || !p.expression_on || p.expression.empty() ||
         p.type.control().empty()) return {};
     for (const auto& e : effects) {
-        if (e.match != p.type.control() || !offset_name(e.name)) continue;
+        // BAE exports a renamed direct controller as an ordinary AE effect.
+        // Only propose an exact, unambiguous link for explicit confirmation.
+        if (e.match != p.type.control() || e.name.empty() || e.name.size() > 512 ||
+            label_prefix(e.name, 4 * e.name.size()) != e.name.size() ||
+            (mode == Mode::offset && !offset_name(e.name)) ||
+            store.node(e.id) || expression_sources.contains(e.id)) continue;
         Source src{e.id, e.name, p.type};
+        if (const auto* known = store.source(e.id); known && *known != src) continue;
         if (expression(src, mode) == p.expression && usable(src)) return src;
     }
     return {};

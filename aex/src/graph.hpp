@@ -5,6 +5,7 @@
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 namespace bae {
@@ -147,6 +148,7 @@ struct Snapshot {
     std::vector<Property> properties;
     // A sample of each referenced controller, never persisted to the project.
     std::unordered_map<Id, Text> offsets;
+    std::unordered_set<Id> expression_sources;
     Text issue;
 
     const Effect* effect(Id) const;
