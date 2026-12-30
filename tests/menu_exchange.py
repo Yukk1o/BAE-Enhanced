@@ -1,0 +1,94 @@
+"""Verify the menu-to-slider boundary in a plain AEP reopened by BAE."""
+import argparse
+import json
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+
+from compare_controls import TICKS, delta, host
+from effect_controls import ORIGINAL, SHAPE, animate, attr, read
+from effect_nodes import FRAMES, particles, save
+
+PROBES = [0, 12, 24, 36, 48]
+VALID = [4, 5, 21]
+SEPARATORS = [3, 8, 16]
+INVALID = [0, 4.5, 22]
+
+
+def steps(levels):
+    a, b, c = levels
+    return [a, a, b, b, c]
+
+
+def values(call, path, number):
+    return [sample['value'] for sample in read(call, path, number, PROBES)]
+
+
+def change_slider(call, source, levels):
+    for when, value in zip(FRAMES, levels, strict=True):
+        call('key_set', path=source, attr=attr(1), time=(when + 36) * TICKS // 24,
+             keyframe=dict(value=dict(type='float', value=value), interp_out='hold'))
+    assert values(call, source, 1) == steps(levels)
+
+
+def pictures(call, comp):
+    return [call('render_frame', comp=comp, frame=n, scale=1) for n in FRAMES]
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--enhanced', type=Path, required=True)
+    parser.add_argument('--out', type=Path, required=True, help='New directory')
+    args = parser.parse_args()
+    exe = args.enhanced.resolve(strict=True)
+    folder = args.out.resolve()
+    folder.mkdir(parents=True)
+    project = folder / 'Menu-Exchange.bae'
+    aep = project.with_suffix('.aep')
+    result = dict(probes=PROBES)
+    with tempfile.TemporaryDirectory() as tmp:
+        env = dict(os.environ, BAE_HOME=tmp, BAE_AEX_ONLY_PLUGIN_PATH='1')
+        with host(exe, env, project, True) as call:
+            comp, layer, effect = particles(call, parameters={19: .27, 20: .03})
+            animate(call, effect, SHAPE, SHAPE, VALID)
+            direct = pictures(call, comp)
+            animate(call, effect, SHAPE, SHAPE, ORIGINAL[SHAPE])
+            fallback = pictures(call, comp)
+            call('effect_node_inputs', effect=effect, inputs=[SHAPE])
+            source = call('effect_node_connect', effect=effect, input=SHAPE)
+            animate(call, source, 1, SHAPE, VALID)
+            result['dropdown'] = values(call, source, 1)
+            result['native'] = values(call, effect, SHAPE)
+            save(call, comp, project)
+        subprocess.run([exe, '--safe-mode', 'export-aep', project, '--out', aep],
+                       env=env, check=True, timeout=120)
+        with host(exe, env, aep, True, reopen=True) as call:
+            parent = layer + '/effects'
+            children = call('prim_get', path=parent)['children']
+            assert len(children) == 2
+            slider = parent + '/' + children[1]
+            source = call('prim_get', path=slider)['attributes']
+            assert source['match_name']['value']['value'] == 'ADBE Slider Control'
+            result['slider'] = values(call, slider, 1)
+            for label, levels in [('valid', VALID), ('separators', SEPARATORS), ('invalid', INVALID)]:
+                if label != 'valid':
+                    change_slider(call, slider, levels)
+                result[label] = values(call, effect, SHAPE)
+                reference = direct if label == 'valid' else fallback
+                result[label + '_delta'] = [
+                    delta(a, b) for a, b in zip(reference, pictures(call, comp), strict=True)
+                ]
+    print(json.dumps(result))
+    (folder / 'checks.json').write_text(json.dumps(result, indent=2) + '\n', encoding='utf8')
+    for label in ('dropdown', 'native', 'slider', 'valid'):
+        assert result[label] == steps(VALID), (label, result[label])
+    for label in ('separators', 'invalid'):
+        assert result[label] == steps(ORIGINAL[SHAPE]), (label, result[label])
+    for label in ('valid', 'separators', 'invalid'):
+        assert all(max(d) <= 1 for d in result[label + '_delta']), label
+    print('PASS menu exchange in BAE. Opening this AEP in After Effects remains a separate check.')
+
+
+if __name__ == '__main__':
+    main()
