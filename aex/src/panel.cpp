@@ -10,6 +10,10 @@ namespace {
 constexpr UINT_PTR subclass_id = 0xbade0120;
 constexpr UINT search_id = 1301;
 Request command(Action a, View key = {}, Id source = 0) { return {a, Text(key), source, {}}; }
+Request switch_mode(const Pin& pin) {
+    return {Action::set_mode, pin.key, pin.source, {},
+            pin.mode == Mode::direct ? Mode::offset : Mode::direct};
+}
 
 class Popup {
     HMENU menu{CreatePopupMenu()};
@@ -143,11 +147,11 @@ void Panel::edit_field() {
 void Panel::start_name(Id id) {
     const auto& s = model.snapshot;
     const auto* source = s.store.source(id);
-    require(source && source->slot() && s.usable(*source), L"只能重命名专用控制效果里的偏移。");
+    require(source && source->slot() && s.usable(*source), L"只能重命名专用控制效果里的控制器。");
     require(!s.locked, L"请先解锁图层。");
     renaming = id;
     model.failed = false;
-    model.status = L"修改偏移名称，按 Enter 保存，Esc 取消。";
+    model.status = L"修改控制器名称，按 Enter 保存，Esc 取消。";
     SetWindowTextW(search, source->name.c_str());
     edit_field();
     SetFocus(search);
@@ -195,10 +199,14 @@ void Panel::complete(Snapshot value, const Request& request) {
     if (!model.snapshot.node()) model.start_edit();
     switch (request.action) {
     case Action::connect: model.status = L"点控制器定位关键帧，右击专用控制器可改名。"; break;
-    case Action::rename: model.status = L"偏移已改名。关键帧和连线保持不变。"; break;
+    case Action::set_mode:
+        model.status = request.mode == Mode::direct ? L"已直读控制器，原曲线保留。"
+                                                    : L"已在原曲线上叠加控制器的值。";
+        break;
+    case Action::rename: model.status = L"控制器已改名。关键帧和连线保持不变。"; break;
     case Action::reveal: model.status = L"属性已选中。可在 AE 中编辑，完成后点「读取」刷新。"; break;
     case Action::forget: model.status = L"已移除记录，保留当前表达式。"; break;
-    case Action::disconnect: model.status = L"已断开。原有关键帧及偏移控制器均保留。"; break;
+    case Action::disconnect: model.status = L"已断开。原有关键帧及控制器均保留。"; break;
     case Action::adopt: model.status = L"已识别并记录连线。"; break;
     default: break;
     }
@@ -236,23 +244,28 @@ void Panel::connections(View key) {
         if (src && s.usable(*src)) {
             popup.add(L"定位到 " + src->name, command(Action::reveal, {}, src->id));
             if (src->slot())
-                popup.add(L"重命名偏移…", command(Action::rename, {}, src->id), false, !s.locked);
+                popup.add(L"重命名控制器…", command(Action::rename, {}, src->id), false, !s.locked);
         }
         popup.line();
-        if (s.owns(*pin))
+        if (s.owns(*pin) && p->expression_on) {
+            popup.add(pin->mode == Mode::direct ? L"改为偏移" : L"改为直读",
+                      switch_mode(*pin), false, s.can_switch(*pin));
             popup.add(L"断开连线，保留控制器", command(Action::disconnect, key), false, !s.locked);
-        else popup.add(L"移除失效记录，保留表达式", command(Action::forget, key), false, !s.locked);
+        } else popup.add(L"移除失效记录，保留表达式", command(Action::forget, key), false, !s.locked);
     } else if (p->connectable && p->enabled && !s.locked) {
         popup.line();
         if (const auto imported = s.imported(*p)) {
-            popup.add(L"识别已有连线   " + imported->name, command(Action::adopt, key, imported->id));
+            popup.add(L"识别偏移连线   " + imported->name, command(Action::adopt, key, imported->id));
+        } else if (const auto direct = s.imported(*p, Mode::direct)) {
+            popup.add(L"识别直读连线   " + direct->name,
+                      {Action::adopt, Text(key), direct->id, {}, Mode::direct});
         } else if (p->expression_on || !p->expression.empty()) {
             popup.add(L"已有表达式，不能覆盖", {}, false, false);
         } else {
             popup.add(L"新建" + Text(p->type.label()) + L"偏移", command(Action::connect, key));
             for (const auto& src : s.store.sources)
                 if (p->type == src.type && s.usable(src))
-                    popup.add(L"连接   " + src.name, command(Action::connect, key, src.id));
+                    popup.add(L"作为偏移连接   " + src.name, command(Action::connect, key, src.id));
         }
     }
     const auto choice = popup.pick(window, pixels(model.mouse, dpi));
@@ -283,6 +296,13 @@ void Panel::click(const Hit& hit) {
     case Tool::move_up:
     case Tool::move_down: model.change(hit); break;
     case Tool::input: connections(hit.key); break;
+    case Tool::mode: {
+        const auto& s = model.snapshot;
+        const auto* pin = s.node() ? s.node()->pin(hit.key) : nullptr;
+        if (pin && pin->source == hit.source && s.can_switch(*pin))
+            queue(switch_mode(*pin));
+        break;
+    }
     case Tool::property: queue(command(Action::reveal, hit.key)); break;
     case Tool::source:
     case Tool::output: queue(command(Action::reveal, {}, hit.source)); break;
@@ -450,7 +470,7 @@ LRESULT Panel::dispatch(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         if (model.busy) return 0;
         model.mouse = pos();
         const auto hit = model.at(model.mouse);
-        if (hit.tool == Tool::property || hit.tool == Tool::input) {
+        if (hit.tool == Tool::property || hit.tool == Tool::input || hit.tool == Tool::mode) {
             connections(hit.key);
             return 0;
         }

@@ -172,6 +172,11 @@ struct Painter {
         fill(0, bottom, w, footer, toolbar);
         fill(0, bottom, w, 1, 0x101010);
         Text t = m.status;
+        if (!m.failed && !m.editing && m.hover.tool == Tool::mode && s.node()) {
+            if (const auto* pin = s.node()->pin(m.hover.key))
+                t = pin->mode == Mode::direct ? L"改为偏移，叠加在原曲线上。"
+                                              : L"改为直读，仅使用控制器的值。";
+        }
         if (t.empty() && m.editing) t = L"已选输入 " + std::to_wstring(m.draft.size());
         if (t.empty() && s.target) t = w < 440 ? L"点端口连线，点名称定位属性。"
                                               : L"点名称定位属性，拖出空端口新建偏移。点「读取」刷新当前帧。";
@@ -315,7 +320,8 @@ void Painter::graph(bool preview) {
         text(src.name, base + 9, sy, source_w - 16, 25);
         const auto value = s.offsets.find(src.id);
         const bool valid = s.usable(src);
-        text(valid ? L"偏移" : L"未解析", base + 9, sy + 25, 48, 28, valid ? secondary : danger);
+        text(valid ? src.type.label() : View(L"未解析"), base + 9, sy + 25, 48, 28,
+             valid ? secondary : danger);
         if (valid && value != s.offsets.end())
             text(value->second, base + 54, sy + 25, source_w - 66, 28, tint(src.type.kind),
                  GP::StringAlignmentFar);
@@ -348,9 +354,22 @@ void Painter::graph(bool preview) {
                    !preview && zone(x - 11, py, 23, row, Tool::input, key));
         }
         const int right = x + node_w - 10;
-        const int text_w = std::min(102, (node_w * 4) / 10);
-        text(p ? View(p->label) : View(key), x + 14, py, node_w - text_w - 25, row,
+        const bool has_mode = src && !broken && p->expression_on;
+        const int text_w = has_mode ? node_w / 4 : std::min(102, (node_w * 4) / 10);
+        const int mode_w = has_mode ? 44 : 0;
+        text(p ? View(p->label) : View(key), x + 14, py, node_w - text_w - mode_w - 25, row,
              broken ? danger : ink);
+        if (has_mode) {
+            const int left = right - text_w - mode_w;
+            const bool enabled = s.can_switch(*pin);
+            const bool hot = enabled && zone(left, py + 1, 40, row - 2, Tool::mode, key, pin->source);
+            const bool direct = pin->mode == Mode::direct;
+            const auto accent = direct ? blue : secondary;
+            rounded(left, py + 3, 39, row - 6, 4, hot ? 0x344656 : 0x24282b,
+                    hot ? blue : direct && enabled ? 0x416283 : 0x494949);
+            text(direct ? L"直读" : L"偏移", left, py, 40, row, enabled ? accent : dim,
+                 GP::StringAlignmentCenter);
+        }
         if (broken) text(L"未解析", right - text_w, py, text_w, row, danger, GP::StringAlignmentFar);
         else if (p->rgb && !preview) {
             const auto c = *p->rgb;

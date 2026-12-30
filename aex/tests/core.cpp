@@ -301,6 +301,139 @@ void shared_offset() {
     CHECK(s.owns(*s.node()->pin(L"速度")) && !h.depth);
 }
 
+void input_modes() {
+    for (const bool dedicated : {false, true}) {
+        Fake h(dedicated);
+        auto s = execute(h, h.save(), wire);
+        const auto src = s.store.sources.front();
+        s = execute(h, s, {Action::connect, L"半径", src.id, {}});
+        const auto both_offsets = s;
+        const auto offset = h.get(7, 1);
+        const Request direct{Action::set_mode, L"速度", src.id, {}, Mode::direct};
+        const Request restore{Action::set_mode, L"速度", src.id, {}, Mode::offset};
+        const auto groups = h.groups;
+        s = execute(h, s, direct);
+        CHECK(h.groups == groups + 1 && !h.depth);
+        CHECK(s.raw.starts_with(dedicated ? L"BAE-CONTROLS 2 " : L"// BAE-PORTS 2 "));
+        CHECK(s.store.sources == both_offsets.store.sources && s.store.sources.size() == 1);
+        CHECK(s.node()->pin(L"速度")->mode == Mode::direct);
+        CHECK(s.node()->pin(L"半径")->mode == Mode::offset);
+        CHECK(s.can_switch(*s.node()->pin(L"速度")) && s.can_switch(*s.node()->pin(L"半径")));
+        CHECK(h.get(7, 7) == offset && h.get(7, 1) == Formula{expression(src, Mode::direct), true});
+        CHECK(h.get(7, 1).text == (dedicated ? L"effect(\"BAE Controls\")(2).value;"
+                                             : L"effect(\"Δ 速度 · 1\")(1).value;"));
+        CHECK(h.read(0, 0).store == s.store && encode(decode(s.raw)) == s.raw);
+        const auto writes = h.attempts;
+        CHECK(execute(h, s, direct).raw == s.raw);
+        CHECK(h.groups == groups + 1 && h.attempts == writes);
+        rejects([&] { execute(h, both_offsets, direct); });
+        rejects([&] { execute(h, s, {Action::set_mode, L"速度", src.id + 1, {}}); });
+        CHECK(h.attempts == writes);
+        auto bad = s.store;
+        bad.nodes[0].pins[0].mode = Mode::direct;
+        rejects([&] { encode(bad); }); // unconnected
+        bad = s.store;
+        bad.nodes[0].pins[1].mode = static_cast<Mode>(2);
+        rejects([&] { encode(bad); });
+        auto corrupt = s.raw;
+        const auto last = corrupt.rfind(L"0 ");
+        CHECK(last != Text::npos);
+        corrupt[last] = L'2';
+        rejects([&] { decode(corrupt); });
+        CHECK(execute(h, s, restore).raw == both_offsets.raw);
+        CHECK(h.get(7, 1) == offset && h.get(7, 7) == offset);
+        s = execute(h, h.read(0, 0), direct);
+        s = execute(h, s, {Action::save, {}, 0, {L"半径", L"速度"}});
+        CHECK(s.node()->pins.back().mode == Mode::direct);
+        CHECK(s.owns(s.node()->pins.back()));
+        if (dedicated) {
+            s = execute(h, s, {Action::rename, L"Strength", src.id, {}});
+            CHECK(s.owns(*s.node()->pin(L"速度")) && s.owns(*s.node()->pin(L"半径")));
+        } else {
+            CHECK(!s.imported(*s.property(L"速度")));
+            CHECK(s.imported(*s.property(L"速度"), Mode::direct) == src);
+        }
+        s = execute(h, s, cut);
+        CHECK(s.raw.starts_with(dedicated ? L"BAE-CONTROLS 1 " : L"// BAE-PORTS 1 "));
+        CHECK(h.get(7, 1) == Formula{} && h.get(7, 7) == offset && s.usable(src));
+        if (!dedicated) {
+            h.state.properties[0].expression = expression(src, Mode::direct);
+            h.state.properties[0].expression_on = true;
+            s = h.read(0, 0);
+            rejects([&] { execute(h, s, {Action::adopt, L"速度", src.id, {}}); });
+            s = execute(h, s, {Action::adopt, L"速度", src.id, {}, Mode::direct});
+            CHECK(s.owns(*s.node()->pin(L"速度")) && s.store.sources.size() == 1);
+        }
+    }
+    Fake h(true);
+    auto s = h.save();
+    for (auto key : {L"数量", L"角度", L"位置", L"目标"}) {
+        s = execute(h, s, {Action::connect, key, 0, {}});
+        const auto src = s.store.sources.back();
+        const auto old = s.raw;
+        s = execute(h, s, {Action::set_mode, key, src.id, {}, Mode::direct});
+        const auto code = L"effect(\"BAE Controls\")(" + std::to_wstring(src.slot()) + L").value";
+        CHECK(s.property(key)->expression == (src.type.kind == Kind::integer ?
+              L"Math.round(" + code + L");" : code + L";"));
+        s = execute(h, s, {Action::set_mode, key, src.id, {}, Mode::offset});
+        CHECK(s.raw == old && s.property(key)->expression == expression(src));
+    }
+}
+
+void mode_protection() {
+    Fake h(true);
+    const auto s = execute(h, h.save(), wire);
+    const auto src = s.store.sources.front();
+    const Request direct{Action::set_mode, L"速度", src.id, {}, Mode::direct};
+    const auto writes = h.attempts;
+    auto reject_live = [&] {
+        const auto before = h.get(7, 1);
+        rejects([&] { execute(h, h.read(0, 0), direct); });
+        CHECK(h.attempts == writes && h.meta.text == s.raw && h.get(7, 1) == before);
+    };
+    h.state.locked = true;
+    reject_live();
+    h.state.locked = false;
+    h.control = {L"time", false};
+    reject_live();
+    h.control = {};
+    h.state.effects.back().available = false;
+    reject_live();
+    h.state.effects.back().available = true;
+    auto& p = h.state.properties[0];
+    p.enabled = false;
+    reject_live();
+    p.enabled = true;
+    p.connectable = false;
+    reject_live();
+    p.connectable = true;
+    p.type.unit = L"px";
+    reject_live();
+    p.type.unit.clear();
+    p.expression = L"value + 42;";
+    reject_live();
+    p.expression = expression(src);
+    p.expression_on = false;
+    reject_live();
+    rejects([&] { execute(h, h.read(0, 0), cut); });
+    execute(h, h.read(0, 0), {Action::forget, L"速度", 0, {}});
+    CHECK(h.get(7, 1) == Formula{expression(src), false});
+
+    for (int failure = 1; failure <= 4; ++failure) {
+        Fake other(true);
+        auto previous = execute(other, other.save(), wire);
+        if (failure == 4) previous = execute(other, previous, direct);
+        const auto old = other.get(7, 1);
+        if (failure < 4) other.fail_at = other.attempts + std::min(failure, 2);
+        other.damage = failure == 3;
+        other.fail_read = failure == 4;
+        auto change = direct;
+        if (failure == 4) change.mode = Mode::offset;
+        rejects([&] { execute(other, previous, change); });
+        CHECK(!other.depth && other.meta.text == previous.raw && other.get(7, 1) == old);
+    }
+}
+
 void dedicated() {
     Fake h(true);
     auto s = h.save();
@@ -415,6 +548,8 @@ int main() {
         rollback();
         identities();
         shared_offset();
+        input_modes();
+        mode_protection();
         dedicated();
         bench();
         std::printf("PASS: %d checks (mock host)\n", assertions);

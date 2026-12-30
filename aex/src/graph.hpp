@@ -63,10 +63,14 @@ struct Type {
     View label() const;
 };
 
+// The same animated source can drive one pin directly and offset another.
+enum class Mode : unsigned { offset = 0, direct = 1 };
+
 struct Pin {
     Text key;
     Type type;
     Id source{};
+    Mode mode{Mode::offset};
     bool operator==(const Pin&) const = default;
 };
 
@@ -106,7 +110,7 @@ struct Store {
 // used a disabled comment on a checkbox. Neither format evaluates code.
 Text encode(const Store&);
 Store decode(View);
-Text expression(const Source&);
+Text expression(const Source&, Mode mode = Mode::offset);
 
 struct Effect {
     Id id{};
@@ -153,13 +157,14 @@ struct Snapshot {
     bool usable(const Source&) const;
     Id controller(const Source& src) const { return src.slot() ? storage : src.id; }
     bool owns(const Pin&) const;
-    std::optional<Source> imported(const Property&) const;
+    bool can_switch(const Pin&) const;
+    std::optional<Source> imported(const Property&, Mode mode = Mode::offset) const;
     Text next_name(View label) const;
     Text next_label(View label) const;
 };
 
 enum class Action {
-    read, choose, save, connect, disconnect, forget, adopt, reveal, rename
+    read, choose, save, connect, disconnect, forget, adopt, reveal, rename, set_mode
 };
 
 struct Request {
@@ -167,6 +172,7 @@ struct Request {
     Text key;
     Id source{};
     std::vector<Text> inputs;
+    Mode mode{Mode::offset};
 };
 
 struct Formula {

@@ -44,8 +44,8 @@ const T* find(const std::vector<T>& rows, F predicate) {
     return it == rows.end() ? nullptr : &*it;
 }
 
-constexpr View magic = L"// BAE-PORTS 1 ";
-constexpr View controls_magic = L"BAE-CONTROLS 1 ";
+constexpr View magic = L"// BAE-PORTS ";
+constexpr View controls_magic = L"BAE-CONTROLS ";
 constexpr View tail = L"\nvalue;";
 constexpr View invalid = L"接口记录不完整或版本不兼容，已保留原数据。";
 constexpr View too_large = L"接口记录太大，请减少公开的端口。";
@@ -92,6 +92,7 @@ void validate(const Store& s) {
         for (const auto& pin : node.pins) {
             require(!pin.key.empty() && keys.insert(pin.key).second &&
                     pin.type.kind >= Kind::scalar && pin.type.kind <= Kind::layer, invalid);
+            require(pin.mode == Mode::offset || (pin.source && pin.mode == Mode::direct), invalid);
             if (pin.source) {
                 const auto* src = s.source(pin.source);
                 require(src && src->type == pin.type, invalid);
@@ -252,15 +253,21 @@ bool Snapshot::owns(const Pin& pin) const {
     const auto* p = property(pin.key);
     const auto* s = store.source(pin.source);
     return s && p && p->type == pin.type && pin.type == s->type &&
-           p->expression == expression(*s);
+           p->expression == expression(*s, pin.mode);
 }
-std::optional<Source> Snapshot::imported(const Property& p) const {
+bool Snapshot::can_switch(const Pin& pin) const {
+    const auto* p = property(pin.key);
+    const auto* src = store.source(pin.source);
+    return !locked && issue.empty() && p && p->enabled && p->connectable &&
+           p->expression_on && src && usable(*src) && owns(pin);
+}
+std::optional<Source> Snapshot::imported(const Property& p, Mode mode) const {
     if (!p.enabled || !p.connectable || !p.expression_on || p.expression.empty() ||
         p.type.control().empty()) return {};
     for (const auto& e : effects) {
         if (e.match != p.type.control() || !offset_name(e.name)) continue;
         Source src{e.id, e.name, p.type};
-        if (expression(src) == p.expression && usable(src)) return src;
+        if (expression(src, mode) == p.expression && usable(src)) return src;
     }
     return {};
 }
@@ -298,7 +305,13 @@ Text Snapshot::next_label(View label) const {
 
 Text encode(const Store& s) {
     validate(s);
+    // Keep original projects byte-for-byte compatible until a pin needs v2.
+    const bool modes = std::any_of(s.nodes.begin(), s.nodes.end(), [](const Node& n) {
+        return std::any_of(n.pins.begin(), n.pins.end(),
+                           [](const Pin& p) { return p.mode == Mode::direct; });
+    });
     Writer w{Text(s.dedicated ? controls_magic : magic)};
+    w.number(modes ? 2 : 1);
     w.number(s.sources.size());
     for (const auto& src : s.sources) {
         w.number(src.id);
@@ -315,6 +328,7 @@ Text encode(const Store& s) {
             w.string(pin.key);
             w.type(pin.type);
             w.number(pin.source);
+            if (modes) w.number(static_cast<unsigned>(pin.mode));
         }
     }
     if (!s.dedicated) w.text += tail;
@@ -329,12 +343,17 @@ Store decode(View raw) {
             (s.dedicated || (raw.starts_with(magic) && raw.ends_with(tail))), invalid);
     Reader r{s.dedicated ? raw.substr(controls_magic.size())
                          : raw.substr(magic.size(), raw.size() - magic.size() - tail.size())};
+    const auto version = r.number(2);
+    require(version == 1 || version == 2, invalid);
     for (auto count = r.number(max_effects); count; --count)
         s.sources.push_back({r.number(), r.string(), r.type()});
     for (auto count = r.number(max_effects); count; --count) {
         Node node{r.number(), r.string(), r.string(), {}};
-        for (auto n = r.number(max_ports); n; --n)
-            node.pins.push_back({r.string(), r.type(), r.number()});
+        for (auto n = r.number(max_ports); n; --n) {
+            Pin pin{r.string(), r.type(), r.number()};
+            if (version == 2) pin.mode = static_cast<Mode>(r.number(1));
+            node.pins.push_back(std::move(pin));
+        }
         s.nodes.push_back(std::move(node));
     }
     require(r.rest.empty(), invalid);
@@ -342,7 +361,7 @@ Store decode(View raw) {
     return s;
 }
 
-Text expression(const Source& src) {
+Text expression(const Source& src, Mode mode) {
     require(!src.type.control().empty() && !src.name.empty() && src.name.size() <= 512, invalid);
     require(src.id < slots::base || slots::accepts(src.slot(), src.type.kind), invalid);
     Text code = L"effect(\"";
@@ -357,6 +376,11 @@ Text expression(const Source& src) {
         }
     }
     code += L"\")(" + std::to_wstring(src.index()) + L")";
+    if (mode == Mode::direct) {
+        code += L".value";
+        return src.type.kind == Kind::integer ? L"Math.round(" + code + L");" : code + L";";
+    }
+    require(mode == Mode::offset, invalid);
     switch (src.type.kind) {
     case Kind::point:
     case Kind::point3: return L"add(value, " + code + L");";

@@ -9,7 +9,7 @@
 namespace bae::ui {
 enum class Tool {
     none, refresh, target, edit, cancel, save, filter, tick, move_up, move_down,
-    input, property, source, output
+    input, property, source, output, mode
 };
 struct Hit {
     Tool tool{};

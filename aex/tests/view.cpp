@@ -101,6 +101,79 @@ void example(Snapshot& s) {
     add(L"Death Color", L"Particle", Kind::color, {}, false);
     std::swap(s.store.nodes[0].pins[1], s.store.nodes[0].pins[2]);
 }
+
+void mode_buttons() {
+    Model m;
+    auto& s = m.snapshot;
+    example(s);
+    s.effects.resize(1);
+    s.storage = 9;
+    s.effects.push_back({s.storage, L"BAE Controls", L"BAE Enhanced Controls"});
+    Source strength{slots::id(2), L"Strength", {Kind::scalar, {}}};
+    s.store.sources = {strength};
+    s.offsets = {{strength.id, L"0.8"}};
+    for (auto& pin : s.store.nodes.front().pins) {
+        if (!pin.source) continue;
+        pin.source = strength.id;
+        pin.mode = pin.key == L"Velocity" ? Mode::direct : Mode::offset;
+        for (auto& p : s.properties) {
+            if (p.key != pin.key) continue;
+            p.value = pin.mode == Mode::direct ? L"0.8" : L"1.4";
+            p.expression = expression(strength, pin.mode);
+        }
+    }
+    Canvas canvas;
+    auto button = [&](View key) {
+        auto it = std::find_if(m.zones.begin(), m.zones.end(), [&](const Zone& z) {
+            return z.hit.tool == Tool::mode && z.hit.key == key;
+        });
+        CHECK(it != m.zones.end());
+        const auto& b = it->bounds;
+        POINT pos{(b.left + b.right) / 2, (b.top + b.bottom) / 2};
+        CHECK(m.at(pos) == it->hit && it->hit.source == strength.id);
+        CHECK(m.at({b.left - 5, pos.y}).tool == Tool::property);
+        return pos;
+    };
+    screenshot(canvas, m, 344, 236, 96, "modes-narrow.bmp");
+    button(L"Velocity");
+    screenshot(canvas, m, 1050, 465, 144, "modes-150.bmp");
+    button(L"Birth Rate");
+    screenshot(canvas, m, 700, 310, 96, "modes.bmp");
+    CHECK(std::count_if(m.zones.begin(), m.zones.end(),
+                        [](const Zone& z){return z.hit.tool == Tool::source;}) == 1);
+    struct Listener final : Wakeup {
+        int calls{};
+        void wake() override { ++calls; }
+    } listener;
+    HWND hwnd = CreateWindowExW(0, L"STATIC", L"", WS_POPUP, 0, 0, 700, 310,
+                                nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
+    CHECK(hwnd);
+    const auto dpi = GetDpiForWindow(hwnd);
+    CHECK(dpi);
+    const int w = MulDiv(700, dpi, 96), h = MulDiv(310, dpi, 96);
+    CHECK(SetWindowPos(hwnd, nullptr, 0, 0, w, h, SWP_NOACTIVATE | SWP_NOZORDER));
+    Panel panel(listener);
+    panel.attach(hwnd);
+    auto click = [&](View key) {
+        panel.complete(s, {});
+        SendMessageW(hwnd, WM_PAINT, 0, 0);
+        auto pos = button(key);
+        const auto l = MAKELPARAM(MulDiv(pos.x, dpi, 96), MulDiv(pos.y, dpi, 96));
+        SendMessageW(hwnd, WM_LBUTTONDOWN, MK_LBUTTON, l);
+        SendMessageW(hwnd, WM_LBUTTONUP, 0, l);
+        const auto r = panel.take();
+        CHECK(r && r->action == Action::set_mode && r->source == strength.id && r->key == key);
+        return r->mode;
+    };
+    CHECK(click(L"Birth Rate") == Mode::direct);
+    CHECK(click(L"Velocity") == Mode::offset);
+    CHECK(listener.calls == 2);
+    CHECK(DestroyWindow(hwnd));
+    s.locked = true;
+    screenshot(canvas, m, 700, 310, 96, "modes-locked.bmp");
+    CHECK(std::none_of(m.zones.begin(), m.zones.end(),
+                       [](const Zone& z){return z.hit.tool == Tool::mode;}));
+}
 } // namespace
 
 int main() {
@@ -143,5 +216,6 @@ int main() {
     screenshot(canvas, m, 440, 306, 96, "list.bmp", 35);
     CHECK(m.scroll == m.limit && m.scroll > 40000 && m.zones.size() < 30);
     CHECK(GetGuiResources(GetCurrentProcess(), GR_GDIOBJECTS) <= handles + 4);
+    mode_buttons();
     std::puts("PASS: offscreen Win32 rendering, input selection, order, search, DPI, scroll, handles");
 }

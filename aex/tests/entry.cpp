@@ -156,6 +156,9 @@ void controller_labels(SPBasicSuite& basic) {
     CHECK(label == "喷射速度");
     utils.host_dispose_handle(record.value);
     store.sources[0].name = L"Particle speed";
+    store.nodes.push_back({1, L"CC Particle Systems II", L"Sparks",
+                           {{L"CC Particle Systems II-0010", store.sources[0].type,
+                             store.sources[0].id, Mode::direct}}});
     record.value = ae::make_record(&utils, ae::narrow_record(encode(store)));
     CHECK(!effect(PF_Cmd_UPDATE_PARAMS_UI, &in, &out, params, nullptr, nullptr));
     CHECK(label == "Particle speed");

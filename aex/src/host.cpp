@@ -378,7 +378,7 @@ class Session final : public Host {
                 const auto* src = s.store.source(pin->source);
                 const bool driven = src && p.expression_on && src->type == p.type &&
                                     safe_offsets.contains(pin->source) &&
-                                    p.expression == expression(*src);
+                                    p.expression == expression(*src, pin->mode);
                 AEGP_StreamValue2 value{};
                 if (p.expression_on && !driven) p.value = L"表达式";
                 else if (!ae.streams->AEGP_GetNewStreamValue(

@@ -112,7 +112,7 @@ void select_pins(const Snapshot& shown, const Snapshot& live, Node& node,
         require(seen.insert(key).second, L"同一属性只能公开一次。");
         const auto* prior = node.pin(key);
         require(!prior || prior->type == p.type, stale);
-        pins.push_back({key, p.type, prior ? prior->source : 0});
+        pins.push_back(prior ? *prior : Pin{key, p.type});
     }
     for (const auto& pin : node.pins)
         require(!pin.source || seen.contains(pin.key), L"请先断开连线，再隐藏对应端口。");
@@ -151,35 +151,57 @@ struct Write {
     Formula before, after;
 };
 
+Pin& target_pin(Node& node, View key) {
+    auto it = std::find_if(node.pins.begin(), node.pins.end(),
+                           [&](const Pin& p) { return p.key == key; });
+    require(it != node.pins.end(), stale);
+    return *it;
+}
+
+std::optional<Write> set_mode(Host& host, const Snapshot& shown, Snapshot& live,
+                              Node& node, const Request& request) {
+    auto& pin = target_pin(node, request.key);
+    const auto& p = checked(shown, live, pin.key);
+    require(pin.source == request.source && live.can_switch(pin),
+            L"连线已失效或停用，无法切换。请重新读取。");
+    const auto& src = *live.store.source(pin.source);
+    check_source(host, live, src, p.type);
+    if (pin.mode == request.mode) return {};
+    pin.mode = request.mode;
+    return Write{p.index, {p.expression, true}, {expression(src, pin.mode), true}};
+}
+
 std::optional<Write> change_pin(Host& host, Edit& edit, const Snapshot& shown,
                                 Snapshot& live, Node& node, const Request& request) {
-    auto it = std::find_if(node.pins.begin(), node.pins.end(),
-                           [&](const Pin& p) { return p.key == request.key; });
-    require(it != node.pins.end(), stale);
-    Pin& pin = *it;
+    auto& pin = target_pin(node, request.key);
     const auto& p = checked(shown, live, pin.key);
     require(p.type == pin.type, stale);
     const Formula before{p.expression, p.expression_on};
     if (request.action == Action::forget) {
-        require(pin.source && !live.owns(pin), L"此属性仍在使用生成的表达式，请选择断开。");
+        require(pin.source && (!p.expression_on || !live.owns(pin)),
+                L"此属性仍在使用生成的表达式，请选择断开。");
         pin.source = 0;
+        pin.mode = Mode::offset;
         return {};
     }
     if (request.action == Action::disconnect) {
-        require(pin.source && live.owns(pin), L"表达式已被修改，无法自动断开。");
+        require(pin.source && p.expression_on && live.owns(pin),
+                L"表达式已被修改或停用，无法自动断开。");
         pin.source = 0;
+        pin.mode = Mode::offset;
         return Write{p.index, before, {}};
     }
     require(!pin.source && p.enabled && p.connectable && !p.type.control().empty(),
             L"该端口暂时只能在 AE 效果控件中编辑。");
     if (request.action == Action::adopt) {
-        const auto imported = live.imported(p);
+        const auto imported = live.imported(p, request.mode);
         require(imported && imported->id == request.source, stale);
         check_source(host, live, *imported, p.type);
         const auto* known = live.store.source(imported->id);
         require(!live.store.node(imported->id) && (!known || *known == *imported), source_changed);
         if (!known) live.store.sources.push_back(*imported);
         pin.source = imported->id;
+        pin.mode = request.mode;
         return {};
     }
     require(request.action == Action::connect, stale);
@@ -200,7 +222,8 @@ std::optional<Write> change_pin(Host& host, Edit& edit, const Snapshot& shown,
         live.store.sources.push_back(src);
     }
     pin.source = src.id;
-    return Write{p.index, before, {expression(src), true}};
+    pin.mode = request.mode;
+    return Write{p.index, before, {expression(src, pin.mode), true}};
 }
 } // namespace
 
@@ -237,17 +260,20 @@ Snapshot execute(Host& host, const Snapshot& shown, const Request& request) {
         nodes.push_back({live.target, e->match, e->name, {}});
         it = nodes.end() - 1;
     }
+    std::optional<Write> target;
     if (request.action == Action::save) {
         select_pins(shown, live, *it, request.inputs);
         if (encode(live.store) == live.raw) return live;
     } else if (request.action == Action::rename) {
         rename(live, request);
         if (encode(live.store) == live.raw) return live;
+    } else if (request.action == Action::set_mode) {
+        target = set_mode(host, shown, live, *it, request);
+        if (!target) return live;
     }
     Edit edit(host);
     try {
-        std::optional<Write> target;
-        if (request.action != Action::save && request.action != Action::rename)
+        if (!target && request.action != Action::save && request.action != Action::rename)
             target = change_pin(host, edit, shown, live, *it, request);
         const auto raw = encode(live.store);
         if (!live.storage) {
@@ -263,10 +289,11 @@ Snapshot execute(Host& host, const Snapshot& shown, const Request& request) {
         require(saved.issue.empty() && saved.storage == live.storage && saved.raw == raw &&
                 saved.layer == live.layer && saved.target == live.target &&
                 saved.store == live.store && saved.node(), L"AE 回读端口失败。");
-        if (request.action == Action::connect || request.action == Action::adopt) {
+        if (request.action == Action::connect || request.action == Action::adopt ||
+            request.action == Action::set_mode) {
             const auto* pin = saved.node()->pin(request.key);
             const auto* src = pin ? saved.store.source(pin->source) : nullptr;
-            require(src && saved.usable(*src) && saved.owns(*pin) &&
+            require(src && pin->mode == request.mode && saved.usable(*src) && saved.owns(*pin) &&
                     saved.property(pin->key)->expression_on, source_changed);
         }
         edit.commit();
