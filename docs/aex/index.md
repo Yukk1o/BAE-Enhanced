@@ -23,7 +23,7 @@
 | [自定义端口与控件类型](types.md) | 控件决定属性类型、量纲、枚举域和时间语义 | 设计已定。AE 未验证 |
 | [效果绑定类型与内置图标](registry.md) | `插件ID:类型名`、类型冲突、SVG 键与缺失恢复 | 设计已定。AE 未验证 |
 | [实例与逐粒子模拟](particles.md) | 实例提供者、粒子流、每粒子字段、时间回放、图像输出 | BAE 已观察到历史输入影响。自研模拟待双端对照 |
-| [图像、实例与纹理图层](texture-layers.md) | 图内共享、真实图层绑定及 Stream Suite 7 取样阶段 | BAE 导出 AEP 后，AE 2026「设置遮罩」四组画面一致。自动转换与 Particular 未验证 |
+| [图像、实例与纹理图层](texture-layers.md) | 同层画面、外部图片辅助层与图层取样阶段 | BAE 导出 AEP 后，AE 2026「设置遮罩」四组画面一致。自动转换与 Particular 未验证 |
 | [已有 AE 效果与 Particular](effects.md) | 目标效果发现、参数绑定、贴图图层与缺失恢复 | BAE 实测内置效果和第三方 Mir。Particular 待验证 |
 | [从效果控件创建节点](effects.md#5-从效果控件创建节点) | 选择参数、强类型输入、同层偏移、原生控件、断开与重开 | BAE 已验证 CC Particle Systems II 与 Mir。AE 26.0 已验证粒子动画和普通 AEP 对照帧 |
 | [AE 效果节点面板](effects.md#6-windows-效果节点面板) | Windows x64 AEGP、同层控制器、实例记录、属性定位、数值快照 | AE 26.0 实测已读取、接线、断开、定位、保存、重开、复制并识别导入连线 |
