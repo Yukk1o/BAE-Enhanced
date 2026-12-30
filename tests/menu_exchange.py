@@ -45,6 +45,8 @@ def main():
     folder = args.out.resolve()
     folder.mkdir(parents=True)
     project = folder / 'Menu-Exchange.bae'
+    direct = folder / 'Menu-Direct.bae'
+    fallback = folder / 'Menu-Original.bae'
     aep = project.with_suffix('.aep')
     result = dict(probes=PROBES)
     with tempfile.TemporaryDirectory() as tmp:
@@ -52,17 +54,28 @@ def main():
         with host(exe, env, project, True) as call:
             comp, layer, effect = particles(call, parameters={19: .27, 20: .03})
             animate(call, effect, SHAPE, SHAPE, VALID)
-            direct = pictures(call, comp)
+            save(call, comp, direct)
             animate(call, effect, SHAPE, SHAPE, ORIGINAL[SHAPE])
-            fallback = pictures(call, comp)
+            save(call, comp, fallback)
             call('effect_node_inputs', effect=effect, inputs=[SHAPE])
             source = call('effect_node_connect', effect=effect, input=SHAPE)
             animate(call, source, 1, SHAPE, VALID)
             result['dropdown'] = values(call, source, 1)
             result['native'] = values(call, effect, SHAPE)
             save(call, comp, project)
-        subprocess.run([exe, '--safe-mode', 'export-aep', project, '--out', aep],
-                       env=env, check=True, timeout=120)
+        for file in (project, direct, fallback):
+            subprocess.run([exe, '--safe-mode', 'export-aep', file, '--out', file.with_suffix('.aep')],
+                           env=env, check=True, timeout=120)
+        # Give both hosts the same two expression-free reference projects.
+        references = {}
+        for file, levels in [(direct, VALID), (fallback, ORIGINAL[SHAPE])]:
+            with host(exe, env, file.with_suffix('.aep'), True, reopen=True) as call:
+                assert len(call('prim_get', path=layer + '/effects')['children']) == 1
+                assert values(call, effect, SHAPE) == steps(levels)
+                references[file] = pictures(call, comp)
+        assert any(max(delta(a, b)) > 1 for a, b in zip(
+            references[direct], references[fallback], strict=True
+        )), 'The two references must be visually distinct'
         with host(exe, env, aep, True, reopen=True) as call:
             parent = layer + '/effects'
             children = call('prim_get', path=parent)['children']
@@ -75,7 +88,7 @@ def main():
                 if label != 'valid':
                     change_slider(call, slider, levels)
                 result[label] = values(call, effect, SHAPE)
-                reference = direct if label == 'valid' else fallback
+                reference = references[direct if label == 'valid' else fallback]
                 result[label + '_delta'] = [
                     delta(a, b) for a, b in zip(reference, pictures(call, comp), strict=True)
                 ]
