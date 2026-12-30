@@ -1,0 +1,396 @@
+#include "graph.hpp"
+
+#include <algorithm>
+#include <chrono>
+#include <cstdio>
+#include <cstdlib>
+#include <utility>
+
+using namespace bae;
+namespace {
+int assertions{};
+void check(bool ok, int line) {
+    if (!ok) {
+        std::fprintf(stderr, "Failed at line %d\n", line);
+        std::exit(2);
+    }
+    ++assertions;
+}
+#define CHECK(...) check((__VA_ARGS__), __LINE__)
+
+template<class F> void rejects(F fn) {
+    try { fn(); } catch (const Error&) { CHECK(true); return; }
+    CHECK(false);
+}
+
+Property prop(Text key, Kind kind, int index) {
+    Property p{};
+    p.label = p.key = std::move(key);
+    p.type = {kind, kind == Kind::angle ? L"°" : L""};
+    p.index = index;
+    p.enabled = true;
+    p.connectable = !p.type.control().empty();
+    return p;
+}
+
+struct Fake final : Host {
+    Snapshot state;
+    Formula meta;
+    Formula control;
+    Id next{10};
+    int groups{}, depth{}, attempts{}, fail_at{}, reads{}, reveals{};
+    bool damage{}, fail_read{}, reject_delete{};
+    int first_free{slots::first};
+    Id selected{};
+    int selected_index{};
+    explicit Fake(bool dedicated = false) {
+        state.store.dedicated = dedicated;
+        state.layer = 1;
+        state.layer_name = L"Sparks";
+        state.target = 7;
+        state.effects = {{7, L"火花", L"CC Particle Systems II"},
+                         {8, L"火花副本", L"CC Particle Systems II"}};
+        state.properties = {prop(L"速度", Kind::scalar, 1), prop(L"数量", Kind::integer, 2),
+                            prop(L"颜色", Kind::color, 3), prop(L"角度", Kind::angle, 4),
+                            prop(L"位置", Kind::point, 5), prop(L"目标", Kind::point3, 6),
+                            prop(L"半径", Kind::scalar, 7)};
+    }
+    Snapshot read(Id, Id target) override {
+        ++reads;
+        if (fail_read && depth) throw Error{L"read"};
+        Snapshot s = state;
+        if (target && s.effect(target)) s.target = target;
+        s.raw = meta.text;
+        if (!s.raw.empty()) s.store = decode(s.raw);
+        return s;
+    }
+    void begin() override { CHECK(!depth); ++depth; ++groups; }
+    void end() override { CHECK(depth == 1); --depth; }
+    Id create(View match, View name) override {
+        CHECK(depth == 1);
+        if (++attempts == fail_at) throw Error{L"create"};
+        state.effects.push_back({++next, Text(name), Text(match)});
+        if (name == storage_name || name == controls_name) state.storage = next;
+        return next;
+    }
+    void remove(Id id) override {
+        CHECK(depth == 1 && id > 10);
+        if (reject_delete) throw Error{L"delete"};
+        std::erase_if(state.effects, [id](const Effect& e){ return e.id == id; });
+        if (state.storage == id) state.storage = 0;
+    }
+    bool vacant(Id id, int i) override {
+        CHECK(id && id == state.storage && i >= slots::first && i < slots::limit);
+        return i >= first_free;
+    }
+    Formula get(Id id, int i) override {
+        CHECK(state.effect(id));
+        if (id == state.storage && i == slots::record) return meta;
+        if (id != state.target) return control;
+        const auto& p = state.properties.at(i - 1);
+        return {p.expression, p.expression_on};
+    }
+    void set(Id id, int i, const Formula& f) override {
+        CHECK(depth == 1);
+        if (id == state.storage) {
+            CHECK(i == slots::record);
+            meta = f;
+        }
+        else {
+            CHECK(id == state.target);
+            auto& p = state.properties.at(i - 1);
+            p.expression = f.text;
+            p.expression_on = f.enabled;
+        }
+        if (++attempts == fail_at) {
+            if (damage) meta.text += L"?";
+            else throw Error{L"set"};
+        }
+    }
+    void reveal(Id id, int i) override {
+        CHECK(state.effect(id) && i > 0 && !depth);
+        selected = id;
+        selected_index = i;
+        ++reveals;
+    }
+    Snapshot save() {
+        return execute(*this, read(0, 0), {Action::save, {}, 0,
+                       {L"数量", L"速度", L"颜色", L"角度", L"位置", L"目标", L"半径"}});
+    }
+};
+
+void codec() {
+    const Source src{9, L"Δ a\"\\b · 33", {Kind::scalar, L"%" } };
+    const Store s{{{77, L"★ 目标", L"目标 1", {{L"a\nx", src.type, 9}}}}, {src}};
+    const auto raw = encode(s);
+    CHECK(decode(raw) == s);
+    CHECK(raw.find(L"目标") == Text::npos && !raw.empty());
+    CHECK(expression(src) == L"value + effect(\"Δ a\\\"\\\\b · 33\")(1);");
+    for (std::size_t i = 1; i < raw.size(); ++i)
+        rejects([&] { decode(View(raw).substr(0, i)); });
+    rejects([&]{ decode(L"// BAE-PORTS 2 0 0 \nvalue;"); });
+    rejects([&]{ decode(L"// BAE-PORTS 1 99999999999 \nvalue;"); });
+    rejects([&]{ decode(raw + L"effect('other')"); });
+    rejects([&]{ decode(Text(max_record + 1, L' ')); });
+    auto bad = s;
+    bad.nodes.push_back(s.nodes[0]);
+    rejects([&]{ encode(bad); });
+    bad = s;
+    bad.nodes[0].pins[0].type.unit = L"px";
+    rejects([&]{ encode(bad); });
+    bad = s;
+    bad.nodes[0].pins.push_back(bad.nodes[0].pins[0]);
+    rejects([&]{ encode(bad); });
+    bad = s;
+    bad.sources[0].name.resize(513, L'X');
+    rejects([&]{ encode(bad); });
+}
+
+const Request wire{Action::connect, L"速度", 0, {}};
+const Request cut{Action::disconnect, L"速度", 0, {}};
+
+void editing() {
+    Fake h;
+    auto s = h.save();
+    CHECK(s.node() && s.node()->pins[0].key == L"数量");
+    CHECK(s.store.sources.empty() && s.storage && !h.meta.enabled);
+    CHECK(execute(h, s, {Action::choose, {}, 8, {}}).target == 8);
+    auto next = execute(h, s, wire);
+    const auto src = next.store.sources.at(0);
+    CHECK(next.owns(*next.node()->pin(L"速度")));
+    CHECK(next.property(L"速度")->expression == L"value + effect(\"Δ 速度 · 1\")(1);");
+    CHECK(next.property(L"速度")->expression_on);
+    rejects([&]{ execute(h, s, wire); });
+    rejects([&]{ execute(h, next, {Action::save, {}, 0, {L"角度"}}); });
+    rejects([&]{ execute(h, next, {Action::connect, L"颜色", 0, {}}); });
+    rejects([&]{ execute(h, next, {Action::connect, L"角度", src.id, {}}); });
+    rejects([&]{ execute(h, next, {Action::forget, L"速度", 0, {}}); });
+    next = execute(h, next, {Action::connect, L"半径", src.id, {}});
+    CHECK(next.node()->pin(L"半径")->source == src.id && next.store.sources.size() == 1);
+    next = execute(h, next, {Action::reveal, L"", src.id, {}});
+    next = execute(h, next, {Action::reveal, L"颜色", 0, {}});
+    CHECK(h.reveals == 2);
+    next = execute(h, next, cut);
+    CHECK(next.node()->pin(L"速度")->source == 0 && next.usable(src));
+    CHECK(next.property(L"速度")->expression.empty());
+    CHECK(next.property(L"半径")->expression == expression(src));
+    for (const auto key : {L"角度", L"位置", L"数量", L"目标"})
+        next = execute(h, next, {Action::connect, key, 0, {}});
+    CHECK(next.property(L"数量")->expression.starts_with(L"value + Math.round("));
+    CHECK(next.property(L"角度")->expression.starts_with(L"value + effect("));
+    CHECK(next.property(L"位置")->expression.starts_with(L"add(value, "));
+    CHECK(next.property(L"目标")->expression.starts_with(L"add(value, "));
+    CHECK(next.store.sources.size() == 5 && h.depth == 0);
+    CHECK(h.read(0, 0).store == next.store);
+    h.state.layer = 2;
+    rejects([&] { execute(h, next, wire); });
+}
+
+void protection() {
+    Fake h;
+    auto s = h.save();
+    h.state.locked = true;
+    rejects([&]{ execute(h, s, wire); });
+    h.state.locked = false;
+    std::swap(h.state.effects[0], h.state.effects[1]);
+    rejects([&]{ execute(h, s, wire); });
+    std::swap(h.state.effects[0], h.state.effects[1]);
+    h.state.properties[0].expression = L"value + 2;";
+    rejects([&]{ execute(h, s, wire); });
+    rejects([&]{ execute(h, h.read(0, 0), wire); });
+    h.state.properties[0].expression.clear();
+    s = execute(h, s, wire);
+    const auto src = s.store.sources.at(0);
+    h.state.properties[0].expression = L"value * 1.5;";
+    rejects([&]{ execute(h, h.read(0, 0), cut); });
+    s = execute(h, h.read(0, 0), {Action::forget, L"速度", 0, {}});
+    CHECK(s.property(L"速度")->expression == L"value * 1.5;");
+    CHECK(!s.imported(*s.property(L"速度")));
+    h.state.properties[0].expression = expression(src);
+    s = h.read(0, 0);
+    CHECK(s.imported(*s.property(L"速度")) == src);
+    s = execute(h, s, {Action::adopt, L"速度", src.id, {}});
+    CHECK(s.owns(*s.node()->pin(L"速度")));
+    h.state.effects.push_back(h.state.effects.back());
+    h.state.effects.back().id = 99;
+    s = h.read(0, 0);
+    CHECK(!s.usable(src) && !s.imported(*s.property(L"速度")));
+    rejects([&]{ execute(h, s, {Action::connect, L"半径", src.id, {}}); });
+    h.state.effects.pop_back();
+    h.control.text = L"time";
+    rejects([&]{ execute(h, h.read(0, 0), {Action::connect, L"半径", src.id, {}}); });
+    CHECK(!h.depth);
+}
+
+void rollback() {
+    for (int i = 1; i <= 2; ++i) {
+        Fake h;
+        h.fail_at = i;
+        rejects([&] { h.save(); });
+        CHECK(!h.state.storage && !h.depth && h.meta == Formula{} && h.state.effects.size() == 2);
+    }
+    for (int i = 1; i <= 5; ++i) {
+        Fake h;
+        const auto s = h.save();
+        h.fail_at = h.attempts + (i == 4 ? 3 : i);
+        h.damage = (i == 4);
+        h.fail_read = (i == 5);
+        rejects([&] { execute(h, s, wire); });
+        CHECK(h.depth == 0 && h.groups == 2 && h.state.effects.size() == s.effects.size());
+        CHECK(h.meta.text == s.raw && h.get(7, 1) == Formula{});
+    }
+}
+
+void identities() {
+    // AE 26.0 can report the same stream ID for every group. Reordering
+    // effects and copying a layer must preserve the saved *local* IDs.
+    Fake h;
+    auto s = execute(h, h.save(), wire);
+    auto offset = s.store.sources.front();
+    const auto target = s.target;
+    for (auto& e : s.effects) { e.session = 0; e.id = 0; }
+    std::reverse(s.effects.begin(), s.effects.end());
+    s.layer = 51;
+    const auto fresh = s.assign_ids();
+    CHECK(fresh && !s.effect(fresh) && s.node() && s.effect(target)->name == L"火花");
+    CHECK(s.usable(offset) && s.owns(*s.node()->pin(L"速度")));
+    CHECK(s.storage && s.effect(s.storage)->name == storage_name);
+    const auto target_fx = *s.effect(target);
+    s.effects.push_back(target_fx);
+    s.assign_ids();
+    CHECK(!s.node() && !s.effect(target));
+    s.effects.pop_back();
+    for (auto& e : s.effects) if (e.name == offset.name) e.name = L"Renamed";
+    s.assign_ids();
+    CHECK(s.node() && !s.effect(offset.id) && !s.usable(offset));
+    for (auto& e : s.effects) if (e.name == target_fx.name) e.match = L"other";
+    s.assign_ids();
+    CHECK(!s.node() && !s.effect(target));
+    Fake duplicate;
+    duplicate.state.effects[1].name = duplicate.state.effects[0].name;
+    rejects([&]{ duplicate.save(); });
+    CHECK(!duplicate.state.storage && duplicate.groups == 0);
+}
+
+void dedicated() {
+    Fake h(true);
+    auto s = h.save();
+    CHECK(s.store.dedicated && s.raw.starts_with(L"BAE-CONTROLS 1 "));
+    CHECK(s.effects.size() == 3 && s.effect(s.storage)->name == controls_name);
+    CHECK(s.store.sources.empty());
+    s = execute(h, s, wire);
+    const auto src = s.store.sources.at(0);
+    CHECK(src.slot() == 2 && s.controller(src) == s.storage && s.usable(src));
+    const auto formula = h.get(7, 1);
+    CHECK(formula == Formula{L"value + effect(\"BAE Controls\")(2);", true});
+    CHECK(src.name == L"速度" && s.next_label(L"速度") == L"速度 2");
+    CHECK(!s.imported(*s.property(L"速度")));
+    s = execute(h, s, {Action::rename, L"喷射速度", src.id, {}});
+    CHECK(s.store.source(src.id)->name == L"喷射速度" && h.get(7, 1) == formula);
+    CHECK(s.owns(*s.node()->pin(L"速度")));
+    CHECK(slots::valid_label(L"1234567890123456789012345678901"));
+    CHECK(slots::valid_label(L"粒子速度 1"));
+    for (auto label : {L"", L"  ", L" x", L"a ", L"a\rb", L"a\xD800",
+                       L"12345678901234567890123456789012", L"一二三四五六七八九十百"})
+        rejects([&]{ execute(h, s, {Action::rename, label, src.id, {}}); });
+    CHECK(s.next_label(L"一二三四五六七八九十百") == L"一二三四五六七八九十");
+    execute(h, s, {Action::reveal, {}, src.id, {}});
+    CHECK(h.selected == s.storage && h.selected_index == 2);
+    s = execute(h, s, {Action::connect, L"半径", src.id, {}});
+    CHECK(h.get(7, 7) == formula);
+    s = execute(h, s, cut);
+    CHECK(h.get(7, 1) == Formula{} && h.get(7, 7) == formula);
+    CHECK(s.usable(src) && s.store.sources.size() == 1);
+    s = execute(h, s, wire);
+    CHECK(s.store.sources.back().slot() == 3);
+    rejects([&]{ execute(h, s, {Action::rename, L"速度", src.id, {}}); });
+    for (const auto key : {L"数量", L"角度", L"位置", L"目标"})
+        s = execute(h, s, {Action::connect, key, 0, {}});
+    CHECK(s.store.sources.size() == 6 && s.effects.size() == 3);
+    CHECK(s.store.sources[2].slot() == 4 && s.store.sources[3].slot() == 34);
+    CHECK(s.store.sources[4].slot() == 42 && s.store.sources[5].slot() == 50);
+    CHECK(h.get(7, 6).text == L"add(value, effect(\"BAE Controls\")(50));");
+    CHECK(h.get(7, 2).text == L"value + Math.round(effect(\"BAE Controls\")(4));");
+    const auto same = decode(s.raw);
+    CHECK(same == s.store);
+    auto bad = same;
+    bad.dedicated = false;
+    rejects([&]{ encode(bad); });
+    bad = same;
+    bad.sources[0].type.kind = Kind::angle;
+    rejects([&]{ encode(bad); });
+    bad = same;
+    bad.sources[0].id = slots::id(slots::limit);
+    rejects([&]{ encode(bad); });
+    bad = same;
+    bad.sources[1].name = bad.sources.front().name;
+    rejects([&]{ encode(bad); });
+    std::reverse(s.effects.begin(), s.effects.end());
+    s.assign_ids();
+    CHECK(s.effect(s.storage)->match == controls_type && s.usable(src));
+    auto duplicate = s.effects.front();
+    s.effects.push_back(duplicate);
+    rejects([&]{ s.assign_ids(); });
+
+    Fake full(true);
+    auto original = full.save();
+    full.first_free = slots::limit;
+    rejects([&]{ execute(full, original, wire); });
+    CHECK(full.get(7, 1) == Formula{} && full.meta.text == original.raw && !full.depth);
+    full.first_free = 33 + 3 * slots::block_size;
+    auto last = execute(full, original, wire);
+    CHECK(last.store.sources[0].slot() == 201);
+    rejects([&]{ execute(full, last, {Action::connect, L"半径", 0, {}}); });
+    CHECK(full.meta.text == last.raw && full.get(7, 7) == Formula{});
+    int counts[7]{};
+    for (int i = slots::first; i < slots::limit; ++i)
+        ++counts[static_cast<unsigned>(slots::kind(i))];
+    CHECK(counts[1] == 128 && counts[3] == 32 && counts[4] == 32 && counts[5] == 32);
+    Fake extended(true);
+    extended.first_free = 34;
+    auto later = execute(extended, extended.save(), wire);
+    CHECK(later.store.sources.front().slot() == 58);
+    later = execute(extended, later, {Action::connect, L"角度", 0, {}});
+    CHECK(later.store.sources.back().slot() == 34);
+    for (int fail = 1; fail <= 3; ++fail) {
+        Fake f(true);
+        auto before = f.save();
+        f.fail_at = f.attempts + fail;
+        f.fail_read = fail == 3;
+        rejects([&]{ execute(f, before, wire); });
+        CHECK(f.depth == 0 && f.meta.text == before.raw && f.get(7, 1) == Formula{});
+    }
+}
+
+void bench() {
+    Store s{{{7, L"sample", L"test", {}}}, {}};
+    for (int i = 1; i <= 128; ++i)
+        s.nodes[0].pins.push_back({L"CC Particle Systems II-" + std::to_wstring(i),
+                                   {Kind::scalar, {}}, 0});
+    const auto text = encode(s);
+    constexpr int loops = 1000;
+    auto start = std::chrono::steady_clock::now();
+    for (int i = 0; i < loops; ++i) CHECK(decode(text) == s);
+    const auto elapsed = std::chrono::steady_clock::now() - start;
+    std::printf("128 ports, %zu UTF-16 units, %d decodes including validation, %.2f us/decode\n",
+                text.size(), loops,
+                std::chrono::duration<double, std::micro>(elapsed).count() / loops);
+}
+} // namespace
+
+int main() {
+    try {
+        codec();
+        editing();
+        protection();
+        rollback();
+        identities();
+        dedicated();
+        bench();
+        std::printf("PASS: %d checks (mock host)\n", assertions);
+        return 0;
+    } catch (const Error& e) {
+        std::fwprintf(stderr, L"Unexpected test error: %ls\n", e.message.c_str());
+        return 1;
+    }
+}
