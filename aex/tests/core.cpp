@@ -272,6 +272,35 @@ void identities() {
     CHECK(!duplicate.state.storage && duplicate.groups == 0);
 }
 
+void shared_offset() {
+    Fake h(true);
+    // CC Particle Systems II in AE 26.0 exposes Longevity as an enabled
+    // scalar, but it cannot vary over time or accept an expression.
+    auto life = prop(L"Longevity (sec)", Kind::scalar, 8);
+    life.connectable = false;
+    h.state.properties.push_back(life);
+    auto s = execute(h, h.read(0, 0), {Action::save, {}, 0, {L"速度", life.key, L"半径"}});
+    s = execute(h, s, wire);
+    const auto id = s.node()->pin(L"速度")->source;
+    const auto saved = h.meta;
+    const auto writes = h.attempts;
+    for (Id source : {Id{}, id}) {
+        rejects([&]{ execute(h, s, {Action::connect, life.key, source, {}}); });
+        CHECK(h.attempts == writes && h.meta == saved && !h.depth);
+        CHECK(h.get(7, 8) == Formula{});
+    }
+    s = execute(h, s, {Action::connect, L"半径", id, {}});
+    const auto reopened = h.read(0, 0);
+    CHECK(reopened.store.sources.size() == 1 && reopened.store == s.store);
+    CHECK(reopened.node()->pin(L"半径")->source == id);
+    CHECK(reopened.owns(*reopened.node()->pin(L"半径")));
+    CHECK(reopened.owns(*reopened.node()->pin(L"速度")));
+    CHECK(h.get(7, 7) == h.get(7, 1));
+    s = execute(h, reopened, {Action::disconnect, L"半径", 0, {}});
+    CHECK(h.meta == saved && h.get(7, 7) == Formula{});
+    CHECK(s.owns(*s.node()->pin(L"速度")) && !h.depth);
+}
+
 void dedicated() {
     Fake h(true);
     auto s = h.save();
@@ -385,6 +414,7 @@ int main() {
         protection();
         rollback();
         identities();
+        shared_offset();
         dedicated();
         bench();
         std::printf("PASS: %d checks (mock host)\n", assertions);
