@@ -35,7 +35,7 @@
 
 `.bae` 工程保留布局、封装、端口顺序、连接和关键帧。复制整个图层后，副本使用自己的控制器。明确取自其他图层的属性仍指向原来源。[滤镜源文件](../examples/effect-tint.baegraph)可单独编辑，完整的宿主连接保存在工程里。
 
-普通 AEP 通过内置表达式控制传递动画。节点创建的菜单在导出副本里用滑块表示，按原菜单从 1 开始的编号选择，分隔项不可选。混合画布、WGSL 实时渲染和新控件在 After Effects 中的表现未验证。保留 `.bae` 源工程。
+普通 AEP 通过内置表达式控制传递动画。节点创建的菜单在导出副本里用滑块表示，按原菜单从 1 开始的编号选择。输入小数、越界值或分隔项编号时，目标读取当前帧的原动画。请保留 `.bae` 源工程，以便继续编辑菜单和接线。混合画布、WGSL 实时渲染和这批 AEP 在 After Effects 中的表现未验证。
 
 第三方效果需要自行安装与授权。Mir 已在 BAE 验证数值联动。Particular 与这套混合画布的联动未验证。
 
@@ -60,15 +60,21 @@
 ```powershell
 python tests/effect_nodes.py --enhanced ./bae.exe --out ./effect-node-check
 python tests/effect_controls.py --enhanced ./bae.exe --out ./effect-control-check
+python tests/menu_exchange.py --enhanced ./bae.exe --out ./menu-exchange-check
 python tests/node_canvas.py --enhanced ./bae.exe --out ./canvas-check
 python tests/effect_tint.py --enhanced ./bae.exe --out ./tint-check
 python tests/node_glow.py --enhanced ./bae.exe --out ./glow-check
+python tests/graph_resolution.py --enhanced ./bae.exe --out ./resolution-check
 ```
 
 第一个示例 `EffectNodes.bae` 演示发射率和速度偏移。[第二个脚本](../tests/effect_controls.py)生成 `Color-Controls.bae`，演示颜色、开关和粒子类型。拖到第 10、36、58 帧查看星芒、球体和柔光点。两个脚本都生成普通 AEP 和直接关键帧对照。AE 实现与验收进度见[实现记录](aex/effects.md#8-颜色开关和菜单控制)。
+
+[菜单交换脚本](../tests/menu_exchange.py)生成 `Menu-Exchange.aep`，在 BAE 中重开文件，检查实际写入的控件、有效的菜单编号以及无效值回退。
 
 [混合画布脚本](../tests/node_canvas.py)使用同一组粒子和滤镜参数生成直接关键帧对照、双层工程及发射历史测试。对照步骤见[双端验收](aex/canvas.md#11-复制图层时的强度与图像输入)。
 
 [透明度脚本](../tests/effect_tint.py)直接读取导出 PNG 的 Alpha 通道，按着色公式独立计算六组预期 RGB。可用 `--ae-references` 指向已有的 `EdgeA`、`Edge0` 和 `Edge1` 参考图目录。脚本先核对旁路的预乘方式，再分别统计[透明度、预乘颜色与黑白底合成差异](aex/canvas.md#104-分开核对直通颜色透明度与合成结果)。
 
 [辉光脚本](../tests/node_glow.py)从三个色点检查透明边缘、邻域采样和零增益，随后生成双层工程，检查单路断线、撤销、重开与直接打键的对照帧。见[双端验收记录](aex/images.md#6-双层星尘辉光)。
+
+[分辨率脚本](../tests/graph_resolution.py)在四档预览尺寸下比较同一张小亮点图，包含旁路、调色、辉光、串联和局部裁切。参见[降采样对照](aex/images.md#7-低分辨率下的图像输入)。
