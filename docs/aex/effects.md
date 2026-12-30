@@ -4,6 +4,8 @@
 
 **状态**　BAE 验证了内置 CC Particle Systems II 的发射率及已安装 Mir 的振幅、频率。AE 26.0x67 已验证 CC Particle Systems II 的关键帧、复制和重开。在 BAE 桌面 `1350cc010` 的 Mir 测试中，同一插件目录下的 Particular 和 Form 均在 `GLOBAL_SETUP` 返回 `-1`，未进入节点测试。此结果仅适用于这次 BAE 加载，无法据此判断在 AE 中的运行情况。
 
+[Mir 的对照记录](https://github.com/Yukk1o/BAE-Enhanced/discussions/3#discussioncomment-20924405)使用 `rg Mir` 下的 `rg Mir-0013` 和 `rg Mir-0014`。两者都是无单位浮点。`Tides` 第 36 帧从 `(24,140)` 分别加 `61` 和 `136`，两路变成 `(85,276)`。只断振幅后读到 `(24,276)`，与只调频率的图像一致。AE 端复现时按实际参数流定位，并分别检查单路断开及控制源复用。Mir 需单独安装和授权。
+
 ## 1. 先确定要驱动什么
 
 用户从效果控件选一个已有效果实例，勾选或拖出想控制的参数。编辑器按实际参数生成带类型的输入端口，允许重命名和组合。自定义效果类型使用 `插件ID:类型名`。加载时必须把类型和目标效果实例分别解析。
@@ -224,7 +226,7 @@ SDK 27 本机 `AE_Effect.h` 将 `PF_OutFlag_NOP_RENDER` 用于表达式控制。
 
 ## 9. 普通 AEP 的工程位深
 
-**状态**　[颜色交换样例中发现位深变化](https://github.com/Yukk1o/BAE-Enhanced/discussions/3#discussioncomment-20923420)，桌面 `35ca188dd` 已修复。AE 已验旧工程的 8 位读值及内存中切换到 16 位的结果，新导出文件的 AE 实机结果未验证。
+**状态**　[颜色交换样例中发现位深变化](https://github.com/Yukk1o/BAE-Enhanced/discussions/3#discussioncomment-20923420)，桌面 `35ca188dd` 已修复。AE 26.0x67 已验证新文件的位深、16 位实渲及重开。32 位仅验证工程读值，浮点渲染和 AE 17.0 实机未验证。
 
 ### 写入与读取
 
@@ -243,3 +245,5 @@ AE 端打开普通 AEP 后，在主线程用 `app.project.bitsPerChannel` 核对
 [AE 26.0x67 跨位深检查](https://github.com/Yukk1o/BAE-Enhanced/discussions/3#discussioncomment-20923604)中，原始 8 位与在内存切到 16 位的输出相比，第 10、36、58 帧各通道最大差分别为 `(6,7,7,0)`、`(6,7,10,0)`、`(7,5,7,0)`。相同位深下两份文件均一致。差值只在各自宿主内比较。
 
 [新桌面样本](https://github.com/Yukk1o/BAE-Enhanced/discussions/3#discussioncomment-20923727)使用[位深检查脚本](../../tests/aep_project_depth.py)。默认、只改混合设置、显式 8、16、32 位的 `nhed`、`nnhd` 和 BAE 重开结果依次均为 `16 / 16 / 8 / 16 / 32`。两份颜色工程、两份数值工程及三份菜单工程与先前样本相比，分别只有上述两个字段的值改变。显式 8 位与旧颜色文件相同，显式 16 位与新默认文件相同。第 10、36、58 帧的新颜色 AEP、直接打键 AEP 和 BAE 原生图像在 BAE 内逐像素一致。16 位菜单的三组九帧也与各自的直接打键工程一致。
+
+[AE 26.0x67 实机复核](https://github.com/Yukk1o/BAE-Enhanced/discussions/3#discussioncomment-20924336)在未加载增强插件时打开七份独立副本。两份颜色、三份菜单和只改混合设置的工程均直接读到 16 位，`Explicit-32.aep` 读到 32 位。另存重开后，颜色和菜单工程保持 16 位及原表达式。颜色三帧在 AE 内对照原生 16 位 RGBA，控制器、直接打键、重开及前一次手动切换到 16 位的参考均完全一致。菜单三组九帧与对应参考的 RGBA 最大差为 0，复制图层改值不影响原层。这些结果说明同一宿主内的对照一致，跨宿主画面仍需单独验证。
