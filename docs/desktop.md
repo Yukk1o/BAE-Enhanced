@@ -1,13 +1,19 @@
 # 桌面节点编辑器
 
-[桌面集成分支](https://github.com/Yukk1o/betterAfterEffects/tree/feat/native-node-graph)在 BAE 内提供原生节点面板。带有原生节点实例的工程需要用桌面增强版打开。向原版用户分享单个效果时，请[导出插件](plugins.md)。
+[下载 Windows x64 增强版](https://github.com/Yukk1o/betterAfterEffects/releases/tag/enhanced-v0.2.11-r1)（社区版，非官方）。将压缩包完整解压到新目录，双击「打开日蚀扫描波.cmd」。选中 Pulse 图层，拖动时间线，再从「窗口 → 节点图」点击「从图层载入」。
+
+## 从旧版升级
+
+- 运行 `bae-enhanced.exe` 会加载插件。示例启动脚本使用安全模式。含原生节点的工程请用增强版打开，向原版用户分享效果时可[导出插件](plugins.md)。
+- 增强版默认与原版分开保存设置和缓存，沿用旧版启动脚本创建的配置。若手动设置过 `BAE_HOME`，请为两版指定不同目录。
+- 后续版本请从「帮助 → 增强版发布页」下载。程序不会自动安装原版更新。
 
 ## 构建与启动
 
-按桌面仓库的开发说明准备构建环境，再执行以下命令。Cargo 会从本仓库获取桌面分支锁定的节点核心。
+按[桌面集成分支](https://github.com/Yukk1o/betterAfterEffects/tree/integration/native-node-graph-0.2.11)的开发说明准备构建环境。Cargo 会获取该分支锁定的节点核心。
 
 ```sh
-git clone --branch feat/native-node-graph --single-branch https://github.com/Yukk1o/betterAfterEffects.git
+git clone --branch integration/native-node-graph-0.2.11 --single-branch https://github.com/Yukk1o/betterAfterEffects.git
 cd betterAfterEffects
 cargo build --locked -p bae -p bae-aex-runner
 cargo run --locked -p bae -- --safe-mode

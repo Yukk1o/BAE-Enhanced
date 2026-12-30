@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { cpSync, copyFileSync, mkdirSync } from 'node:fs';
+import { cpSync, copyFileSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 
@@ -32,3 +32,9 @@ copyFileSync(
   join(output, 'graph.wasm'),
 );
 copyFileSync('LICENSE', join(output, 'LICENSE'));
+const licenses = 'assets/licenses';
+const notices = readdirSync(licenses)
+  .filter((file) => file.endsWith('.txt'))
+  .sort()
+  .map((file) => file.slice(0, -4) + '\n\n' + readFileSync(join(licenses, file), 'utf8'));
+writeFileSync(join(output, 'THIRD-PARTY-NOTICES.txt'), notices.join('\n\n'));

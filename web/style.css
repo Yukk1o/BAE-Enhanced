@@ -749,6 +749,13 @@ dialog::backdrop {
     margin-left: 4px;
     white-space: nowrap;
   }
+  body > header small {
+    display: block;
+    color: var(--soft);
+    font-size: 11px;
+    font-weight: 400;
+    line-height: 1.2;
+  }
   body > header > i {
     display: block;
     margin: 0 8px;
