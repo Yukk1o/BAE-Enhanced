@@ -15,6 +15,32 @@
 
 图像线跟随同层的实际效果顺序。拖线需要移动效果时，先检查新旧顺序再确认。控制器和图层属性只输出值。`Property-Canvas.bae` 演示用不透明度驱动两处输入，`Two-Layers.bae` 演示复制图层后独立编辑。
 
+## 把一个粒子效果拆成几张卡
+
+打开预览包的 `Particle-Modules.bae` 就能试，无需安装第三方效果。选中 `Sparks`，在节点图中点「发射器」标题，再点「编辑模块」。在「名称与排序」里把 `Birth Rate` 改成「每秒发射量」，用行尾箭头调整顺序，点「应用」。原来的控制器和动画仍在。取消勾选「名称与排序」可以增减参数。
+
+自己搭时，选中效果标题，点「新建模块」，勾选需要的属性并命名。每张模块只负责这个实例的一部分属性。比如重力和碰撞可以影响同一批粒子。菱形连线指向控制的效果。拖动卡片的位置不会改变模拟顺序。只有最后的效果输出图像。
+
+### 把这三张卡用在另一层
+
+打开 `Apply-Modules.bae`，在 `Vortex` 合成中打开「窗口 → 节点图」。左边 `Sparks` 已经拆成三张卡，右边 `Second` 有自己的发射率、初速度和颜色动画。
+
+1. 点右边 `Second` 连接的 **CC Particle Systems II** 标题。
+2. 在底栏打开「套用模块」，找到 `Sparks`，选「整套套用」。
+3. 拖到第 24 帧。右边仍是蓝色旋涡，发射率为 `0.81`，左边为 `1.05`。在主菜单选一次「编辑 → 撤销」，右边的三张卡一起收回。节点图顶部的撤销箭头只管理图像草稿。
+
+同一合成内的同款效果可以共享模块名称、端口顺序和别名。套用后各自编辑。目标的数值、贴图、动画和接线都保留。如果一个端口已被其他模块占用，整套操作会停用，仍可单独套用没有冲突的卡片。`Module-Set.bae` 是套用后的参照。
+
+### 把两张图排成贴图序列
+
+打开 `Texture-Sequence.bae`，在 `Sprites` 合成的第 0 帧和第 1 帧分别查看星形和圆环。把 `Star` 的顶点数改成 8，再回到 `Sprites`，第一帧会跟着变。这个示例只用 BAE 内置形状。
+
+自己搭时，先把素材加到同一合成。选中素材层，在「图层属性」中选「贴图图层」。选中一张贴图卡，点「创建贴图序列」，再勾选其他来源，确认播放顺序。新序列可连到支持图层输入的效果。
+
+每张素材取源项目的第 0 帧。选择相同尺寸、相同像素长宽比的预合成、静态图片或纯色层。要把外层效果和变换一起放进去，先预合成。创建序列只会新增一个预合成和底部的隐藏素材层，接线可以单独撤销。
+
+两张图组成的序列只有两帧。用作粒子贴图时，取样方式由目标效果决定。如果按合成时间直接播放，第 2 帧起就没有源图了。第三方效果的[兼容性记录](aex/texture-layers.md)和[已知轮廓差异](https://github.com/FELIXDAD/BetterEffects/issues/3482)单独列出。
+
 ## 找到适合的节点
 
 右击画布空白处，选择「摄影机与空间」，或直接搜索「摄影机」。除了合成摄影机，还可以找到把三维点投到画面上的「投影点」。搜索「摄影机 point」可以直接定位它。需要从一个端口继续接线时，将线拖到空白处，菜单只列出能接收该类型的操作。上下键选择，回车插入。
@@ -37,7 +63,8 @@
 | 图层属性、WGSL 公开输入 | 使用已有来源 | 按类型和单位直读，不透明度除以 100 |
 | 颜色、开关 | 复制原值和整条动画曲线 | 跟随控制器的当前值和动画 |
 | 下拉菜单 | 复制选项及关键帧，保留分隔线的编号 | 仅允许相同效果、相同参数、相同选项及顺序 |
-| 图层、蒙版等引用 | 点方形标记旁的参数，在原生控件里选取 | 不接数值线 |
+| 静态的源图层选择 | 接「贴图图层」圆点，也可在原生控件里选取 | 改接会替换图层选择，断开设为「无」 |
+| 蒙版或受限制的图层引用 | 点方形标记旁的参数，在原生控件里选取 | 不接数值线 |
 
 方形标记也可能表示参数受保护。已有表达式即使被停用也不会被覆盖。手动改写连接生成的表达式后，选择「移除记录」可保留手写内容。
 
@@ -49,7 +76,7 @@
 
 [菜单](https://github.com/Yukk1o/BAE-Enhanced/discussions/3#discussioncomment-20922979)和[颜色与开关](https://github.com/Yukk1o/BAE-Enhanced/discussions/3#discussioncomment-20923604)普通 AEP 示例已在 After Effects 26.0 实测，打开时无须加载增强插件。比较画面时先核对两份工程的位深。混合画布和 WGSL 实时渲染尚未在 AE 验证。
 
-第三方效果需要自行安装与授权。Mir 已在 BAE 验证数值联动。Particular 与这套混合画布的联动未验证。
+第三方效果需要自行安装与授权。Mir 已在 BAE 验证数值联动。Particular 2027.0.0 在 BAE 验证了控制器、模块拆分、贴图替换和源图形修改。普通 AEP 保留原生效果与图层引用。要继续编辑模块布局，保留 `.bae` 工程。AE 只验证过手排的贴图序列，自动生成的新样例未验证。
 
 ## 通过 MCP 操作
 
@@ -57,6 +84,10 @@
 | --- | --- |
 | `effect_node_describe` | 传入 `effect` 实例路径，读取参数 ID、分组、类型、可用性和同层控制源 |
 | `effect_node_inputs` | 给 `effect` 传入有序的 `inputs` ID 列表。清空列表可移除已断线的节点接口 |
+| `effect_node_module` | 指定 `effect`、`name`、`inputs` 和可选的 `aliases`（参数 ID 字符串到显示名的映射）。用 `id` 编辑或搭配 `remove=true` 解散。给另一个效果传 `source` 对象，包含来源的 `effect` 和模块 `id`，可套用接口 |
+| `effect_node_apply_modules` | `effect` 为目标路径，`source` 为同合成的来源效果路径。可传 `revision`。返回按来源顺序分配的新模块 ID。任一模块冲突时不写入 |
+| `node_graph_layer_input` | 对 `effect` 的 `input` 传 `layer` 选择同合成素材，传 `disconnect=true` 清空。不能覆盖表达式和关键帧 |
+| `node_graph_texture_sequence` | 传 `comp`、`name` 和依次排列的 `layers`。选择 2 至 512 个不同的同规格图层。返回新预合成 `comp` 和同一主合成内的辅助图层 `layer`。再用 `node_graph_layer_input` 接线 |
 | `effect_node_connect` | 指定 `effect` 和 `input`。省略 `source` 会按端口新建控制器，提供同层控制器路径可复用 |
 | `effect_node_disconnect` | 断开指定输入。只在原表达式已被改动时用 `forget=true` 放弃绑定记录 |
 | `node_graph_bind`、`node_graph_unbind` | 为公开输入建立或移除直读连接。来源是图层属性或控制器，WGSL 使用 `node_graph_apply` 返回的参数表 |
@@ -65,7 +96,7 @@
 | `node_graph_route_image` | 在同层设置前后关系。顺序需要改变时核对当前栈，再传 `confirmed_order` |
 | `node_graph_canvas` | 传 `comp` 读取布局，传入 `state` 更新。可提供 `revision` 拒绝覆盖期间发生的新改动 |
 
-用当前实例返回的参数 ID。`connectable` 表示能否新接线，`offset` 表示可用零偏移控制。连接返回的控制器通过 `param:0001` 编辑，数值使用宿主原始单位。
+用当前实例返回的参数 ID。`connectable` 表示能否绑定值控制器，`offset` 表示可用零偏移控制。图层选择由 `node_graph_layer_input` 单独校验。连接返回的控制器通过 `param:0001` 编辑，数值使用宿主原始单位。
 
 用 Python 3.11 或更高版本和 Pillow 运行[示例与回归检查](../tests/effect_nodes.py)。`--out` 选择尚不存在的目录。
 
@@ -75,6 +106,9 @@ python tests/effect_controls.py --enhanced ./bae.exe --out ./effect-control-chec
 python tests/aep_project_depth.py --enhanced ./bae.exe --project ./effect-control-check/Color-Controls.bae --out ./depth-check
 python tests/menu_exchange.py --enhanced ./bae.exe --out ./menu-exchange-check
 python tests/node_canvas.py --enhanced ./bae.exe --out ./canvas-check
+python tests/effect_modules.py --enhanced ./bae.exe --out ./modules-check
+python tests/module_sets.py --enhanced ./bae.exe --out ./module-sets-check
+python tests/texture_sequence.py --enhanced ./bae.exe --out ./sequence-check
 python tests/effect_tint.py --enhanced ./bae.exe --out ./tint-check
 python tests/node_glow.py --enhanced ./bae.exe --out ./glow-check
 python tests/graph_resolution.py --enhanced ./bae.exe --out ./resolution-check
