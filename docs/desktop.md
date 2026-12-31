@@ -37,4 +37,4 @@ cargo run --locked -p bae -- --safe-mode
 
 「示例输入」使用 960 × 540 测试图，时间范围为 0 到 10 秒，帧率为 30 fps。可以在没有合成时编辑节点，也可以右键输出端口检查单条分支。[网页编辑器](../WEB.md#实时预览)使用相同的测试图。
 
-[属性节点设计与实机示例](property-graph.md) · [返回首页](../README.md) · [构建基线和兼容性](../INTEGRATION.md)
+[属性节点设计与实机示例](property-graph.md) · [平面锚点面板](planar-anchor.md) · [返回首页](../README.md) · [构建基线和兼容性](../INTEGRATION.md)
