@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <limits>
 #include <unordered_set>
 #include <utility>
 
@@ -75,6 +76,7 @@ const Property& checked(const Snapshot& shown, const Snapshot& live, View key) {
     const auto* old = shown.property(key);
     const auto* prop = live.property(key);
     require(old && prop && old->index == prop->index && old->type == prop->type &&
+            old->choices == prop->choices &&
             old->connectable == prop->connectable && old->enabled == prop->enabled &&
             old->expression == prop->expression && old->expression_on == prop->expression_on,
             stale);
@@ -116,7 +118,67 @@ void select_pins(const Snapshot& shown, const Snapshot& live, Node& node,
     }
     for (const auto& pin : node.pins)
         require(!pin.source || seen.contains(pin.key), L"请先断开连线，再隐藏对应端口。");
+    for (const auto& card : node.modules)
+        for (const auto& member : card.inputs)
+            require(seen.contains(member.key), L"请先将该输入移出模块。");
     node.pins = std::move(pins);
+}
+
+void edit_module(const Snapshot& shown, const Snapshot& live, Node& node, const Request& request) {
+    auto& all = node.modules;
+    auto locate = [&](Id id) {
+        auto it = std::find_if(all.begin(), all.end(), [id](const Module& m){ return m.id == id; });
+        require(it != all.end(), stale);
+        return it;
+    };
+    auto card = request.card;
+    if (request.action == Action::remove_module) {
+        all.erase(locate(card.id));
+        return;
+    }
+    if (request.action == Action::move_module) {
+        auto from = locate(card.id), to = locate(request.source);
+        if (from < to) std::rotate(from, from + 1, to + 1);
+        else if (to < from) std::rotate(to, from, from + 1);
+        return;
+    }
+    const bool paste = request.action == Action::apply_module;
+    require(paste == request.origin.has_value(), stale);
+    if (paste) {
+        require(!card.id && node.match == request.origin->match &&
+                request.origin->ports.size() == card.inputs.size(), L"请选择相同类型的目标效果。");
+    }
+    card.name = module_label(card.name);
+    require(!card.inputs.empty() && card.inputs.size() <= max_ports, L"请选择 1 到 256 个输入。");
+    auto current = card.id ? locate(card.id) : all.end();
+    std::unordered_set<View> seen;
+    for (std::size_t i = 0; i < card.inputs.size(); ++i) {
+        auto& member = card.inputs[i];
+        require(seen.insert(member.key).second, L"同一输入只能选择一次。");
+        if (!member.alias.empty()) member.alias = module_label(member.alias);
+        const auto* owner = node.owner(member.key);
+        require(!owner || owner->id == card.id, L"输入已属于其他模块，请先移出该输入。");
+        const auto& p = checked(shown, live, member.key);
+        require(p.enabled || owner, L"无法添加当前未启用的属性。");
+        if (paste) {
+            const auto& source = request.origin->ports[i];
+            require(source.key == p.key && source.type == p.type &&
+                    source.connectable == p.connectable && source.choices == p.choices &&
+                    (p.type.kind != Kind::menu || !p.choices.empty()),
+                    L"目标参数的类型、单位或菜单选项不一致，未套用模块。");
+        }
+        if (const auto* pin = node.pin(member.key)) require(pin->type == p.type, stale);
+        else {
+            require(node.pins.size() < max_ports, L"当前效果最多支持 256 个输入。");
+            node.pins.push_back({member.key, p.type});
+        }
+    }
+    if (current != all.end()) *current = std::move(card);
+    else {
+        require(node.module_serial != std::numeric_limits<Id>::max(), L"模块编号已用尽。");
+        card.id = ++node.module_serial;
+        all.push_back(std::move(card));
+    }
 }
 
 void check_source(Host& host, const Snapshot& live, const Source& s, const Type& type) {
@@ -227,6 +289,25 @@ std::optional<Write> change_pin(Host& host, Edit& edit, const Snapshot& shown,
 }
 } // namespace
 
+Request copy_module(const Snapshot& s, Id id) {
+    const auto* n = s.node();
+    const auto* card = n ? n->module(id) : nullptr;
+    require(card && s.issue.empty() && s.effect(s.target)->available, stale);
+    Request request{Action::apply_module, {}, 0, {}};
+    request.card = *card;
+    request.card.id = 0;
+    auto& origin = request.origin.emplace();
+    origin.match = n->match;
+    for (const auto& member : card->inputs) {
+        const auto* p = s.property(member.key);
+        const auto* pin = n->pin(member.key);
+        require(p && pin && p->enabled && pin->type == p->type, L"模块中有不可用的参数。");
+        require(p->type.kind != Kind::menu || !p->choices.empty(), L"无法核对菜单选项，未复制此模块。");
+        origin.ports.push_back({p->key, p->type, p->connectable, p->choices});
+    }
+    return request;
+}
+
 Snapshot execute(Host& host, const Snapshot& shown, const Request& request) {
     if (request.action == Action::read) return host.read(0, 0);
     require(shown.layer != 0, stale);
@@ -252,30 +333,35 @@ Snapshot execute(Host& host, const Snapshot& shown, const Request& request) {
     }
     require(!live.locked, L"请先解锁图层。");
     auto& nodes = live.store.nodes;
+    const bool save_card = request.action == Action::save_module || request.action == Action::apply_module;
+    const bool module_edit = save_card || request.action == Action::remove_module ||
+                             request.action == Action::move_module;
     auto it = std::find_if(nodes.begin(), nodes.end(),
                            [&](const Node& n) { return n.id == live.target; });
     if (it == nodes.end()) {
-        require(request.action == Action::save, stale);
+        require(request.action == Action::save || (save_card && !request.card.id), stale);
         const auto* e = live.effect(live.target);
         nodes.push_back({live.target, e->match, e->name, {}});
         it = nodes.end() - 1;
     }
     std::optional<Write> target;
-    if (request.action == Action::save) {
-        select_pins(shown, live, *it, request.inputs);
-        if (encode(live.store) == live.raw) return live;
-    } else if (request.action == Action::rename) {
-        rename(live, request);
-        if (encode(live.store) == live.raw) return live;
+    const bool metadata = module_edit || request.action == Action::save || request.action == Action::rename;
+    Text raw;
+    if (metadata) {
+        if (module_edit) edit_module(shown, live, *it, request);
+        else if (request.action == Action::save) select_pins(shown, live, *it, request.inputs);
+        else rename(live, request);
+        raw = encode(live.store);
+        if (raw == live.raw) return live;
     } else if (request.action == Action::set_mode) {
         target = set_mode(host, shown, live, *it, request);
         if (!target) return live;
     }
     Edit edit(host);
     try {
-        if (!target && request.action != Action::save && request.action != Action::rename)
+        if (!target && !metadata)
             target = change_pin(host, edit, shown, live, *it, request);
-        const auto raw = encode(live.store);
+        if (!metadata) raw = encode(live.store);
         if (!live.storage) {
             require(live.effects.size() < max_effects &&
                     std::none_of(live.effects.begin(), live.effects.end(),

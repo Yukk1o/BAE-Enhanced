@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <cwchar>
 #include <unordered_set>
 #include <utility>
@@ -106,6 +107,30 @@ unsigned byte(double x) {
     return std::isfinite(x) ? static_cast<unsigned>(std::clamp(x, 0., 1.) * 255. + .5) : 0;
 }
 
+// Copy the description while the effect reference is live. Dynamic and
+// custom menus may not expose a complete list through the old suite.
+Text menu_choices(const PF_PopupDef& menu) {
+    const auto* names = menu.u.PF_DEF_NAMESPTR;
+    if (!names || menu.num_choices <= 0 || strnlen_s(names, 16384) == 16384) return {};
+    auto choices = utf8(names);
+    if (choices.empty() || std::count(choices.begin(), choices.end(), L'|') + 1 != menu.num_choices)
+        return {};
+    return choices;
+}
+
+Text menu_value(View choices, double value) {
+    if (value >= 1 && value <= 32767 && std::floor(value) == value && !choices.empty()) {
+        for (int i = 1; i < value; ++i) {
+            auto next = choices.find(L'|');
+            if (next == View::npos) return number(value);
+            choices.remove_prefix(next + 1);
+        }
+        const auto name = choices.substr(0, choices.find(L'|'));
+        if (!name.empty()) return Text(name);
+    }
+    return number(value);
+}
+
 void show(Property& p, const AEGP_StreamVal2& v) {
     switch (p.type.kind) {
     case Kind::color:
@@ -118,10 +143,12 @@ void show(Property& p, const AEGP_StreamVal2& v) {
         p.value = number(v.three_d.x) + L", " + number(v.three_d.y) + L", " + number(v.three_d.z);
         break;
     case Kind::toggle: p.value = v.one_d == 0 ? L"关" : L"开"; break;
+    case Kind::menu: p.value = menu_value(p.choices, v.one_d); break;
     case Kind::layer: p.value = v.layer_id ? L"#" + std::to_wstring(v.layer_id) : L"无"; break;
     default:
         p.value = number(v.one_d);
         if (p.type.unit == L"degrees") p.value += L"°";
+        else if (p.type.unit == L"percent") p.value += L"%";
         else if (p.type.unit == L"pixels") p.value += L" px";
         else if (!p.type.unit.empty()) p.value += L" " + p.type.unit;
         break;
@@ -293,6 +320,14 @@ class Session final : public Host {
         }
         return found;
     }
+    Text layer_label(AEGP_LayerIDVal id) const {
+        AEGP_LayerH ref{};
+        if (!id || ae.layers->AEGP_GetLayerFromLayerID(comp, id, &ref) || !ref) return {};
+        StringHandle label(ae), source(ae);
+        if (ae.layers->AEGP_GetLayerName(ae.id, ref, &label.h, &source.h)) return {};
+        auto text = label.read();
+        return text.empty() ? source.read() : text;
+    }
     void properties(Snapshot& s) const {
         const auto ref = effect(locate(s.target));
         A_long count{};
@@ -359,8 +394,17 @@ class Session final : public Host {
             p.index = i;
             p.label = name(stream);
             if (p.label.empty()) p.label = p.key;
-            if (!groups.empty()) p.group = groups.back();
+            for (const auto& g : groups) {
+                if (g.empty()) continue;
+                if (!p.group.empty()) p.group += L" / ";
+                p.group += g;
+            }
             p.enabled = !(flags & AEGP_DynStreamFlag_DISABLED);
+            if (p.type.kind == Kind::menu) {
+                PF_ParamDefUnion desc{};
+                if (!ae.effects->AEGP_GetEffectParamUnionByIndex(ae.id, ref, i, &param, &desc) &&
+                    param == PF_Param_POPUP) p.choices = menu_choices(desc.pd);
+            }
             A_Boolean animate{};
             char unit[AEGP_MAX_STREAM_UNITS_SIZE + 1]{};
             const bool known = !ae.streams->AEGP_GetStreamUnitsText(stream, true, unit);
@@ -387,12 +431,18 @@ class Session final : public Host {
                     const auto sample = value.val;
                     ae.streams->AEGP_DisposeStreamValue(&value);
                     show(p, sample);
+                    if (p.type.kind == Kind::layer && sample.layer_id) {
+                        auto label = layer_label(sample.layer_id);
+                        p.layer_bound = !label.empty();
+                        if (p.layer_bound) p.value = std::move(label);
+                    }
                 }
             }
             s.properties.push_back(std::move(p));
         }
         if (!duplicate.empty())
             std::erase_if(s.properties, [&](const Property& p){ return duplicate.contains(p.key); });
+        s.mark_duplicates();
     }
     AEGP_InstalledEffectKey find_control(View wanted) const {
         A_long count{};

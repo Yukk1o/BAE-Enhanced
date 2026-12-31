@@ -9,6 +9,8 @@ namespace bae::ui {
 namespace {
 constexpr UINT_PTR subclass_id = 0xbade0120;
 constexpr UINT search_id = 1301;
+constexpr UINT title_id = 1302;
+constexpr UINT alias_id = 1303;
 Request command(Action a, View key = {}, Id source = 0) { return {a, Text(key), source, {}}; }
 Request switch_mode(const Pin& pin) {
     return {Action::set_mode, pin.key, pin.source, {},
@@ -50,6 +52,11 @@ bool connection_pin(Tool t) { return t == Tool::input || t == Tool::output; }
 POINT coordinates(LPARAM value) {
     return {static_cast<short>(LOWORD(value)), static_cast<short>(HIWORD(value))};
 }
+Text field_text(HWND hwnd) {
+    std::array<wchar_t, 258> text{};
+    GetWindowTextW(hwnd, text.data(), static_cast<int>(text.size()));
+    return text.data();
+}
 } // namespace
 
 Panel::~Panel() { cleanup(); }
@@ -57,11 +64,12 @@ void Panel::cleanup() {
     renaming = 0;
     if (window) RemoveWindowSubclass(window, proc, subclass_id);
     window = nullptr;
-    if (search && IsWindow(search)) {
-        RemoveWindowSubclass(search, field_proc, subclass_id);
-        DestroyWindow(search);
+    for (auto child : {search, title, alias}) if (child && IsWindow(child)) {
+        RemoveWindowSubclass(child, field_proc, subclass_id);
+        DestroyWindow(child);
     }
-    search = nullptr;
+    search = title = alias = nullptr;
+    old_alias.clear();
     if (field) DeleteObject(std::exchange(field, nullptr));
     canvas.reset();
     pending.reset();
@@ -79,13 +87,17 @@ void Panel::attach(HWND host) {
     require(SetWindowSubclass(window, proc, subclass_id, reinterpret_cast<DWORD_PTR>(this)),
             L"无法连接 AE 工作区面板。");
     field = CreateSolidBrush(RGB(16, 16, 16));
-    search = CreateWindowExW(0, L"EDIT", L"", WS_CHILD | WS_TABSTOP | ES_AUTOHSCROLL,
-                             0, 0, 0, 0, window, reinterpret_cast<HMENU>(search_id),
-                             GetModuleHandleW(nullptr), nullptr);
-    require(field && search, L"搜索框初始化失败。");
-    require(SetWindowSubclass(search, field_proc, subclass_id, reinterpret_cast<DWORD_PTR>(this)),
-            L"无法初始化控制名称输入框。");
-    SendMessageW(search, EM_SETLIMITTEXT, 128, 0);
+    auto make_field = [&](HWND& child, UINT_PTR id) {
+        child = CreateWindowExW(0, L"EDIT", L"", WS_CHILD | WS_TABSTOP | ES_AUTOHSCROLL,
+                                0, 0, 0, 0, window, reinterpret_cast<HMENU>(id),
+                                GetModuleHandleW(nullptr), nullptr);
+        require(field && child && SetWindowSubclass(child, field_proc, subclass_id,
+                reinterpret_cast<DWORD_PTR>(this)), L"输入框初始化失败。");
+        SendMessageW(child, EM_SETLIMITTEXT, id == search_id ? 128 : 256, 0);
+    };
+    make_field(search, search_id);
+    make_field(title, title_id);
+    make_field(alias, alias_id);
     repaint();
 }
 void Panel::queue(Request request) {
@@ -122,27 +134,49 @@ void Panel::edit_field() {
             r.bottom = r.top + 23;
         } else r = {8, 42, std::max(80, w - 8), 67};
     }
-    if ((!model.editing && !renaming) || r.right <= r.left) {
-        if (IsWindowVisible(search)) ShowWindow(search, SW_HIDE);
+    place_field(search, model.editing || renaming ? r : RECT{}, renaming ? nullptr : &model.query);
+    place_field(title, model.editing_module ? model.name_box : RECT{}, &model.module_name);
+    const Text value(model.alias(model.alias_key));
+    place_field(alias, model.alias_key.empty() ? RECT{} : model.alias_box, &value);
+}
+void Panel::place_field(HWND child, RECT r, const Text* value) {
+    if (!child) return;
+    const bool visible = (GetWindowLongPtrW(child, GWL_STYLE) & WS_VISIBLE) != 0;
+    if (r.right <= r.left || r.bottom <= r.top) {
+        if (visible) ShowWindow(child, SW_HIDE);
         return;
     }
     RECT rect{MulDiv(r.left, dpi, 96), MulDiv(r.top, dpi, 96),
               MulDiv(r.right, dpi, 96), MulDiv(r.bottom, dpi, 96)};
-    if (SendMessageW(search, WM_GETFONT, 0, 0) != reinterpret_cast<LRESULT>(canvas.font()))
-        SendMessageW(search, WM_SETFONT, reinterpret_cast<WPARAM>(canvas.font()), TRUE);
+    if (SendMessageW(child, WM_GETFONT, 0, 0) != reinterpret_cast<LRESULT>(canvas.font()))
+        SendMessageW(child, WM_SETFONT, reinterpret_cast<WPARAM>(canvas.font()), TRUE);
     RECT current{};
-    GetWindowRect(search, &current);
+    GetWindowRect(child, &current);
     MapWindowPoints(nullptr, window, reinterpret_cast<POINT*>(&current), 2);
-    if (!EqualRect(&rect, &current) || !IsWindowVisible(search))
-        SetWindowPos(search, HWND_TOP, rect.left, rect.top, rect.right - rect.left,
+    if (!EqualRect(&rect, &current) || !visible)
+        SetWindowPos(child, HWND_TOP, rect.left, rect.top, rect.right - rect.left,
                      rect.bottom - rect.top, SWP_SHOWWINDOW | SWP_NOACTIVATE);
-    std::array<wchar_t, 130> text{};
-    GetWindowTextW(search, text.data(), static_cast<int>(text.size()));
-    if (!renaming && model.query != text.data()) {
+    if (value && *value != field_text(child)) {
         updating_field = true;
-        SetWindowTextW(search, model.query.c_str());
+        SetWindowTextW(child, value->c_str());
         updating_field = false;
     }
+}
+void Panel::focus_field(HWND child) {
+    repaint();
+    UpdateWindow(window);
+    SetFocus(child);
+    SendMessageW(child, EM_SETSEL, 0, -1);
+}
+void Panel::finish_alias(bool commit) {
+    if (model.alias_key.empty()) return;
+    if (!commit) model.aliases[model.alias_key] = old_alias;
+    if (model.alias(model.alias_key).empty()) model.aliases.erase(model.alias_key);
+    model.alias_key.clear();
+    old_alias.clear();
+    ShowWindow(alias, SW_HIDE);
+    model.filter();
+    repaint();
 }
 void Panel::start_name(Id id) {
     const auto& s = model.snapshot;
@@ -154,9 +188,7 @@ void Panel::start_name(Id id) {
     model.status = L"修改控制器名称，按 Enter 保存，Esc 取消。";
     SetWindowTextW(search, source->name.c_str());
     edit_field();
-    SetFocus(search);
-    SendMessageW(search, EM_SETSEL, 0, -1);
-    repaint();
+    focus_field(search);
 }
 void Panel::finish_name(bool commit) {
     const Id id = std::exchange(renaming, 0);
@@ -171,16 +203,17 @@ void Panel::finish_name(bool commit) {
 LRESULT CALLBACK Panel::field_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp,
                                    UINT_PTR, DWORD_PTR data) {
     auto* panel = reinterpret_cast<Panel*>(data);
-    if (panel->renaming) {
-        if (msg == WM_GETDLGCODE)
-            return DefSubclassProc(hwnd, msg, wp, lp) | DLGC_WANTALLKEYS;
-        if (msg == WM_KEYDOWN && (wp == VK_RETURN || wp == VK_ESCAPE)) {
-            try {
+    if (msg == WM_GETDLGCODE)
+        return DefSubclassProc(hwnd, msg, wp, lp) | DLGC_WANTALLKEYS;
+    if (msg == WM_KEYDOWN && (wp == VK_RETURN || wp == VK_ESCAPE)) {
+        try {
+            if (panel->renaming)
                 panel->finish_name(wp == VK_RETURN);
-                SetFocus(panel->window);
-            } catch (...) { panel->error(L"无法提交名称，请重新读取。"); }
-            return 0;
-        }
+            else if (hwnd == panel->alias) panel->finish_alias(wp == VK_RETURN);
+            else if (wp == VK_ESCAPE) panel->click({Tool::cancel, {}, 0});
+            SetFocus(panel->window);
+        } catch (...) { panel->error(L"无法提交名称，请重新读取。"); }
+        return 0;
     }
     return DefSubclassProc(hwnd, msg, wp, lp);
 }
@@ -190,12 +223,12 @@ void Panel::complete(Snapshot value, const Request& request) {
     model.failed = false;
     model.status.clear();
     model.snapshot = std::move(value);
-    model.editing = false;
-    model.rows.clear();
-    model.draft.clear();
+    model.finish_edit();
     model.hover = {};
     if (request.action == Action::read || request.action == Action::choose ||
-        request.action == Action::save) model.scroll = 0;
+        request.action == Action::save || request.action == Action::save_module ||
+        request.action == Action::remove_module || request.action == Action::apply_module)
+        model.scroll = 0;
     if (!model.snapshot.node()) model.start_edit();
     switch (request.action) {
     case Action::connect: model.status = L"点控制器定位关键帧，右击专用控制器可改名。"; break;
@@ -208,6 +241,10 @@ void Panel::complete(Snapshot value, const Request& request) {
     case Action::forget: model.status = L"已移除记录，保留当前表达式。"; break;
     case Action::disconnect: model.status = L"已断开。原有关键帧及控制器均保留。"; break;
     case Action::adopt: model.status = L"已识别并记录连线。"; break;
+    case Action::save_module: model.status = L"已保存模块。点标题编辑，拖动标题排序。"; break;
+    case Action::apply_module: model.status = L"已套用模块。当前效果的参数和动画保持不变。"; break;
+    case Action::remove_module: model.status = L"已解散模块，输入和连线已移回效果。"; break;
+    case Action::move_module: model.status = L"已调整模块顺序。"; break;
     default: break;
     }
     if (model.snapshot.locked) model.status = L"图层已锁定。";
@@ -287,15 +324,49 @@ void Panel::click(const Hit& hit) {
     case Tool::refresh: queue(command(Action::read)); break;
     case Tool::target: effects(); break;
     case Tool::edit: model.start_edit(); break;
+    case Tool::new_module:
+        model.start_module(0);
+        focus_field(title);
+        break;
+    case Tool::edit_module: model.start_module(hit.source); break;
+    case Tool::alias:
+        model.edit_alias(hit.key);
+        old_alias = model.alias(hit.key);
+        focus_field(alias);
+        break;
+    case Tool::copy_module:
+        model.clipboard = copy_module(model.snapshot, hit.source);
+        model.failed = false;
+        model.status = L"已复制「" + model.clipboard->card.name + L"」。选择另一个同类效果，点「套用模块」。";
+        break;
+    case Tool::apply_module:
+        if (model.clipboard) queue(*model.clipboard);
+        break;
+    case Tool::remove_module: {
+        Request remove{Action::remove_module, {}, 0, {}};
+        remove.card.id = model.module_id;
+        if (MessageBoxW(window, L"解散此模块？输入和接线会移回原效果。", L"BAE Enhanced",
+                        MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2) == IDYES && window)
+            queue(std::move(remove));
+        break;
+    }
     case Tool::cancel:
-        if (!model.snapshot.node()) model = {};
-        else {
-            model.editing = model.failed = false;
+        if (!model.snapshot.node() && model.editing_module) {
+            auto initial = std::move(model.initial_inputs);
+            model.start_edit();
+            model.draft = std::move(initial);
+        } else if (!model.snapshot.node()) {
+            auto clipboard = std::move(model.clipboard);
+            model = {};
+            model.clipboard = std::move(clipboard);
+        } else {
+            model.finish_edit();
+            model.failed = false;
             model.status.clear();
             model.scroll = 0;
         }
         break;
-    case Tool::save: queue({Action::save, {}, 0, model.draft}); break;
+    case Tool::save: queue(model.save()); break;
     case Tool::filter:
     case Tool::tick:
     case Tool::move_up:
@@ -317,7 +388,14 @@ void Panel::click(const Hit& hit) {
 }
 void Panel::drop(const Hit& dest) {
     const auto& start = model.pressed;
-    if (start.tool == Tool::input) {
+    if (start.tool == Tool::edit_module) {
+        const auto target = model.card_at(model.mouse);
+        if (target && start.source != target) {
+            Request r{Action::move_module, {}, target, {}};
+            r.card.id = start.source;
+            queue(std::move(r));
+        }
+    } else if (start.tool == Tool::input) {
         if (dest.tool == Tool::none)
             queue(command(Action::connect, start.key));
         else if (dest.tool == Tool::source || dest.tool == Tool::output)
@@ -353,11 +431,12 @@ LRESULT Panel::dispatch(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         HDC dc = BeginPaint(hwnd, &ps);
         RECT area{};
         GetClientRect(hwnd, &area);
-        if (search && IsWindowVisible(search)) {
+        for (auto child : {search, title, alias}) if (child && IsWindowVisible(child)) {
             RECT rect{};
-            GetWindowRect(search, &rect);
+            GetWindowRect(child, &rect);
             MapWindowPoints(nullptr, hwnd, reinterpret_cast<POINT*>(&rect), 2);
-            if (model.editing && model.search.right > model.search.left)
+            if (model.editing && model.search.right > model.search.left &&
+                (child != alias || !model.alias_key.empty()))
                 ExcludeClipRect(dc, rect.left, rect.top, rect.right, rect.bottom);
         }
         try {
@@ -374,23 +453,33 @@ LRESULT Panel::dispatch(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
     }
     case WM_COMMAND:
+        if (reinterpret_cast<HWND>(lp) == alias && alias && HIWORD(wp) == EN_KILLFOCUS) {
+            finish_alias(true);
+            return 0;
+        }
         if (renaming && reinterpret_cast<HWND>(lp) == search) {
             if (HIWORD(wp) == EN_KILLFOCUS) finish_name(false);
             return 0;
         }
-        if (LOWORD(wp) == search_id && HIWORD(wp) == EN_CHANGE &&
-            reinterpret_cast<HWND>(lp) == search && !updating_field) {
-            std::array<wchar_t, 130> value{};
-            GetWindowTextW(search, value.data(), static_cast<int>(value.size()));
-            model.query = value.data();
-            model.scroll = 0;
-            model.filter();
+        if (HIWORD(wp) == EN_CHANGE && !updating_field && model.editing) {
+            const auto child = reinterpret_cast<HWND>(lp);
+            if (child == search) {
+                model.query = field_text(search);
+                model.scroll = 0;
+                model.filter();
+            } else if (child == title && model.editing_module) model.module_name = field_text(title);
+            else if (child == alias && !model.alias_key.empty())
+                model.aliases[model.alias_key] = field_text(alias);
+            else break;
+            model.failed = false;
+            model.status.clear();
             repaint();
             return 0;
         }
         break;
     case WM_CTLCOLOREDIT:
-        if (reinterpret_cast<HWND>(lp) == search) {
+        if (reinterpret_cast<HWND>(lp) == search || reinterpret_cast<HWND>(lp) == title ||
+            reinterpret_cast<HWND>(lp) == alias) {
             auto dc = reinterpret_cast<HDC>(wp);
             SetBkColor(dc, RGB(16, 16, 16));
             SetTextColor(dc, RGB(232, 232, 232));
@@ -404,6 +493,7 @@ LRESULT Panel::dispatch(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         repaint();
         break;
     case WM_MOUSEWHEEL: {
+        if (!model.alias_key.empty()) finish_alias(true);
         auto p = coordinates(lp);
         ScreenToClient(hwnd, &p);
         const bool preview = model.editing && MulDiv(p.x, 96, dpi) >= model.split;
@@ -427,14 +517,17 @@ LRESULT Panel::dispatch(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             tracking = TrackMouseEvent(&event) != 0;
         }
         model.mouse = pos();
-        if ((wp & MK_LBUTTON) && connection_pin(model.pressed.tool) &&
+        if ((wp & MK_LBUTTON) && (connection_pin(model.pressed.tool) ||
+            (model.pressed.tool == Tool::edit_module && !model.snapshot.locked)) &&
             (std::abs(model.mouse.x - model.anchor.x) >= 5 ||
              std::abs(model.mouse.y - model.anchor.y) >= 5)) model.dragging = true;
         const auto now = model.at(model.mouse);
         const bool changed = model.hover != now;
         model.hover = now;
         if (changed || model.dragging) repaint();
-        if (now.tool != Tool::none || model.dragging)
+        if (model.dragging && model.pressed.tool == Tool::edit_module)
+            SetCursor(LoadCursorW(nullptr, IDC_SIZENS));
+        else if (now.tool != Tool::none || model.dragging)
             SetCursor(LoadCursorW(nullptr, model.dragging ? IDC_CROSS : IDC_HAND));
         else SetCursor(LoadCursorW(nullptr, IDC_ARROW));
         return 0;

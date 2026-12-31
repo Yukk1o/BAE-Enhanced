@@ -98,6 +98,16 @@ void validate(const Store& s) {
                 require(src && src->type == pin.type, invalid);
             }
         }
+        std::unordered_set<Id> module_ids;
+        std::unordered_set<View> members;
+        for (const auto& card : node.modules) {
+            require(card.id && card.id <= node.module_serial && module_ids.insert(card.id).second &&
+                    !card.inputs.empty() && module_label(card.name) == card.name, invalid);
+            for (const auto& member : card.inputs) {
+                require(keys.contains(member.key) && members.insert(member.key).second, invalid);
+                require(member.alias.empty() || module_label(member.alias) == member.alias, invalid);
+            }
+        }
     }
 }
 
@@ -180,8 +190,38 @@ bool slots::valid_label(View label) {
            label_prefix(label, 31) == label.size();
 }
 
+Text module_label(View label) {
+    constexpr View spaces = L" \u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006"
+                            L"\u2007\u2008\u2009\u200a\u202f\u205f\u3000";
+    require(label_prefix(label, 256) == label.size(), L"名称不能含控制字符，最多 256 个 UTF-8 字节。");
+    const auto begin = label.find_first_not_of(spaces);
+    require(begin != View::npos, L"请输入有效的名称。");
+    return Text(label.substr(begin, label.find_last_not_of(spaces) - begin + 1));
+}
+
 const Pin* Node::pin(View key) const {
     return find(pins, [&](const Pin& p) { return p.key == key; });
+}
+const Module* Node::module(Id id) const {
+    return find(modules, [id](const Module& m) { return m.id == id; });
+}
+const Module* Node::owner(View key) const {
+    return find(modules, [key](const Module& m) {
+        return find(m.inputs, [key](const Member& v) { return v.key == key; }) != nullptr;
+    });
+}
+Text Property::caption(View alias) const {
+    if (!alias.empty()) return Text(alias);
+    if (!duplicate_label) return label;
+    const auto pos = key.rfind(L'-');
+    const auto suffix = pos == Text::npos ? View(key) : View(key).substr(pos + 1);
+    return label + L"  #" + Text(!suffix.empty() && suffix.find_first_not_of(L"0123456789") == View::npos
+                                 ? suffix : View(key));
+}
+void Snapshot::mark_duplicates() {
+    std::unordered_map<View, unsigned> counts;
+    for (const auto& p : properties) ++counts[p.label];
+    for (auto& p : properties) p.duplicate_label = counts[p.label] > 1;
 }
 const Source* Store::source(Id id) const {
     return find(sources, [id](const Source& s) { return s.id == id; });
@@ -312,13 +352,15 @@ Text Snapshot::next_label(View label) const {
 
 Text encode(const Store& s) {
     validate(s);
-    // Keep original projects byte-for-byte compatible until a pin needs v2.
-    const bool modes = std::any_of(s.nodes.begin(), s.nodes.end(), [](const Node& n) {
+    // An empty card list can still have retired IDs. Never reuse them.
+    const bool cards = std::any_of(s.nodes.begin(), s.nodes.end(),
+                                   [](const Node& n) { return n.module_serial != 0; });
+    const bool modes = cards || std::any_of(s.nodes.begin(), s.nodes.end(), [](const Node& n) {
         return std::any_of(n.pins.begin(), n.pins.end(),
                            [](const Pin& p) { return p.mode == Mode::direct; });
     });
     Writer w{Text(s.dedicated ? controls_magic : magic)};
-    w.number(modes ? 2 : 1);
+    w.number(cards ? 3 : modes ? 2 : 1);
     w.number(s.sources.size());
     for (const auto& src : s.sources) {
         w.number(src.id);
@@ -337,6 +379,20 @@ Text encode(const Store& s) {
             w.number(pin.source);
             if (modes) w.number(static_cast<unsigned>(pin.mode));
         }
+        if (cards) {
+            w.number(node.module_serial);
+            w.number(node.modules.size());
+            for (const auto& card : node.modules) {
+                w.number(card.id);
+                w.string(card.name);
+                w.number(card.inputs.size());
+                for (const auto& member : card.inputs) {
+                    // Index in this record only, never a stream or UI row number.
+                    w.number(node.pin(member.key) - node.pins.data());
+                    w.string(member.alias);
+                }
+            }
+        }
     }
     if (!s.dedicated) w.text += tail;
     require(w.text.size() <= max_record, too_large);
@@ -350,16 +406,31 @@ Store decode(View raw) {
             (s.dedicated || (raw.starts_with(magic) && raw.ends_with(tail))), invalid);
     Reader r{s.dedicated ? raw.substr(controls_magic.size())
                          : raw.substr(magic.size(), raw.size() - magic.size() - tail.size())};
-    const auto version = r.number(2);
-    require(version == 1 || version == 2, invalid);
+    const auto version = r.number(3);
+    require(version >= 1, invalid);
     for (auto count = r.number(max_effects); count; --count)
         s.sources.push_back({r.number(), r.string(), r.type()});
     for (auto count = r.number(max_effects); count; --count) {
         Node node{r.number(), r.string(), r.string(), {}};
         for (auto n = r.number(max_ports); n; --n) {
             Pin pin{r.string(), r.type(), r.number()};
-            if (version == 2) pin.mode = static_cast<Mode>(r.number(1));
+            if (version >= 2) pin.mode = static_cast<Mode>(r.number(1));
             node.pins.push_back(std::move(pin));
+        }
+        if (version >= 3) {
+            node.module_serial = r.number();
+            auto remaining = node.pins.size();
+            for (auto cards = r.number(remaining); cards; --cards) {
+                Module card{r.number(), r.string(), {}};
+                const auto size = r.number(remaining);
+                require(size > 0, invalid);
+                remaining -= size;
+                for (Id i = 0; i < size; ++i) {
+                    const auto index = r.number(node.pins.size() - 1);
+                    card.inputs.push_back({node.pins[index].key, r.string()});
+                }
+                node.modules.push_back(std::move(card));
+            }
         }
         s.nodes.push_back(std::move(node));
     }

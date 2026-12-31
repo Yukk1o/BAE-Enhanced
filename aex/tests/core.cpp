@@ -579,6 +579,121 @@ void dedicated() {
     }
 }
 
+Request card(Action action, Id id, Text name = {}, std::vector<Member> inputs = {}) {
+    Request request{action, {}, 0, {}};
+    request.card = {id, std::move(name), std::move(inputs)};
+    return request;
+}
+
+void modules(bool dedicated) {
+    Fake h(dedicated);
+    h.state.properties.push_back(prop(L"外观-0703", Kind::menu, 8));
+    h.state.properties.back().choices = L"Sphere|Sprite";
+    h.state.properties.push_back(prop(L"贴图层", Kind::layer, 9));
+    h.state.properties.front().value = L"9";
+    auto create = card(Action::save_module, 0, L" 发射器 ", {{L"速度", L" 初速度 "}, {L"数量"}});
+    auto s = execute(h, h.read(0, 0), create);
+    CHECK(s.node() && s.node()->pins.size() == 2 && h.groups == 1 && h.state.effects.size() == 3);
+    CHECK(s.raw.starts_with(dedicated ? L"BAE-CONTROLS 3 " : L"// BAE-PORTS 3 "));
+    CHECK(*s.node()->module(1) == Module{1, L"发射器", {{L"速度", L"初速度"}, {L"数量"}}});
+    CHECK(s.node()->owner(L"速度")->id == 1 && !s.node()->owner(L"位置"));
+    auto change = create;
+    change.card.id = 1;
+    CHECK(execute(h, s, change).raw == s.raw && h.groups == 1);
+    rejects([&]{ execute(h, s, create); });
+    rejects([&]{ execute(h, s, {Action::save, {}, 0, {L"数量"}}); });
+    rejects([&]{ execute(h, s, card(Action::save_module, 0, L"\u3000", {{L"位置"}})); });
+    rejects([&]{ execute(h, s, card(Action::save_module, 0, L"有效", {{L"位置", L"\n"}})); });
+    rejects([&]{ execute(h, s, card(Action::save_module, 0, L"位置", {{L"位置"}, {L"位置"}})); });
+    CHECK(h.groups == 1 && h.meta.text == s.raw);
+    s = execute(h, s, {Action::connect, L"速度", 0, {}, Mode::direct});
+    const auto link = *s.node()->pin(L"速度");
+    const auto formula = h.get(7, 1);
+    auto sprite = card(Action::save_module, 0, L"实例外观",
+                       {{L"外观-0703", L"外观"}, {L"贴图层", L"贴图"}, {L"颜色"}});
+    s = execute(h, s, sprite);
+    CHECK(s.node()->module_serial == 2 && s.store.sources.size() == 1);
+    auto paste = copy_module(s, 2);
+    CHECK(paste.card.id == 0 && paste.origin->match == s.node()->match);
+    rejects([&]{ execute(h, s, paste); });
+    auto move = card(Action::move_module, 2);
+    move.source = 1;
+    s = execute(h, s, move);
+    CHECK(s.node()->modules.front().id == 2 && s.node()->module(1)->name == L"发射器");
+    s = execute(h, s, move);
+    CHECK(s.node()->modules.front().id == 1);
+    change.card = {1, L"方向", {{L"数量", L"总数"}, {L"位置"}, {L"速度"}}};
+    s = execute(h, s, change);
+    CHECK(*s.node()->module(1) == change.card && *s.node()->pin(L"速度") == link);
+    CHECK(h.get(7, 1) == formula && s.owns(link));
+    // Pin indices in the encoding follow the record, never a previous row.
+    s = execute(h, s, {Action::save, {}, 0, {L"贴图层", L"数量", L"外观-0703", L"速度", L"位置", L"颜色"}});
+    CHECK(*s.node()->module(1) == change.card && decode(s.raw) == s.store);
+    change.card.inputs.pop_back();
+    s = execute(h, s, change);
+    CHECK(!s.node()->owner(L"速度") && s.owns(link) && h.get(7, 1) == formula);
+    auto saved = s;
+    auto other = execute(h, s, {Action::choose, {}, 8, {}});
+    auto bad = paste;
+    bad.origin->match += L" other";
+    rejects([&]{ execute(h, other, bad); });
+    bad = paste;
+    bad.origin->ports[1].type.unit = L"%";
+    rejects([&]{ execute(h, other, bad); });
+    h.state.properties[7].choices = L"Sprite|Sphere";
+    rejects([&]{ execute(h, other, paste); });
+    rejects([&]{ execute(h, h.read(1, 8), paste); });
+    h.state.properties[7].choices.clear();
+    rejects([&]{ copy_module(h.read(1, 7), 2); });
+    h.state.properties[7].choices = L"Sphere|Sprite";
+    h.state.properties[8].enabled = false;
+    rejects([&]{ execute(h, h.read(1, 8), paste); });
+    h.state.properties[8].enabled = true;
+    CHECK(h.meta.text == saved.raw);
+    other = execute(h, other, paste);
+    CHECK(other.node()->module_serial == 1 && other.node()->modules[0].inputs == paste.card.inputs);
+    CHECK(!other.node()->pin(L"贴图层")->source && other.store.sources.size() == 1);
+    CHECK(*other.store.node(7) == *saved.node());
+    s = h.read(1, 7);
+    s = execute(h, s, card(Action::remove_module, 1));
+    s = execute(h, s, card(Action::remove_module, 2));
+    CHECK(s.node()->modules.empty() && s.node()->module_serial == 2 && s.owns(link));
+    CHECK(s.store.node(8)->module(1)->name == L"实例外观");
+    s = execute(h, s, create);
+    CHECK(s.node()->module_serial == 3 && !s.node()->module(1) && h.get(7, 1) == formula);
+    rejects([&]{ execute(h, s, card(Action::remove_module, 1)); });
+    rejects([&]{ execute(h, saved, card(Action::remove_module, 2)); });
+    h.state.locked = true;
+    rejects([&]{ execute(h, s, card(Action::remove_module, 3)); });
+    h.state.locked = false;
+    h.fail_at = h.attempts + 1;
+    rejects([&]{ execute(h, s, card(Action::remove_module, 3)); });
+    CHECK(h.meta.text == s.raw && h.depth == 0 && h.get(7, 1) == formula);
+}
+
+void invalid_modules() {
+    Fake h(true);
+    const auto store = execute(h, h.read(0, 0), card(Action::save_module, 0, L"组", {{L"速度"}})).store;
+    const Text raw = encode(store);
+    for (std::size_t i = 0; i < raw.size(); ++i)
+        rejects([&]{ decode(View(raw).substr(0, i)); });
+    CHECK(raw.ends_with(L"1 0 0  "));
+    rejects([&]{ decode(raw.substr(0, raw.size() - 7) + L"1 1 0  "); });
+    auto invalid = [&](auto change) {
+        auto bad = store;
+        change(bad.nodes.front());
+        rejects([&]{ encode(bad); });
+    };
+    invalid([](Node& n){ n.modules[0].inputs[0].key = L"其他"; });
+    invalid([](Node& n){ n.modules[0].inputs.clear(); });
+    invalid([](Node& n){ n.module_serial = 0; });
+    invalid([](Node& n){ n.modules[0].name = Text(86, L'中'); });
+    invalid([](Node& n){ n.modules[0].inputs[0].alias = Text(1, 0xd800); });
+    invalid([](Node& n){ n.modules.push_back({++n.module_serial, L"组2", {{L"速度"}}}); });
+    invalid([](Node& n){ n.pins.push_back({L"数量", {Kind::integer, {}}});
+                         n.modules.push_back({1, L"重号", {{L"数量"}}}); });
+}
+
 void bench() {
     Store s{{{7, L"sample", L"test", {}}}, {}};
     for (int i = 1; i <= 128; ++i)
@@ -607,6 +722,9 @@ int main() {
         named_direct_controls();
         mode_protection();
         dedicated();
+        modules(false);
+        modules(true);
+        invalid_modules();
         bench();
         std::printf("PASS: %d checks (mock host)\n", assertions);
         return 0;

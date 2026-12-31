@@ -75,12 +75,31 @@ struct Pin {
     bool operator==(const Pin&) const = default;
 };
 
+// A card arranges existing pins. Only the owning node stores bindings.
+struct Member {
+    Text key;
+    Text alias{};
+    bool operator==(const Member&) const = default;
+};
+
+struct Module {
+    Id id{};
+    Text name;
+    std::vector<Member> inputs;
+    bool operator==(const Module&) const = default;
+};
+Text module_label(View label);
+
 struct Node {
     Id id{};
     Text match;
     Text name;
     std::vector<Pin> pins;
+    Id module_serial{};
+    std::vector<Module> modules{};
     const Pin* pin(View key) const;
+    const Module* module(Id) const;
+    const Module* owner(View key) const;
     bool operator==(const Node&) const = default;
 };
 
@@ -134,6 +153,10 @@ struct Property {
     Text expression;
     Text value;
     std::optional<std::uint32_t> rgb;
+    Text choices{}; // Exact live popup definition, when available.
+    bool duplicate_label{};
+    bool layer_bound{};
+    Text caption(View alias = {}) const;
 };
 
 struct Snapshot {
@@ -163,10 +186,24 @@ struct Snapshot {
     std::optional<Source> imported(const Property&, Mode mode = Mode::offset) const;
     Text next_name(View label) const;
     Text next_label(View label) const;
+    void mark_duplicates();
 };
 
 enum class Action {
-    read, choose, save, connect, disconnect, forget, adopt, reveal, rename, set_mode
+    read, choose, save, connect, disconnect, forget, adopt, reveal, rename, set_mode,
+    save_module, remove_module, move_module, apply_module
+};
+
+// Transient panel clipboard. No host handles, layer references, or values.
+struct ModuleOrigin {
+    struct Port {
+        Text key;
+        Type type;
+        bool connectable{};
+        Text choices;
+    };
+    Text match;
+    std::vector<Port> ports;
 };
 
 struct Request {
@@ -175,7 +212,10 @@ struct Request {
     Id source{};
     std::vector<Text> inputs;
     Mode mode{Mode::offset};
+    Module card{};
+    std::optional<ModuleOrigin> origin{};
 };
+Request copy_module(const Snapshot&, Id id);
 
 struct Formula {
     Text text;

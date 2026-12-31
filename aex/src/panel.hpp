@@ -9,7 +9,8 @@
 namespace bae::ui {
 enum class Tool {
     none, refresh, target, edit, cancel, save, filter, tick, move_up, move_down,
-    input, property, source, output, mode
+    input, property, source, output, mode, new_module, edit_module, remove_module,
+    copy_module, apply_module, alias
 };
 struct Hit {
     Tool tool{};
@@ -25,19 +26,36 @@ struct Row {
     int property{-1};
     Text group;
 };
+struct CardBounds {
+    RECT bounds;
+    Id id;
+};
 struct Model {
     Snapshot snapshot;
     std::vector<Text> draft;
+    std::vector<Text> initial_inputs;
     std::vector<Row> rows;
     Text query, status;
     bool editing{}, selected_only{}, busy{}, failed{}, dragging{};
+    bool editing_module{};
+    Id module_id{};
+    Text module_name, alias_key;
+    std::unordered_map<Text, Text> aliases;
+    std::optional<Request> clipboard;
     int scroll{}, limit{}, preview_scroll{}, preview_limit{};
     int split{};
-    RECT search{};
+    RECT search{}, name_box{}, alias_box{};
     POINT mouse{}, anchor{};
     Hit hover{}, pressed{};
     std::vector<Zone> zones;
+    std::vector<CardBounds> cards;
     void start_edit();
+    void start_module(Id id);
+    void edit_alias(const Text& key);
+    void finish_edit();
+    Request save() const;
+    View alias(const Text& key) const;
+    Id card_at(POINT) const;
     void filter();
     void change(const Hit&);
     Hit at(POINT) const;
@@ -67,7 +85,7 @@ struct Wakeup {
 };
 
 class Panel {
-    HWND window{}, search{};
+    HWND window{}, search{}, title{}, alias{};
     HBRUSH field{};
     Wakeup& owner;
     Canvas canvas;
@@ -76,10 +94,14 @@ class Panel {
     int wheel{};
     Id renaming{};
     bool tracking{}, updating_field{};
+    Text old_alias;
     std::optional<Request> pending;
     void queue(Request);
     void repaint();
     void edit_field();
+    void place_field(HWND, RECT, const Text* value);
+    void focus_field(HWND);
+    void finish_alias(bool commit);
     void start_name(Id);
     void finish_name(bool commit);
     void click(const Hit&);

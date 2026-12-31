@@ -179,6 +179,161 @@ void mode_buttons() {
     CHECK(std::none_of(m.zones.begin(), m.zones.end(),
                        [](const Zone& z){return z.hit.tool == Tool::mode;}));
 }
+
+void module_cards() {
+    Model m;
+    auto& s = m.snapshot;
+    example(s);
+    auto& n = s.store.nodes.front();
+    n.module_serial = 3;
+    n.modules = {{1, L"发射器", {{L"Birth Rate", L"发射量"}, {L"Velocity", L"初速度"}}},
+                 {3, L"外观", {{L"Birth Color", L"颜色"}}}};
+    auto duplicate = s.properties.front();
+    duplicate.label = L"类型";
+    duplicate.key = L"Plugin-0026";
+    s.properties.push_back(duplicate);
+    duplicate.key = L"Plugin-0703";
+    s.properties.push_back(duplicate);
+    s.mark_duplicates();
+    CHECK(s.properties.back().caption() == L"类型  #0703");
+    Canvas canvas;
+    auto point = [&](Tool t, Id id = 0, View key = {}) {
+        for (const auto& z : m.zones) {
+            if (z.hit.tool != t || (id && id != z.hit.source) ||
+                (!key.empty() && key != z.hit.key)) continue;
+            const auto& b = z.bounds;
+            POINT p{(b.left + b.right) / 2, (b.top + b.bottom) / 2};
+            CHECK(m.at(p) == z.hit);
+            return p;
+        }
+        CHECK(false);
+        return POINT{};
+    };
+    screenshot(canvas, m, 960, 520, 96, "module-cards.bmp", 20);
+    CHECK(m.cards.size() == 2);
+    const auto a = point(Tool::edit_module, 1), b = point(Tool::edit_module, 3);
+    CHECK(m.card_at(a) == 1 && m.card_at(b) == 3);
+    const auto copy = point(Tool::copy_module, 1);
+    const auto mode = point(Tool::mode, 0, L"Velocity");
+    const auto create = point(Tool::new_module);
+    point(Tool::input, 0, L"Birth Rate");
+    point(Tool::property, 0, L"Longevity (sec)");
+    m.scroll = 900;
+    screenshot(canvas, m, 344, 220, 96, "module-narrow.bmp");
+    CHECK(m.scroll == m.limit && m.limit > 0 && m.card_at({90, 20}) == 0);
+    for (const auto& z : m.zones)
+        if (z.hit.tool == Tool::edit_module) CHECK(z.bounds.top >= 33 && z.bounds.bottom <= 187);
+    m.scroll = 0;
+    screenshot(canvas, m, 1440, 780, 144, "module-150.bmp");
+    CHECK(m.at(mode).tool == Tool::mode && m.at(a).source == 1);
+    m.start_module(1);
+    CHECK(m.selected_only && m.draft.size() == 2 && m.alias(L"Velocity") == L"初速度");
+    screenshot(canvas, m, 960, 520, 96, "module-editor.bmp");
+    const auto rename = point(Tool::alias, 0, L"Velocity");
+    const auto up = point(Tool::move_up, 0, L"Velocity");
+    const auto apply = point(Tool::save);
+    screenshot(canvas, m, 340, 203, 96, "module-partial.bmp");
+    CHECK(m.limit > 0 && m.scroll == 0);
+    m.edit_alias(L"Velocity");
+    screenshot(canvas, m, 340, 203, 96, "module-partial-edit.bmp");
+    CHECK(m.scroll == m.limit && m.alias_box.bottom > m.alias_box.top && m.alias_box.bottom <= 170);
+    m.edit_alias(L"Birth Rate");
+    CHECK(m.scroll == 0);
+    m.alias_key.clear();
+    m.query = L"初速度";
+    m.filter();
+    CHECK(m.rows.size() == 1);
+    m.change({Tool::filter, {}, 0});
+    CHECK(m.query.empty());
+    m.change({Tool::tick, L"Birth Rate", 0});
+    CHECK(m.draft.size() == 1 && m.alias(L"Birth Rate").empty());
+    try { m.change({Tool::tick, L"Birth Color", 0}); CHECK(false); } catch (const Error&) {}
+    m.start_edit();
+    try { m.change({Tool::tick, L"Birth Color", 0}); CHECK(false); } catch (const Error&) {}
+    m.query = L"初速度";
+    m.filter();
+    CHECK(m.rows.size() == 2 && s.properties[m.rows.back().property].key == L"Velocity");
+    m.start_module(0);
+    m.query = L"0703";
+    m.filter();
+    CHECK(m.rows.size() == 1 && s.properties[m.rows.front().property].key == L"Plugin-0703");
+    m.change({Tool::tick, L"Plugin-0703", 0});
+    m.change({Tool::filter, {}, 0});
+    m.module_name = L"星星";
+    CHECK(m.save().card.name == L"星星" && m.save().card.inputs.front().key == L"Plugin-0703");
+    m.finish_edit();
+    m.clipboard = copy_module(s, 1);
+    screenshot(canvas, m, 960, 520, 96, "module-clipboard.bmp");
+    const auto paste = point(Tool::apply_module);
+
+    struct Listener final : Wakeup {
+        int calls{};
+        void wake() override { ++calls; }
+    } listener;
+    HWND hwnd = CreateWindowExW(0, L"STATIC", L"", WS_POPUP, 0, 0, 960, 520,
+                                nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
+    CHECK(hwnd);
+    const auto dpi = GetDpiForWindow(hwnd);
+    CHECK(dpi && SetWindowPos(hwnd, nullptr, 0, 0, MulDiv(960, dpi, 96), MulDiv(520, dpi, 96),
+                              SWP_NOACTIVATE | SWP_NOZORDER));
+    Panel panel(listener);
+    panel.attach(hwnd);
+    auto paint = [&]{ SendMessageW(hwnd, WM_PAINT, 0, 0); };
+    auto reset = [&]{ panel.complete(s, {}); paint(); };
+    auto pos = [&](POINT p) { return MAKELPARAM(MulDiv(p.x, dpi, 96), MulDiv(p.y, dpi, 96)); };
+    auto click = [&](POINT p) {
+        SendMessageW(hwnd, WM_LBUTTONDOWN, MK_LBUTTON, pos(p));
+        SendMessageW(hwnd, WM_LBUTTONUP, 0, pos(p));
+        paint();
+    };
+    reset();
+    click(mode);
+    auto request = panel.take();
+    CHECK(request && request->action == Action::set_mode && request->key == L"Velocity");
+    reset();
+    SendMessageW(hwnd, WM_LBUTTONDOWN, MK_LBUTTON, pos(a));
+    SendMessageW(hwnd, WM_MOUSEMOVE, MK_LBUTTON, pos(b));
+    SendMessageW(hwnd, WM_LBUTTONUP, 0, pos(b));
+    request = panel.take();
+    CHECK(request && request->action == Action::move_module && request->card.id == 1 &&
+          request->source == 3);
+    reset();
+    click(a);
+    auto title = GetDlgItem(hwnd, 1302), alias = GetDlgItem(hwnd, 1303);
+    CHECK(title && alias && SetWindowTextW(title, L"发射器副本"));
+    click(rename);
+    CHECK(GetWindowLongPtrW(alias, GWL_STYLE) & WS_VISIBLE);
+    SetWindowTextW(alias, L"取消改名");
+    SendMessageW(alias, WM_KEYDOWN, VK_ESCAPE, 0);
+    paint();
+    click(rename);
+    wchar_t text[100]{};
+    GetWindowTextW(alias, text, 100);
+    CHECK(View(text) == L"初速度");
+    SetWindowTextW(alias, L"发射速度");
+    SendMessageW(alias, WM_KEYDOWN, VK_RETURN, 0);
+    paint();
+    click(up);
+    click(apply);
+    request = panel.take();
+    CHECK(request && request->action == Action::save_module && request->card.id == 1 &&
+          request->card.name == L"发射器副本" && request->card.inputs[0].key == L"Velocity" &&
+          request->card.inputs[0].alias == L"发射速度");
+    reset();
+    click(create);
+    CHECK(GetWindowLongPtrW(title, GWL_STYLE) & WS_VISIBLE);
+    SendMessageW(title, WM_KEYDOWN, VK_ESCAPE, 0);
+    paint();
+    CHECK(!panel.take());
+    click(copy);
+    reset();
+    click(paste);
+    request = panel.take();
+    CHECK(request && request->action == Action::apply_module && !request->card.id &&
+          request->card.name == L"发射器" && listener.calls == 4);
+    CHECK(DestroyWindow(hwnd));
+    std::puts("PASS: module card picker, aliases, search, drag, copy, cancel and Win32 events");
+}
 } // namespace
 
 int main() {
@@ -222,5 +377,6 @@ int main() {
     CHECK(m.scroll == m.limit && m.scroll > 40000 && m.zones.size() < 30);
     CHECK(GetGuiResources(GetCurrentProcess(), GR_GDIOBJECTS) <= handles + 4);
     mode_buttons();
+    module_cards();
     std::puts("PASS: offscreen Win32 rendering, input selection, order, search, DPI, scroll, handles");
 }
