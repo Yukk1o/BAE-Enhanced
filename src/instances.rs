@@ -9,6 +9,7 @@ pub(crate) fn path_source(program: &Program, mut i: usize) -> Option<usize> {
         let step = &program.steps[i];
         match step.operation {
             Op::InstancePath {}
+            | Op::InstanceSegment {}
             | Op::InstanceCurve {}
             | Op::ShapedCurve {}
             | Op::ParticleEmit {} => return Some(i),
@@ -50,7 +51,11 @@ pub(crate) fn path_renderer(program: &Program, body: &mut String, end: usize) {
     let mut i = end;
     while !matches!(
         program.steps[i].operation,
-        Op::InstancePath {} | Op::InstanceCurve {} | Op::ShapedCurve {} | Op::ParticleEmit {}
+        Op::InstancePath {}
+            | Op::InstanceCurve {}
+            | Op::InstanceSegment {}
+            | Op::ShapedCurve {}
+            | Op::ParticleEmit {}
     ) {
         chain.push(i);
         i = program.steps[i].args[0].0;
@@ -60,11 +65,10 @@ pub(crate) fn path_renderer(program: &Program, body: &mut String, end: usize) {
     if let Some(schedule) = emission {
         crate::emission::open_loop(body, end, i, schedule);
     } else {
-        let (layout, item) = if shaped || matches!(program.steps[i].operation, Op::InstanceCurve {})
-        {
-            ("CurveLayout", "curve_item")
-        } else {
-            ("PathLayout", "path_item")
+        let (layout, item) = match program.steps[i].operation {
+            Op::InstanceSegment {} => ("SegmentLayout", "segment_item"),
+            Op::InstanceCurve {} | Op::ShapedCurve {} => ("CurveLayout", "curve_item"),
+            _ => ("PathLayout", "path_item"),
         };
         writeln!(
             body,
@@ -163,6 +167,10 @@ pub(crate) fn emit(
         .steps
         .iter()
         .any(|s| matches!(s.operation, Op::InstanceCurve {} | Op::ShapedCurve {}));
+    let segment = program
+        .steps
+        .iter()
+        .any(|s| matches!(s.operation, Op::InstanceSegment {}));
     let shapes = program
         .steps
         .iter()
@@ -172,14 +180,19 @@ pub(crate) fn emit(
         .iter()
         .any(|s| matches!(s.operation, Op::InstanceNoise {} | Op::InstanceWave {}))
     {
-        writeln!(body, "const CURVE_PIXEL_FREQUENCY = {};", curve || path).ok()?;
+        writeln!(
+            body,
+            "const CURVE_PIXEL_FREQUENCY = {};",
+            curve || path || segment
+        )
+        .ok()?;
         body.push_str(include_str!("instance_fields.wgsl"));
     }
-    if !grid && !path && !curve && !shapes {
+    if !grid && !path && !curve && !segment && !shapes {
         return Some("");
     }
     body.push_str(include_str!("instances.wgsl"));
-    if path || curve || shapes {
+    if path || curve || segment || shapes {
         emit_arc(body);
     }
     if shapes {
@@ -188,7 +201,10 @@ pub(crate) fn emit(
     if curve {
         crate::curve::emit(body);
     }
-    if !program.emissions.is_empty() {
+    if segment {
+        body.push_str(include_str!("segment.wgsl"));
+    }
+    if curve && !program.emissions.is_empty() {
         body.push_str(include_str!("emission.wgsl"));
     }
     let needed = dependencies(program).ok()?;

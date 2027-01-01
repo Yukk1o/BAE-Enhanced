@@ -39,7 +39,8 @@ pub const PULSE_PORTS: &[u8] = include_bytes!("../examples/pulse-ports.baegraph"
 pub const PRISM_DIAL: &[u8] = include_bytes!("../examples/prism-dial.baegraph");
 pub const CAMERA_TARGET: &[u8] = include_bytes!("../examples/camera-target.baegraph");
 pub const CAMERA_GRID: &[u8] = include_bytes!("../examples/camera-grid.baegraph");
-pub const FORMAT_VERSION: u32 = 12;
+pub const FORMAT_VERSION: u32 = 13;
+pub const OPEN_SEGMENT: &[u8] = include_bytes!("../examples/open-segment.baegraph");
 pub const PARTICLE_FLIGHT: &[u8] = include_bytes!("../examples/particle-flight.baegraph");
 pub const FIELD_SHAPES: &[u8] = include_bytes!("../examples/field-shapes.baegraph");
 pub const FIELD_CURVE: &[u8] = include_bytes!("../examples/field-curve.baegraph");
@@ -339,6 +340,17 @@ fn build_at(doc: &Document, sink: Option<usize>) -> Result<(Program, Vec<Option<
         if matches!(node.operation, Operation::ParticleEmit {}) {
             emission::check_inputs(doc, node)?;
         }
+        if matches!(node.operation, Operation::InstanceSegment {}) {
+            for port in ["start", "end", "copies"] {
+                if !doc
+                    .connections
+                    .iter()
+                    .any(|w| w.to.node == node.id && w.to.port == port)
+                {
+                    return Err(format!("MissingInput at {}.{port}", node.id));
+                }
+            }
+        }
         if let Operation::ShapeList { count } = node.operation
             && !(2..=3).contains(&count)
         {
@@ -630,6 +642,8 @@ fn sort(doc: &Document, sink: Option<usize>) -> Option<(Program, Vec<Option<usiz
                     Op::InstancePath {} => Op::Float {
                         value: [16., 0., 0.25, 1.][row],
                     },
+                    Op::InstanceSegment {} if port == "offset" => Op::Float { value: 0. },
+                    Op::InstanceSegment {} if port == "direction" => Op::Float { value: 1. },
                     Op::ParticleEmit {} => emission::default_input(port)?,
                     Op::SlotChoice {} => Op::Float { value: 5. },
                     Op::InstanceCurve {} | Op::ShapedCurve {} if row < 6 => Op::Float {
