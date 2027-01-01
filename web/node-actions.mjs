@@ -1,5 +1,6 @@
 import * as graph from './graph.mjs';
 import { channelFamilies, conversionOptions } from './conversions.mjs';
+import { mathLabels } from './math-labels.mjs';
 
 const lang = () => document.documentElement.lang.startsWith('en') ? 'en' : 'zh';
 const text = (zh, en) => lang() === 'zh' ? zh : en;
@@ -44,14 +45,13 @@ export function switchChannel(g, id, kind, ports) {
         throw Error(`${text('请先断开', 'Disconnect first')} ${id}.${end.port}`);
     }
   }
-  const protectedFields = ({nodes, connections, ...rest}) => rest;
   function refers(value) {
     if (typeof value === 'string') return value === id || value.startsWith(id + '.');
     return value && typeof value === 'object' &&
       (Object.hasOwn(value, id) || Object.values(value).some(refers));
   }
-  const metadata = Object.fromEntries(Object.entries(protectedFields(g)).filter(([k]) =>
-    !['name','id','english_name','format','format_version','working_space','alpha_mode'].includes(k)));
+  const metadata = Object.fromEntries(Object.entries(g).filter(([k]) =>
+    !['nodes','connections','name','id','english_name','format','format_version','working_space','alpha_mode'].includes(k)));
   if (Object.keys(n.input_defaults ?? {}).length || Object.keys(n.operation).length !== 1 ||
       Object.keys(n).some(k => !['id','operation','position','collapsed','version','display_name','input_defaults'].includes(k)) ||
       refers(metadata)) throw Error(text('请先检查绑定或组端口', 'Check bindings and group ports'));
@@ -78,8 +78,8 @@ export function menuItems(app, wire, insert) {
   }
   if (!from || !to) {
     for (const base of graph.catalog) {
-      const math = base.kind === 'math';
-      const types = math ? (base.value_type === 'float' ? ['float','vec2','vec3'] : ['vec2','vec3'])
+      const math = base.kind === 'math' && mathLabels[base.operation];
+      const types = math ? math[2]
         : base.kind === 'splat' ? ['vec2','vec3'] : [null];
       for (const dim of types) {
         const op = dim ? { ...base, value_type: dim } : base;
@@ -87,10 +87,11 @@ export function menuItems(app, wire, insert) {
         const key = math ? `math:${op.operation}:${dim}` : dim ? `splat:${dim}` :
           preset?.id || op.operation || op.kind;
         const kind = preset?.group ?? op.kind;
-        const heading = channels?.[lang()] ?? graph.title(op);
+        const heading = channels?.[lang()] ?? (math ? text(math[0],math[1]) : graph.title(op));
         const variant = dim ?? (channels && key.split('_')[1]);
         const title = variant ? `${heading} · ${dimension(variant)}` : heading;
-        const aliases = [graph.title(op), op.operation, channels?.en, channels?.zh,
+        const aliases = [graph.title(op), op.operation, math?.[0], math?.[1], channels?.en, channels?.zh,
+          dim && base.kind === 'splat' ? `scalar to ${dimension(dim)} repeat 扩展数值` : '',
           channels ? `${channels.en} ${dimension(variant)}` : '',
           variant === 'vec2' ? '二维向量 2D' : variant === 'vec3' ? '三维向量 3D' :
           variant === 'color' ? '颜色通道 color' : ''].join(' ');

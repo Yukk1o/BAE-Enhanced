@@ -1,0 +1,715 @@
+diff --git a/crates/bae-ui-motion/src/node_graph/actions.rs b/crates/bae-ui-motion/src/node_graph/actions.rs
+new file mode 100644
+--- /dev/null
++++ b/crates/bae-ui-motion/src/node_graph/actions.rs
+@@ -0,0 +1,196 @@
++// View-only groups. Neither the family nor the recipe ID is serialized.
++struct Recipe {
++    src: PortType,
++    dst: PortType,
++    kind: &'static str,
++    input: &'static str,
++    output: &'static str,
++    zh: &'static str,
++    en: &'static str,
++}
++include!("recipes.rs");
++
++fn local(zh: &'static str, en: &'static str) -> &'static str {
++    if bae_ui::i18n::lang() == Lang::Zh { zh } else { en }
++}
++
++pub(super) fn channel(kind: &str) -> Option<&'static str> {
++    match kind {
++        "split_vec2" | "split_vec3" | "split_color" => Some("split"),
++        "combine_vec2" | "combine_vec3" | "combine_color" => Some("combine"),
++        _ => None,
++    }
++}
++
++fn family_id(kind: &'static str) -> &'static str {
++    if kind.starts_with("math:") {
++        kind.rsplit_once(':').unwrap().0
++    } else {
++        channel(kind).unwrap_or(kind)
++    }
++}
++
++fn heading(entry: Entry) -> &'static str {
++    match family_id(entry.kind) {
++        "split" => local("拆分", "Split"),
++        "combine" => local("合并", "Combine"),
++        "convert" => local("转为数值", "Convert to scalar"),
++        _ => tr(entry.title),
++    }
++}
++
++pub(super) fn badge(card: Card, z: f32) -> Rect {
++    Rect::from_center_size(card.toggle(z).center() - vec2(37.*z,0.), vec2(48.,19.)*z)
++}
++
++pub(super) fn channel_caption(kind: &str) -> &'static str {
++    if kind.ends_with("vec2") { "2D ▾" }
++    else if kind.ends_with("vec3") { "3D ▾" }
++    else { local("颜色 ▾", "Color ▾") }
++}
++
++const CONVERT: Entry = Entry { kind: "convert", title: "Convert to scalar", group: "Quick actions" };
++
++struct Action {
++    entry: Entry,
++    caption: String,
++    endpoint: Option<usize>,
++    output: Option<usize>,
++    expand: bool,
++}
++
++impl Action {
++    fn new(entry: Entry) -> Self {
++        Self { entry, caption: entry.caption(), endpoint: None, output: None, expand: false }
++    }
++}
++
++fn matching_recipes(graph: &Graph, wire: Option<(Socket,bool)>, target: Option<Socket>, query: &str) -> Vec<Action> {
++    let mut result = Vec::new();
++    for r in RECIPES {
++        if let Some((s, forward)) = wire
++            && graph.port_type(s,forward) != Some(if forward {r.src} else {r.dst}) { continue; }
++        if let Some(to) = target {
++            if graph.port_type(to,false) != Some(r.dst) { continue; }
++        } else if r.dst != PortType::Float { continue; }
++        let dimension = match r.src {
++            PortType::Vec2 => "2D", PortType::Vec3 => "3D",
++            PortType::Color => local("颜色","Color"), _ => if r.dst == PortType::Vec2 {"2D"} else {"3D"},
++        };
++        let terms = format!("转为数值 convert to scalar float {dimension} {} {} {} {:?}",
++                            r.zh, r.en, r.output, r.src).to_lowercase();
++        if !query.to_lowercase().split_whitespace().all(|w| terms.contains(w)) { continue; }
++        let Some((entry,op,..)) = catalog().iter().find(|(e,..)| e.kind == r.kind) else {continue};
++        let Some((ins,outs)) = op.ports() else {continue};
++        let Some(input) = ins.iter().position(|p| *p == (r.input,r.src)) else {continue};
++        let Some(output) = outs.iter().position(|p| *p == (r.output,r.dst)) else {continue};
++        let mut action = Action::new(*entry);
++        action.endpoint = wire.map(|(_,forward)| if forward {input} else {output});
++        action.output = Some(output);
++        action.caption = format!("{dimension} · {} → {}", local(r.zh,r.en), r.output);
++        result.push(action);
++    }
++    result
++}
++
++fn actions(graph: &Graph, rows: &[Entry], wire: Option<(Socket,bool)>, detail: Option<&str>,
++           recipes: Vec<Action>) -> Vec<Action> {
++    let mut buckets: Vec<(&str, Vec<Action>)> = Vec::new();
++    let mut recipes = Some(recipes);
++    for &entry in rows {
++        let id = family_id(entry.kind);
++        if detail.is_some_and(|d| d != id) {continue;}
++        if entry.kind == "convert" {
++            if let Some(options) = recipes.take() { buckets.push((id,options)); }
++            continue;
++        }
++        let group = if let Some(i) = buckets.iter().position(|(key,_)| *key == id) {
++            &mut buckets[i].1
++        } else {
++            buckets.push((id, Vec::new()));
++            &mut buckets.last_mut().unwrap().1
++        };
++        if let Some((s,forward)) = wire {
++            let Some((_,op,..)) = catalog().iter().find(|(e,..)| e.kind == entry.kind) else {continue};
++            let Some((ins,outs)) = op.ports() else {continue};
++            let ports = if forward {ins} else {outs};
++            for (row,(key,ty)) in ports.into_iter().enumerate() {
++                if graph.port_type(s,forward) != Some(ty) { continue; }
++                let mut item = Action::new(entry);
++                item.endpoint = Some(row);
++                item.caption = format!("{} → {key}", item.caption);
++                group.push(item);
++            }
++        } else {
++            group.push(Action::new(entry));
++        }
++    }
++    let mut result = Vec::new();
++    for (id,mut choices) in buckets {
++        if choices.is_empty() {continue;}
++        if detail.is_none() && choices.len() > 1 {
++            let entry = if id == "convert" { CONVERT } else { choices[0].entry };
++            let mut row = Action::new(entry);
++            row.caption = format!("{}  ›", heading(entry));
++            row.expand = true;
++            result.push(row);
++        } else {
++            result.append(&mut choices);
++        }
++    }
++    result
++}
++
++impl GraphPanel {
++    pub(super) fn bridge(&mut self, canvas: &Response, pos: Pos2, view: View, a: Socket, b: Socket) -> bool {
++        if !RECIPES.iter().any(|r| Some(r.src) == self.graph.port_type(a,true)
++            && Some(r.dst) == self.graph.port_type(b,false)) { return false; }
++        if a.node == b.node || self.graph.wires.iter().any(|&(_,to)| to == b) {
++            self.error = Some(GraphError::Connection);
++            return true;
++        }
++        self.start_menu(canvas, pos, view, Some((a,true)));
++        self.palette.target = Some(b);
++        self.palette.detail = Some("convert");
++        true
++    }
++
++    pub(super) fn channel_menu(&mut self, canvas: &Response, pos: Pos2, view: View, index: usize) {
++        self.start_menu(canvas, pos, view, None);
++        self.palette.change = Some(index);
++    }
++
++    fn change_channel(&mut self, ui: &mut Ui, index: usize) {
++        let Some(n) = self.graph.nodes.get(index) else { ui.close(); return };
++        let Some(group) = channel(&n.operation.kind) else { ui.close(); return };
++        ui.label(local("通道类型","Channel type"));
++        if self.effects.linked_document() {
++            ui.colored_label(paint::WARNING, local("请先在独立图中核对绑定","Check bindings in a detached graph first"));
++            return;
++        }
++        let mut change = None;
++        for (entry,op,..) in catalog() {
++            if channel(entry.kind) != Some(group) {continue;}
++            let active = entry.kind == n.operation.kind;
++            let Some((ins,outs)) = op.ports() else {continue};
++            let mut conflicts = Vec::new();
++            for &(a,b) in &self.graph.wires {
++                for (s,out,names,ports) in [(a,true,&n.outputs,&outs),(b,false,&n.inputs,&ins)] {
++                    if s.node == index && !ports.iter().any(|&(k,t)| k == names[s.row].as_str()
++                        && Some(t) == self.graph.port_type(s,out)) {
++                        conflicts.push(names[s.row].as_str());
++                    }
++                }
++            }
++            let response = ui.add_enabled(conflicts.is_empty(), egui::Button::selectable(active, entry.caption()));
++            if !conflicts.is_empty() {
++                ui.colored_label(paint::WARNING, format!("{} {}",local("请先断开","Disconnect first"), conflicts.join(", ")));
++            } else if response.clicked() && !active { change = Some(entry.kind); }
++        }
++        if let Some(kind) = change {
++            self.editing_gradient = false;
++            self.edit(self.graph.channel_type(index,kind));
++            ui.close();
++        }
++    }
++}
+diff --git a/crates/bae-ui-motion/src/node_graph/canvas.rs b/crates/bae-ui-motion/src/node_graph/canvas.rs
+--- a/crates/bae-ui-motion/src/node_graph/canvas.rs
++++ b/crates/bae-ui-motion/src/node_graph/canvas.rs
+@@ -191,6 +191,10 @@
+             if card.folded {
+                 return Hit::Node(i);
+             }
++            if graph.editable() && z >= 0.65 && palette::channel(&graph.nodes[i].operation.kind).is_some()
++                && palette::badge(card,z).contains(pos) {
++                return Hit::Control(i);
++            }
+             if graph.editable() && z >= 0.55 && graph.nodes[i].operation.kind == "color"
+                 && color_edit::solid_rect(card, z).contains(pos)
+             {
+@@ -303,6 +307,11 @@
+             });
+         let extend = ui.input(|i| i.modifiers.shift || i.modifiers.command || i.modifiers.ctrl);
+         if canvas.clicked() {
++            if let Hit::Control(i) = hovered && i < frame.count
++                && palette::channel(&self.graph.nodes[i].operation.kind).is_some()
++                && let Some(pos) = pointer {
++                self.channel_menu(&canvas,pos,view,i);
++            }
+             match hovered {
+                 Hit::Node(i) | Hit::Control(i) | Hit::Handle(i, _) => {
+                     self.choose_card(&frame, i, extend)
+@@ -681,7 +690,11 @@
+                     {
+                         let (a, b) = if output { (s, target) } else { (target, s) };
+                         let (a, b) = (frame.resolve(a, true), frame.resolve(b, false));
+-                        if output == side || !targets.contains(&target) {
++                        if output != side && a.node < frame.count && b.node < frame.count
++                            && !frame.occupied(b) && !frame.mixed(a,b)
++                            && self.bridge(&canvas,pos,view,a,b) {
++                            // The exact output is chosen before adding either edge.
++                        } else if output == side || !targets.contains(&target) {
+                             if let Some(cx) = cx.as_deref_mut() {
+                                 cx.notice(tr("Incompatible input"));
+                             } else {
+@@ -814,6 +827,17 @@
+                 selected.contains(&i),
+                 hot || hovered == Hit::Control(i) || hovered == Hit::Fold(i),
+             );
++            if self.graph.editable() && !card.folded && z >= 0.65
++                && palette::channel(&node.operation.kind).is_some() {
++                let badge = palette::badge(card,z);
++                painter.rect_filled(badge,2.,color::BUTTON_ON);
++                painter.text(badge.center(), Align2::CENTER_CENTER,
++                    palette::channel_caption(&node.operation.kind),paint::body(z),color::TEXT_STRONG);
++                if hovered == Hit::Control(i) {
++                    canvas.clone().on_hover_cursor(egui::CursorIcon::PointingHand)
++                        .on_hover_text(if bae_ui::i18n::lang() == Lang::Zh {"通道类型"} else {"Channel type"});
++                }
++            }
+             if let Some((v, ty)) = constant
+                 && !card.folded
+                 && z >= 0.55
+@@ -973,6 +997,9 @@
+                     let hot = hovered == Hit::Port(s, output);
+                     let radius = (3.7 * z).clamp(2.6, 6.0) + if hot { 1.6 } else { 0.0 };
+                     let pinned = output && self.inspector && self.monitor.pinned(&node.id, port);
++                    if output && self.palette.mark == Some(s) && !pinned {
++                        painter.circle_stroke(pos, radius + 2., Stroke::new(1.3, color::ACCENT_HOVER));
++                    }
+                     if pinned {
+                         painter.circle_stroke(
+                             pos,
+@@ -1248,7 +1275,7 @@
+             self.inline_value(i, row, value);
+             ui.ctx().request_repaint();
+         }
+-        self.canvas_menu(&canvas);
++        self.canvas_menu(&canvas, &frame);
+         if let Some((control, on)) = publication.and_then(|p| p.change) {
+             self.edit(self.graph.publish(control, on));
+             self.inspector = true;
+diff --git a/crates/bae-ui-motion/src/node_graph/effect_nodes.rs b/crates/bae-ui-motion/src/node_graph/effect_nodes.rs
+--- a/crates/bae-ui-motion/src/node_graph/effect_nodes.rs
++++ b/crates/bae-ui-motion/src/node_graph/effect_nodes.rs
+@@ -478,6 +478,10 @@
+ }
+ 
+ impl Editor {
++    pub(super) fn linked_document(&self) -> bool {
++        self.active.is_some() || self.follow.is_some()
++    }
++
+     pub(super) fn parameter_group_hint(
+         &self,
+         frame: &Frame,
+diff --git a/crates/bae-motion/src/node_graph.rs b/crates/bae-motion/src/node_graph.rs
+--- a/crates/bae-motion/src/node_graph.rs
++++ b/crates/bae-motion/src/node_graph.rs
+@@ -382,6 +382,48 @@
+         })
+     }
+ 
++    // Change only the existing operation tag. Never rebuild a card from a template.
++    pub fn channel_type(&self, index: usize, kind: &str) -> Result<Self, GraphError> {
++        fn family(name: &str) -> Option<&str> {
++            let (op, ty) = name.split_once('_')?;
++            (matches!(op, "split" | "combine") && matches!(ty, "vec2" | "vec3" | "color")).then_some(op)
++        }
++        let node = self.nodes.get(index).ok_or(GraphError::Node)?;
++        if family(kind).is_none() || family(&node.operation.kind) != family(kind) {
++            return Err(GraphError::Node);
++        }
++        let op = template(kind).ok_or(GraphError::Node)?;
++        let (ins, outs) = op.ports().ok_or(GraphError::Node)?;
++        for &(a,b) in &self.wires {
++            for (s, out, ports) in [(a,true,&outs), (b,false,&ins)] {
++                if s.node == index && !ports.iter().any(|&(k,t)|
++                    Some(k) == self.port(s,out) && Some(t) == self.port_type(s,out)) {
++                    return Err(GraphError::Connection);
++                }
++            }
++        }
++        fn refers(v: &Value, id: &str) -> bool {
++            match v {
++                Value::String(s) => s == id || s.strip_prefix(id).is_some_and(|p| p.starts_with('.')),
++                Value::Array(a) => a.iter().any(|v| refers(v,id)),
++                Value::Object(m) => m.contains_key(id) || m.values().any(|v| refers(v,id)),
++                _ => false,
++            }
++        }
++        let doc: Value = serde_json::from_str(&self.source).map_err(|_| GraphError::Format)?;
++        let card = &doc["nodes"][index];
++        if !node.input_defaults.is_empty()
++            || card["operation"].as_object().is_none_or(|m| m.len() != 1)
++            || card.as_object().is_none_or(|m| m.keys().any(|k| !matches!(k.as_str(),
++                "id" | "operation" | "version" | "input_defaults" | "position" | "display_name" | "collapsed")))
++            || doc.as_object().is_none_or(|m| m.iter().any(|(k,v)| !matches!(k.as_str(),
++                "nodes" | "connections" | "name" | "english_name" | "format" | "id" |
++                "working_space" | "alpha_mode" | "format_version") && refers(v,&node.id))) {
++            return Err(GraphError::Node);
++        }
++        self.edit(|d| d["nodes"][index]["operation"]["kind"] = json!(kind))
++    }
++
+     /// Preserve wire endpoints by name, including when socket rows change order.
+     pub fn set_wgsl(&self, index: usize, op: &Op) -> Result<Self, GraphError> {
+         let node = self.nodes.get(index).ok_or(GraphError::Node)?;
+diff --git a/crates/bae-ui-motion/src/node_graph.rs b/crates/bae-ui-motion/src/node_graph.rs
+--- a/crates/bae-ui-motion/src/node_graph.rs
++++ b/crates/bae-ui-motion/src/node_graph.rs
+@@ -715,6 +715,7 @@
+     }
+ 
+     fn edit(&mut self, result: Result<Graph, GraphError>) {
++        self.palette.mark = None;
+         self.color_edit = None;
+         self.drag = None;
+         self.palette.place = None;
+@@ -739,6 +740,7 @@
+     }
+ 
+     fn history(&mut self, redo: bool) {
++        self.palette.mark = None;
+         self.color_edit = None;
+         self.wgsl = None;
+         if redo {
+diff --git a/crates/bae-ui-motion/src/node_graph/paint.rs b/crates/bae-ui-motion/src/node_graph/paint.rs
+--- a/crates/bae-ui-motion/src/node_graph/paint.rs
++++ b/crates/bae-ui-motion/src/node_graph/paint.rs
+@@ -355,6 +355,9 @@
+     }
+     let mut clip = header.shrink(1.0);
+     clip.max.x = toggle.left();
++    if !card.folded && z >= 0.65 && palette::channel(kind).is_some() {
++        clip.max.x = palette::badge(card,z).left() - 2.;
++    }
+     let font = theme::font((13. * z).clamp(9.5, 18.));
+     let mut text = p.layout_no_wrap(title.to_owned(), font.clone(), color::TEXT_STRONG);
+     if kind == "camera" && node.display_name.is_empty() && text.size().x > clip.right() - text_x {
+diff --git a/crates/bae-ui-motion/src/node_graph/palette.rs b/crates/bae-ui-motion/src/node_graph/palette.rs
+--- a/crates/bae-ui-motion/src/node_graph/palette.rs
++++ b/crates/bae-ui-motion/src/node_graph/palette.rs
+@@ -4,9 +4,18 @@
+ use egui::{Key, Modifiers, Popup, PopupCloseBehavior, Response};
+ 
+ mod purpose;
++include!("actions.rs");
+ 
+ #[derive(Default)]
+ pub(super) struct Palette {
++    source: Option<String>,
++    target: Option<Socket>,
++    change: Option<usize>,
++    detail: Option<&'static str>,
++    previous: usize,
++    explicit: bool,
++    composing: bool,
++    pub(super) mark: Option<Socket>,
+     query: String,
+     purpose: purpose::Filter,
+     dimension: Option<&'static str>,
+@@ -295,7 +304,7 @@
+     matches!(&node.operation.typed, Some(Op::SampleImage { coordinates }) if coordinates == "pixels")
+ }
+ 
+-fn entry_row(ui: &mut Ui, entry: Entry, selected: bool) -> Response {
++fn entry_row(ui: &mut Ui, entry: Entry, caption: &str, selected: bool) -> Response {
+     let (r, response) = ui.allocate_exact_size(vec2(ui.available_width(), 22.0), Sense::click());
+     let p = ui.painter();
+     if response.hovered() || selected {
+@@ -324,11 +333,11 @@
+     p.text(
+         center + vec2(16.0, 0.0),
+         Align2::LEFT_CENTER,
+-        entry.caption(),
++        caption,
+         theme::body(),
+         color::TEXT_STRONG,
+     );
+-    response.on_hover_cursor(egui::CursorIcon::PointingHand)
++    response.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(caption)
+ }
+ 
+ fn popup(button: &Response) -> Popup<'static> {
+@@ -347,6 +356,7 @@
+     pub(super) fn add_menu(&mut self, button: &Response) {
+         if button.clicked() {
+             self.palette = Palette {
++                source: Some(self.graph.source.clone()),
+                 focus: true,
+                 ..Default::default()
+             };
+@@ -364,6 +374,7 @@
+         let origin = canvas.rect.center() + view.offset;
+         let to_graph = |p: Pos2| ((p - origin) / view.scale).to_pos2();
+         self.palette = Palette {
++            source: Some(self.graph.source.clone()),
+             focus: true,
+             place: Some(Place {
+                 pointer,
+@@ -377,8 +388,16 @@
+         Popup::open_id(&canvas.ctx, Popup::default_response_id(canvas));
+     }
+ 
+-    pub(super) fn canvas_menu(&mut self, canvas: &Response) {
++    pub(super) fn canvas_menu(&mut self, canvas: &Response, frame: &effect_nodes::Frame) {
+         if let Some(place) = self.palette.place {
++            let target = self.palette.target.or_else(|| place.wire.filter(|(_,out)| !out).map(|(s,_)| s));
++            if target.is_some_and(|s| frame.occupied(s) || s.node >= frame.count)
++                || self.palette.change.is_some_and(|i| frame.hidden.contains(&i)) {
++                self.palette.place = None;
++                self.error = Some(GraphError::Connection);
++                Popup::close_id(&canvas.ctx,Popup::default_response_id(canvas));
++                return;
++            }
+             popup(canvas)
+                 .open_memory(None)
+                 .at_position(place.pointer)
+@@ -397,6 +416,14 @@
+     }
+ 
+     fn node_menu(&mut self, ui: &mut Ui) {
++        if self.palette.source.as_ref().is_some_and(|s| s != &self.graph.source) {
++            ui.close();
++            return;
++        }
++        if let Some(i) = self.palette.change {
++            self.change_channel(ui,i);
++            return;
++        }
+         let screen = ui.ctx().content_rect().size();
+         let top = ui.cursor().min.y;
+         let sidebar = if bae_ui::i18n::lang() == Lang::Zh {
+@@ -404,7 +431,8 @@
+         } else {
+             154.
+         };
+-        let side = screen.x >= sidebar + 265. && screen.y >= 338.;
++        let bridge = self.palette.target.is_some();
++        let side = !bridge && screen.x >= sidebar + 265. && screen.y >= 338.;
+         let width = if side {
+             sidebar + 240.
+         } else {
+@@ -413,7 +441,21 @@
+         ui.set_width(width);
+         ui.spacing_mut().item_spacing.y = 2.0;
+         let wire = self.palette.place.and_then(|p| p.wire);
++        if !bridge && self.palette.detail.is_some()
++            && ui.input_mut(|i| i.consume_key(Modifiers::NONE,Key::Escape)) {
++            self.palette.detail = None;
++            self.palette.cursor = self.palette.previous;
++            self.palette.focus = true;
++        }
+         let (up, down, enter) = ui.input_mut(|i| {
++            let mut ime = self.palette.composing;
++            for e in &i.events {
++                if let egui::Event::Ime(event) = e {
++                    ime = true;
++                    self.palette.composing = matches!(event, egui::ImeEvent::Preedit { text, .. } if !text.is_empty());
++                }
++            }
++            if ime { return (false,false,false); }
+             (
+                 i.consume_key(Modifiers::NONE, Key::ArrowUp),
+                 i.consume_key(Modifiers::NONE, Key::ArrowDown),
+@@ -425,8 +467,17 @@
+         if std::mem::take(&mut self.palette.focus) {
+             search.request_focus();
+         }
+-        let mut rows = choices(&self.graph, wire, &self.palette.query);
+-        let changed = if side {
++        let recipes = matching_recipes(&self.graph, wire, self.palette.target, &self.palette.query);
++        let mut rows = if bridge { Vec::new() } else { choices(&self.graph, wire, &self.palette.query) };
++        if !recipes.is_empty() && (bridge || wire.is_some() || !self.palette.query.trim().is_empty()) {
++            rows.push(CONVERT);
++        }
++        let changed = if bridge {
++            ui.label(if self.graph.port_type(self.palette.target.unwrap(),false) == Some(PortType::Float) {
++                local("转为数值","Convert to scalar")
++            } else {local("扩展数值","Repeat scalar")});
++            false
++        } else if side {
+             ui.add_space(3.);
+             let at = ui.cursor().min;
+             let rect = Rect::from_min_size(at, vec2(sidebar, 260.));
+@@ -491,12 +542,34 @@
+         let reset = search.changed() || changed || dimension_changed;
+         if reset {
+             self.palette.cursor = 0;
+-        }
+-        let n = rows.len();
+-        self.palette.cursor = (self.palette.cursor + n + usize::from(down) - usize::from(up)) % n;
+-        let mut action = enter.then_some(rows[self.palette.cursor]);
++            self.palette.explicit = false;
++            if !bridge { self.palette.detail = None; }
++        }
++        let detail = self.palette.detail;
++        let items = actions(&self.graph, &rows, wire, detail, recipes);
++        let n = items.len();
++        if n == 0 {
++            list.label(tr("No matching nodes"));
++            ui.advance_cursor_after_rect(area);
++            return;
++        }
++        if !bridge && detail.is_some() && list.small_button(local("‹ 返回","‹ Back")).clicked() {
++            self.palette.detail = None;
++            self.palette.cursor = self.palette.previous;
++            self.palette.focus = true;
++            ui.advance_cursor_after_rect(area);
++            return;
++        }
++        if detail.is_some() && !self.palette.explicit && (up || down) {
++            self.palette.cursor = if down {0} else {n-1};
++            self.palette.explicit = true;
++        } else {
++            self.palette.cursor = (self.palette.cursor + n + usize::from(down) - usize::from(up)) % n;
++        }
++        let mut action = (enter && !reset && (detail.is_none() || self.palette.explicit))
++            .then_some(self.palette.cursor);
+         let mut scroll = egui::ScrollArea::vertical()
+-            .id_salt("matching-nodes")
++            .id_salt(("matching-nodes",detail))
+             .min_scrolled_height(0.)
+             .max_height(list.available_height())
+             .auto_shrink([false, false]);
+@@ -505,10 +578,12 @@
+         }
+         scroll.show(&mut list, |ui| {
+             let mut last = "";
+-            for (i, &entry) in rows.iter().enumerate() {
++            for (i, item) in items.iter().enumerate() {
++                let entry = item.entry;
+                 let group = match wire {
+                     Some((_, true)) => "Connect from output",
+                     Some((_, false)) => "Connect to input",
++                    None if item.expand && entry.kind.starts_with("math:") => "Math operations",
+                     None => self.palette.purpose.heading(entry),
+                 };
+                 if group != last {
+@@ -527,29 +602,44 @@
+                     );
+                     last = group;
+                 }
+-                let selected = i == self.palette.cursor;
+-                let response = entry_row(ui, entry, selected);
++                let selected = i == self.palette.cursor && (detail.is_none() || self.palette.explicit);
++                let response = entry_row(ui, entry, &item.caption, selected);
+                 if moved && response.hovered() && !selected && !up && !down && !reset {
+                     self.palette.cursor = i;
++                    self.palette.explicit = true;
+                     ui.ctx().request_repaint();
+                 }
+                 if selected && (up || down || reset) {
+                     response.scroll_to_me(None);
+                 }
+                 if response.clicked() {
+-                    action = Some(entry);
++                    action = Some(i);
+                 }
+             }
+         });
+         ui.advance_cursor_after_rect(area);
+-        if let Some(entry) = action {
+-            self.insert_node(entry.kind);
+-            ui.close();
++        if let Some(i) = action {
++            let item = &items[i];
++            if item.expand {
++                self.palette.detail = Some(family_id(item.entry.kind));
++                self.palette.previous = i;
++                self.palette.cursor = 0;
++                self.palette.explicit = false;
++                self.palette.focus = true;
++            } else {
++                self.insert_selected(item.entry.kind,item.endpoint,item.output);
++                ui.close();
++            }
+             ui.ctx().request_repaint();
+         }
+     }
+ 
++    #[cfg(test)]
+     fn insert_node(&mut self, kind: &str) {
++        self.insert_selected(kind,None,None);
++    }
++
++    fn insert_selected(&mut self, kind: &str, chosen: Option<usize>, output_row: Option<usize>) {
+         if kind == "toggle" {
+             self.edit(self.graph.toggle_invert());
+             self.view = None;
+@@ -570,10 +660,10 @@
+         let size = node_size(layout, (offset + ins.len()).max(outs.len()), expanded);
+         let place = self.palette.place;
+         let wire = place.and_then(|p| p.wire);
+-        let endpoint = wire.and_then(|(s, output)| {
++        let endpoint = chosen.or_else(|| wire.and_then(|(s, output)| {
+             self.graph
+                 .insertion_row(s, output, kind, if output { &ins } else { &outs })
+-        });
++        }));
+         let mut position = match place {
+             Some(p) => {
+                 let mut pos = p.position;
+@@ -610,6 +700,7 @@
+         {
+             position.y = r.bottom() + 34.0;
+         }
++        let target = self.palette.target;
+         let result = self
+             .graph
+             .add_node(kind, position.into())
+@@ -623,15 +714,25 @@
+                     row: endpoint.ok_or(GraphError::Connection)?,
+                 };
+                 if output {
+-                    graph.connect(s, other)
++                    let draft = graph.connect(s, other)?;
++                    if let Some(to) = target {
++                        if draft.wires.iter().any(|&(_,b)| b == to) { return Err(GraphError::Connection); }
++                        draft.connect(Socket {node,row:output_row.ok_or(GraphError::Connection)?},to)
++                    } else { Ok(draft) }
+                 } else {
++                    if (output_row.is_some() || channel(kind).is_some() || kind.starts_with("math:"))
++                        && graph.wires.iter().any(|&(_,b)| b == s) {
++                        return Err(GraphError::Connection);
++                    }
+                     graph.connect(other, s)
+                 }
+             });
+         // Add + connect is one draft operation, including replacement of an occupied input.
++        self.editing_gradient = false;
+         self.edit(result);
+         if self.error.is_none() {
+             let i = self.graph.nodes.len() - 1;
++            self.palette.mark = output_row.map(|row| Socket {node:i,row});
+             self.folded.remove(&self.graph.nodes[i].id);
+             self.selected = vec![i];
+             if self.graph.nodes[i].operation.kind == "wgsl" {
+diff --git a/crates/bae-ui-motion/src/node_graph/palette/purpose.rs b/crates/bae-ui-motion/src/node_graph/palette/purpose.rs
+--- a/crates/bae-ui-motion/src/node_graph/palette/purpose.rs
++++ b/crates/bae-ui-motion/src/node_graph/palette/purpose.rs
+@@ -72,12 +72,14 @@
+         self.0.is_none_or(|id| entry.purposes().contains(&id))
+     }
+     fn list(rows: &[Entry]) -> Vec<(Self, usize)> {
+-        let mut list = vec![(Self::default(), rows.len())];
++        let count = |filter: Self| rows.iter().filter(|e| filter.accepts(e))
++            .map(|e| family_id(e.kind)).collect::<HashSet<_>>().len();
++        let mut list = vec![(Self::default(), count(Self::default()))];
+         for id in [
+             GENERAL, MATH, TIME, LAYERS, IMAGE, PROCEDURAL, FIELDS, INSTANCES, CAMERA,
+         ] {
+             let filter = Self(Some(id));
+-            let count = rows.iter().filter(|e| filter.accepts(e)).count();
++            let count = count(filter);
+             if count > 0 {
+                 list.push((filter, count));
+             }
+diff --git a/crates/bae-ui-motion/src/node_graph/recipes.rs b/crates/bae-ui-motion/src/node_graph/recipes.rs
+new file mode 100644
+--- /dev/null
++++ b/crates/bae-ui-motion/src/node_graph/recipes.rs
+@@ -0,0 +1,16 @@
++// Generated from conversions.json. No multi-node recipes.
++const RECIPES: &[Recipe] = &[
++    Recipe { src: PortType::Vec2, dst: PortType::Float, kind: "split_vec2", input: "value", output: "x", zh: "取 X 分量", en: "X component" },
++    Recipe { src: PortType::Vec2, dst: PortType::Float, kind: "split_vec2", input: "value", output: "y", zh: "取 Y 分量", en: "Y component" },
++    Recipe { src: PortType::Vec2, dst: PortType::Float, kind: "math:length:vec2", input: "value", output: "value", zh: "向量长度", en: "Length" },
++    Recipe { src: PortType::Vec3, dst: PortType::Float, kind: "split_vec3", input: "value", output: "x", zh: "取 X 分量", en: "X component" },
++    Recipe { src: PortType::Vec3, dst: PortType::Float, kind: "split_vec3", input: "value", output: "y", zh: "取 Y 分量", en: "Y component" },
++    Recipe { src: PortType::Vec3, dst: PortType::Float, kind: "split_vec3", input: "value", output: "z", zh: "取 Z 分量", en: "Z component" },
++    Recipe { src: PortType::Vec3, dst: PortType::Float, kind: "math:length:vec3", input: "value", output: "value", zh: "向量长度", en: "Length" },
++    Recipe { src: PortType::Color, dst: PortType::Float, kind: "split_color", input: "color", output: "r", zh: "红通道 R", en: "Red" },
++    Recipe { src: PortType::Color, dst: PortType::Float, kind: "split_color", input: "color", output: "g", zh: "绿通道 G", en: "Green" },
++    Recipe { src: PortType::Color, dst: PortType::Float, kind: "split_color", input: "color", output: "b", zh: "蓝通道 B", en: "Blue" },
++    Recipe { src: PortType::Color, dst: PortType::Float, kind: "split_color", input: "color", output: "a", zh: "Alpha 通道 A", en: "Alpha" },
++    Recipe { src: PortType::Float, dst: PortType::Vec2, kind: "splat:vec2", input: "value", output: "value", zh: "各分量使用同一数值", en: "Repeat on all axes" },
++    Recipe { src: PortType::Float, dst: PortType::Vec3, kind: "splat:vec3", input: "value", output: "value", zh: "各分量使用同一数值", en: "Repeat on all axes" },
++];

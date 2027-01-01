@@ -28,3 +28,24 @@ lines += ['        (_, _, _, PortType::Vec2) => ("", "X/Y"),',
           '        (_, _, _, PortType::Vec3) => ("", "X/Y/Z"),',
           '        _ => return None,', '    })', '}']
 (here / "stage/roles.rs").write_bytes(("\n".join(lines) + "\n").encode())
+
+if len(sys.argv) > 2:
+    labels = {op["operation"]: [op["zh"], op["en"], [v["dimension"] for v in op["variants"]]]
+              for op in data["math"]}
+    (web / "math-labels.mjs").write_bytes(("export const mathLabels = " +
+        json.dumps(labels, ensure_ascii=False, indent=2) + ";\n").encode())
+    folder = Path(sys.argv[2])
+    table = json.loads((folder / "conversions.json").read_bytes())
+    if table["catalogSHA256"] != data["source"]["catalog"]:
+        raise ValueError("different source catalogs")
+    entries = ["// Generated from conversions.json. No multi-node recipes.",
+               "const RECIPES: &[Recipe] = &["]
+    for r in table["recipes"]:
+        if len(r["nodes"]) != 1:
+            continue
+        entries.append('    Recipe { src: PortType::%s, dst: PortType::%s, kind: "%s", input: "%s", output: "%s", zh: "%s", en: "%s" },' %
+                       (r["from"].capitalize(), r["to"].capitalize(), r["nodes"][0]["key"],
+                        r["input"]["port"], r["output"]["port"], r["zh"], r["en"]))
+    entries.append("];")
+    (here / "stage/recipes.rs").write_bytes(("\n".join(entries) + "\n").encode())
+    (web / "conversions.mjs").write_bytes((folder / "conversions.mjs").read_bytes())
