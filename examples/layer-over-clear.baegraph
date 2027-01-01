@@ -1,0 +1,21 @@
+{
+  "format":"baegraph",
+  "format_version":15,
+  "id":"layer_over_clear",
+  "name":"显式透明底",
+  "english_name":"Transparent background",
+  "working_space":"srgb",
+  "alpha_mode":"straight",
+  "nodes":[
+    {"id":"red","version":1,"display_name":"红色","operation":{"kind":"color","value":[1,0,0,0.5]},"position":[0,0]},
+    {"id":"clear","version":1,"display_name":"透明底","operation":{"kind":"color","value":[0,0,0,0]},"position":[0,240]},
+    {"id":"over","version":1,"operation":{"kind":"layer_over"},"position":[310,90]},
+    {"id":"output","version":1,"operation":{"kind":"color_output"},"position":[610,90]}
+  ],
+  "connections":[
+    {"from":{"node":"red","port":"value"},"to":{"node":"over","port":"foreground"}},
+    {"from":{"node":"clear","port":"value"},"to":{"node":"over","port":"background"}},
+    {"from":{"node":"over","port":"color"},"to":{"node":"output","port":"color"}}
+  ],
+  "public_parameters":[]
+}

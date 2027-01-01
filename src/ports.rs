@@ -94,6 +94,7 @@ pub enum Operation {
     InstanceOpacity {},
     InstanceRender {},
     ApplyMask {},
+    LayerOver {},
     Float {
         value: f32,
     },
@@ -142,6 +143,7 @@ impl Operation {
     /// Lowest file version that understands this operation and its ports.
     pub fn minimum_version(&self) -> u32 {
         match self {
+            Self::LayerOver {} => 15,
             Self::ApplyMask {} => 14,
             Self::InstanceSegment {} => 13,
             Self::ParticleEmit {} => 12,
@@ -297,6 +299,7 @@ impl Operation {
                 )
             }
             Self::InstanceRender {} => (objects(), color()),
+            Self::LayerOver {} => (vec![("foreground", Color), ("background", Color)], color()),
             Self::ApplyMask {} => (
                 vec![("color", Color), ("mask", Float), ("strength", Float)],
                 color(),

@@ -3,12 +3,13 @@
 use crate::{Document, Node, Operation as Op, Program};
 use std::collections::HashSet;
 
+// Shared by the two compositing operations. Only Apply Mask has an optional input.
 pub(super) fn check_inputs(doc: &Document, node: &Node) -> Result<(), String> {
     let incoming = || doc.connections.iter().filter(|w| w.to.node == node.id);
     for (port, ty) in node.operation.ports().unwrap().0 {
         let mut wires = incoming().filter(|w| w.to.port == port);
         let Some(wire) = wires.next() else {
-            if port == "strength" {
+            if matches!(node.operation, Op::ApplyMask {}) && port == "strength" {
                 continue;
             }
             return Err(format!("MissingInput at {}.{port}", node.id));

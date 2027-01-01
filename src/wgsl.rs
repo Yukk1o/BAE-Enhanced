@@ -126,6 +126,7 @@ pub(crate) fn lower(
             Op::InstanceRender {} => format!("object_draw({a},graph_pos)"),
             // Color wires are straight. Only graph_output premultiplies the final pixel.
             Op::ApplyMask {} => format!("vec4f({a}.rgb,{a}.a*saturate({b}*{c}))"),
+            Op::LayerOver {} => format!("graph_layer_over({a},{b})"),
             Op::Camera {} => {
                 names.push(
                     crate::camera::OUTPUTS
@@ -257,6 +258,13 @@ let visible{i} = select(0.0,1.0,front{i} && all(uv{i} >= vec2f(0.0)) && all(uv{i
         names.push(vec![format!("v{i}")]);
     }
     if !plugin {
+        if program
+            .steps
+            .iter()
+            .any(|s| matches!(s.operation, Op::LayerOver {}))
+        {
+            body.push_str(include_str!("layer_over.wgsl"));
+        }
         let sample = crate::instances::emit(program, body, &statements, &names)?;
         let last = program.steps.len().checked_sub(1)?;
         if matches!(

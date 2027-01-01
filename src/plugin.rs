@@ -274,6 +274,13 @@ pub fn export(bytes: &[u8], options: &Options) -> Result<Source, String> {
     if program
         .steps
         .iter()
+        .any(|step| matches!(step.operation, crate::Operation::LayerOver {}))
+    {
+        return Err("Layer Over requires BAE Enhanced. Save the editable .baegraph instead of exporting a stock plugin.".into());
+    }
+    if program
+        .steps
+        .iter()
         .any(|step| matches!(step.operation, crate::Operation::ApplyMask {}))
     {
         return Err("Apply Mask requires BAE Enhanced. Save the editable .baegraph instead of exporting a stock plugin.".into());

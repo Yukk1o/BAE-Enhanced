@@ -40,7 +40,9 @@ pub const PULSE_PORTS: &[u8] = include_bytes!("../examples/pulse-ports.baegraph"
 pub const PRISM_DIAL: &[u8] = include_bytes!("../examples/prism-dial.baegraph");
 pub const CAMERA_TARGET: &[u8] = include_bytes!("../examples/camera-target.baegraph");
 pub const CAMERA_GRID: &[u8] = include_bytes!("../examples/camera-grid.baegraph");
-pub const FORMAT_VERSION: u32 = 14;
+pub const FORMAT_VERSION: u32 = 15;
+pub const LAYER_OVER: &[u8] = include_bytes!("../examples/layer-over.baegraph");
+pub const MASK_OVER: &[u8] = include_bytes!("../examples/mask-over.baegraph");
 pub const INSTANCE_MASK: &[u8] = include_bytes!("../examples/instance-mask.baegraph");
 pub const OPEN_SEGMENT: &[u8] = include_bytes!("../examples/open-segment.baegraph");
 pub const SEGMENT_FLIGHT: &[u8] = include_bytes!("../examples/segment-flight.baegraph");
@@ -340,7 +342,10 @@ fn parse(bytes: &[u8]) -> Option<Document> {
 // and synthetic constants for unconnected mapping and WGSL inputs.
 fn build_at(doc: &Document, sink: Option<usize>) -> Result<(Program, Vec<Option<usize>>), String> {
     for node in &doc.nodes {
-        if matches!(node.operation, Operation::ApplyMask {}) {
+        if matches!(
+            node.operation,
+            Operation::ApplyMask {} | Operation::LayerOver {}
+        ) {
             mask::check_inputs(doc, node)?;
         }
         if matches!(node.operation, Operation::ParticleEmit {}) {
