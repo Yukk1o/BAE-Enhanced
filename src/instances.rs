@@ -8,7 +8,8 @@ pub(crate) fn path_source(program: &Program, mut i: usize) -> Option<usize> {
     loop {
         let step = &program.steps[i];
         match step.operation {
-            Op::InstancePath {} | Op::InstanceCurve {} | Op::ShapedCurve {} => return Some(i),
+            Op::InstancePath {} | Op::InstanceCurve {} | Op::ShapedCurve {}
+            | Op::ParticleEmit {} => return Some(i),
             Op::InstanceScale {}
             | Op::InstanceTint {}
             | Op::InstanceRotate {}
@@ -47,25 +48,30 @@ pub(crate) fn path_renderer(program: &Program, body: &mut String, end: usize) {
     let mut i = end;
     while !matches!(
         program.steps[i].operation,
-        Op::InstancePath {} | Op::InstanceCurve {} | Op::ShapedCurve {}
+        Op::InstancePath {} | Op::InstanceCurve {} | Op::ShapedCurve {} | Op::ParticleEmit {}
     ) {
         chain.push(i);
         i = program.steps[i].args[0].0;
     }
     let shaped = matches!(program.steps[i].operation, Op::ShapedCurve {});
-    let (layout, item) = if shaped || matches!(program.steps[i].operation, Op::InstanceCurve {}) {
-        ("CurveLayout", "curve_item")
+    let emission = program.emissions.get(&i);
+    if let Some(schedule) = emission {
+        crate::emission::open_loop(body, end, i, schedule);
     } else {
-        ("PathLayout", "path_item")
-    };
-    writeln!(
-        body,
-        "fn path_render_{end}(route:{layout},pos:vec2f)->vec4f {{
+        let (layout, item) = if shaped || matches!(program.steps[i].operation, Op::InstanceCurve {}) {
+            ("CurveLayout", "curve_item")
+        } else {
+            ("PathLayout", "path_item")
+        };
+        writeln!(
+            body,
+            "fn path_render_{end}(route:{layout},pos:vec2f)->vec4f {{
     var acc = vec4f(0.0);
     for(var id=0u; id<route.count; id++) {{
         var item = {item}(route,id);"
-    )
-    .unwrap();
+        )
+        .unwrap();
+    }
     if shaped || !chain.is_empty() {
         body.push_str("let samples = object_sample(item.center,id);\n");
     }
@@ -86,7 +92,9 @@ pub(crate) fn path_renderer(program: &Program, body: &mut String, end: usize) {
         };
         writeln!(body, "item = object_{op}(item,samples.s{i},samples.k{i});").unwrap();
     }
-    if shaped {
+    if emission.is_some() {
+        write!(body, "let src = shape_ink(item,pos,origin_sample.shape{i});").unwrap();
+    } else if shaped {
         write!(body, "let src = shape_ink(item,pos,samples.shape{i});").unwrap();
     } else {
         body.push_str("let src = path_ink(item,pos);");
@@ -104,6 +112,10 @@ pub(crate) fn dependencies(program: &Program) -> Result<Vec<bool>, String> {
     let mut needed = vec![false; program.steps.len()];
     for (i, step) in program.steps.iter().enumerate().rev() {
         match step.operation {
+            Op::ParticleEmit {} => {
+                needed[step.args[1].0] = true;
+                needed[step.args[2].0] = true;
+            }
             Op::ShapedCurve {} => needed[step.args[6].0] = true,
             Op::InstanceScale {}
             | Op::InstanceTint {}
@@ -169,6 +181,9 @@ pub(crate) fn emit(
     if curve {
         crate::curve::emit(body);
     }
+    if !program.emissions.is_empty() {
+        body.push_str(include_str!("emission.wgsl"));
+    }
     let needed = dependencies(program).ok()?;
     if !needed.contains(&true) {
         return Some("");
@@ -177,6 +192,13 @@ pub(crate) fn emit(
     let mut values = Vec::new();
     for (i, step) in program.steps.iter().enumerate() {
         let ty = match step.operation {
+            Op::ParticleEmit {} => {
+                writeln!(members, "shape{i}:u32, birth{i}:f32,").ok()?;
+                for &(source, row) in &step.args[1..=2] {
+                    values.push(names[source][row].as_str());
+                }
+                continue;
+            }
             Op::ShapedCurve {} => {
                 writeln!(members, "shape{i}:u32,").ok()?;
                 let (source, row) = step.args[6];

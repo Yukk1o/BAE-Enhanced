@@ -12,6 +12,7 @@ pub use custom::{PortValue, WgslControl, WgslInput, WgslOutput};
 mod controls;
 pub use controls::WgslParam;
 mod curve;
+pub mod emission;
 mod expression;
 mod instances;
 pub mod plugin;
@@ -38,7 +39,8 @@ pub const PULSE_PORTS: &[u8] = include_bytes!("../examples/pulse-ports.baegraph"
 pub const PRISM_DIAL: &[u8] = include_bytes!("../examples/prism-dial.baegraph");
 pub const CAMERA_TARGET: &[u8] = include_bytes!("../examples/camera-target.baegraph");
 pub const CAMERA_GRID: &[u8] = include_bytes!("../examples/camera-grid.baegraph");
-pub const FORMAT_VERSION: u32 = 11;
+pub const FORMAT_VERSION: u32 = 12;
+pub const PARTICLE_FLIGHT: &[u8] = include_bytes!("../examples/particle-flight.baegraph");
 pub const FIELD_SHAPES: &[u8] = include_bytes!("../examples/field-shapes.baegraph");
 pub const FIELD_CURVE: &[u8] = include_bytes!("../examples/field-curve.baegraph");
 pub const FIELD_SCHOOL: &[u8] = include_bytes!("../examples/field-school.baegraph");
@@ -301,6 +303,8 @@ pub struct Step {
 pub struct Program {
     pub plan: Plan,
     pub steps: Vec<Step>,
+    /// Immutable birth records indexed by the emitting instruction.
+    pub emissions: std::collections::BTreeMap<usize, emission::Emission>,
     /// Public, unwired WGSL inputs in document order.
     pub controls: Vec<WgslParam>,
 }
@@ -332,6 +336,9 @@ fn parse(bytes: &[u8]) -> Option<Document> {
 // and synthetic constants for unconnected mapping and WGSL inputs.
 fn build_at(doc: &Document, sink: Option<usize>) -> Result<(Program, Vec<Option<usize>>), String> {
     for node in &doc.nodes {
+        if matches!(node.operation, Operation::ParticleEmit {}) {
+            emission::check_inputs(doc, node)?;
+        }
         if let Operation::ShapeList { count } = node.operation
             && !(2..=3).contains(&count)
         {
@@ -359,6 +366,13 @@ fn build_at(doc: &Document, sink: Option<usize>) -> Result<(Program, Vec<Option<
     let (mut program, order) = sort(doc, sink)
         .ok_or("invalid graph format, missing inputs, invalid connections, types or parameters")?;
     program.controls = controls::collect(doc, &program, &order)?;
+    for (node, &index) in doc.nodes.iter().zip(&order) {
+        if matches!(node.operation, Operation::ParticleEmit {}) {
+            let i = index.ok_or("missing emitter instruction")?;
+            let schedule = emission::schedule(&program, i, &node.id)?;
+            program.emissions.insert(i, schedule);
+        }
+    }
     instances::dependencies(&program)?;
     Ok((program, order))
 }
@@ -450,6 +464,7 @@ fn sort(doc: &Document, sink: Option<usize>) -> Option<(Program, Vec<Option<usiz
                         | Op::FrameIndex {}
                         | Op::InstancePath {}
                         | Op::InstanceCurve {}
+                        | Op::ParticleEmit {}
                         | Op::ShapedCurve {}
                         | Op::InstanceWave {}
                         | Op::InstanceNoise {}
@@ -592,11 +607,12 @@ fn sort(doc: &Document, sink: Option<usize>) -> Option<(Program, Vec<Option<usiz
                 }
                 let port = signatures[i].0[row].0;
                 let default = match op {
-                    Op::InstanceScale {}
+                    Op::ParticleEmit {}
+                    | Op::InstanceScale {}
                     | Op::InstanceTint {}
                     | Op::InstanceRotate {}
                     | Op::InstanceOpacity {}
-                        if port == "field" =>
+                        if port == "field" || port == "birth_field" =>
                     {
                         // No driver means an identity transform, not a dangling instance chain.
                         let zero = steps.len();
@@ -614,6 +630,7 @@ fn sort(doc: &Document, sink: Option<usize>) -> Option<(Program, Vec<Option<usiz
                     Op::InstancePath {} => Op::Float {
                         value: [16., 0., 0.25, 1.][row],
                     },
+                    Op::ParticleEmit {} => emission::default_input(port)?,
                     Op::SlotChoice {} => Op::Float { value: 5. },
                     Op::InstanceCurve {} | Op::ShapedCurve {} if row < 6 => Op::Float {
                         value: [16., 0., 0.25, 1., 25., 0.][row],
@@ -664,6 +681,7 @@ fn sort(doc: &Document, sink: Option<usize>) -> Option<(Program, Vec<Option<usiz
         Program {
             plan,
             steps,
+            emissions: Default::default(),
             controls: Vec::new(),
         },
         order,

@@ -76,6 +76,7 @@ pub enum Operation {
     InstanceGrid {},
     InstancePath {},
     InstanceCurve {},
+    ParticleEmit {},
     ShapedCurve {},
     ShapeArrow {},
     ShapeDot {},
@@ -139,6 +140,7 @@ impl Operation {
     /// Lowest file version that understands this operation and its ports.
     pub fn minimum_version(&self) -> u32 {
         match self {
+            Self::ParticleEmit {} => 12,
             Self::ShapedCurve {}
             | Self::ShapeArrow {}
             | Self::ShapeDot {}
@@ -195,6 +197,23 @@ impl Operation {
         Some(match self {
             Self::AsField {} => (vec![("weight", Float)], vec![("field", Field)]),
             Self::InstanceGrid {} => (vec![], objects()),
+            Self::ParticleEmit {} => (
+                vec![
+                    ("layout", Instances),
+                    ("shape", Shape),
+                    ("birth_field", Field),
+                    ("first_frame", Float),
+                    ("interval_frames", Float),
+                    ("stop_frame", Float),
+                    ("life_frames", Float),
+                    ("capacity", Float),
+                    ("speed", Float),
+                    ("speed_gain", Float),
+                    ("acceleration", Vec2),
+                    ("step_rate", Float),
+                ],
+                objects(),
+            ),
             Self::InstancePath {} => (
                 vec![
                     ("copies", Float),

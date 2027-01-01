@@ -79,6 +79,8 @@ pub(crate) fn lower(
             Op::InstanceNoise {} => format!("object_noise(graph_uv,{a},{b},{c})"),
             Op::InstanceWave {} => format!("object_wave(graph_index,{a},{b},{c})"),
             Op::InstancePath {} => format!("path_layout({a},{b},{c},{})", args.next()?),
+            // The immutable per-source table owns the historical curve parameters.
+            Op::ParticleEmit {} => "floor(u.time*24.0)".into(),
             Op::ShapeArrow {} => "0u".into(),
             Op::ShapeDot {} => "1u".into(),
             Op::ShapeDiamond {} => "2u".into(),
