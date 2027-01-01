@@ -161,8 +161,9 @@ pub(crate) fn lower(
                 } else {
                     cut = Some((i, step.args[0]));
                     let tint = args.next()?;
+                    // T2 starts at this strip. Keep graph_pos in full-layer space.
                     format!(
-                        "vec4f({tint}.rgb,saturate({c}*textureLoad(map_a,vec2i(graph_pos),0).r))"
+                        "vec4f({tint}.rgb,saturate({c}*textureLoad(map_a,vec2i(floor(p))-u.roi.xy,0).r))"
                     )
                 }
             }
@@ -361,7 +362,7 @@ let visible{i} = select(0.0,1.0,front{i} && all(uv{i} >= vec2f(0.0)) && all(uv{i
                 })
             {
                 statements[source] = format!(
-                    "let sharp = textureLoad(map_b,vec2i(graph_pos)+vec2i(0,1),0);\nlet {color} = vec4f(graph_srgb(sharp.rgb/select(1.0,sharp.a,sharp.a>0.0)),sharp.a);\n"
+                    "let sharp = textureLoad(map_b,vec2i(floor(p))-u.roi.xy+vec2i(0,1),0);\nlet {color} = vec4f(graph_srgb(sharp.rgb/select(1.0,sharp.a,sharp.a>0.0)),sharp.a);\n"
                 );
                 let mut live = vec![false; statements.len()];
                 *live.last_mut()? = true;

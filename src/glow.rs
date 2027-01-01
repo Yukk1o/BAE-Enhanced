@@ -101,8 +101,41 @@ pub fn check_budget(sizes: [[u32; 2]; 4], color_bytes: u32) -> Result<(), String
     let bytes = footprint(sizes, color_bytes)?;
     if bytes > LIMIT {
         return Err(format!(
-            "Neighborhood Glow: {bytes} bytes exceed 128 MiB for {sizes:?}. Band rendering unavailable, precision unchanged."
+            "Neighborhood Glow: {bytes} bytes exceed 128 MiB for {sizes:?}. Precision unchanged."
         ));
     }
     Ok(())
+}
+
+/// Largest full-width strip with a complete output. Plan once before allocation
+/// and again with the physical output lease. Scratch leases are checked separately.
+pub fn band_rows(
+    [width, height]: [u32; 2],
+    output: [u32; 2],
+    color_bytes: u32,
+    side: u32,
+) -> Result<u32, String> {
+    if output[0] < width || output[1] < height || output[0].max(output[1]) > side || side < 3 {
+        return Err("Neighborhood Glow: full output or neighbor rows exceed texture limits".into());
+    }
+    let sizes = |rows| {
+        let mut layers = extents(width, rows, height)?;
+        layers[3] = output;
+        Ok::<_, String>(layers)
+    };
+    let mut high = height.min(side - 2);
+    if footprint(sizes(high)?, color_bytes)? <= LIMIT {
+        return Ok(high);
+    }
+    check_budget(sizes(1)?, color_bytes)?;
+    let mut low = 1;
+    while high - low > 1 {
+        let mid = low + (high - low) / 2;
+        if footprint(sizes(mid)?, color_bytes)? <= LIMIT {
+            low = mid;
+        } else {
+            high = mid;
+        }
+    }
+    Ok(low)
 }
