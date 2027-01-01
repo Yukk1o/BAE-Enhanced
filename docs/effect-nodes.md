@@ -21,7 +21,19 @@
 
 选中效果标题，点「新建参数组」，勾选属性并命名。标题右侧显示所属图层。文件夹旁的数字是组内参数个数。卡片上编辑的就是原效果的参数。把一组命名为「发射器」不会多生成一套粒子。移动卡片只改变排版，解散参数组会把参数移回原效果，保留动画和连线。
 
-端口旁显示实际数据类型。例如「形状」是枚举，「初始颜色」是颜色。缩小时优先显示名称和值，指向端口能查看类型。图层引用和图像分别传递图层选择和画面，不能混接。
+参数名前的图标表示类型。列表表示枚举，井号表示数值，水滴表示颜色。单击参数行可以编辑属性，拖动卡片边缘的圆点可以接线。方块表示当前不能接线。缩小时指向参数可以查看类型。图层引用和图像分别传递图层选择和画面，不能混接。
+
+### 用一根线控制多个参数
+
+1. 打开 `Parameter-Groups.bae`，选中「发射器」标题，在左下角点「创建配置节点」。填写类型名「发射参数」，检查发射率和初速度两个字段，点「创建并连接」。只想先准备接收端时选「仅添加输入」。
+2. 打开已接好的 `Configuration-Ports.bae`，移到第 24 帧。点发射器上的「初速度」可以改关键帧。点粒子效果上的「发射器」输入，再点「断开配置」。发射率和初速度从 `0.81`、`0.38` 恢复到 `1.05`、`0.29`。把紫色输出拖回原输入，两条动画一起接回。
+3. 要让同层另一个相同效果跟着变化，给它复制这组参数，再连接同一个紫色输出。复制分组只带类型声明。直接点击「创建并连接」会为它新建独立来源。
+
+类型键由插件 ID 和类型名组成，例如 `bae.builtin:发射参数`。同名还需匹配效果、字段、单位和枚举选项。给来源改名不会改变类型。全部断开后可以选来源标题，点「拆为控制器」，每个控制器的关键帧都会保留。要更换字段，先断开再移除配置端口。
+
+配置只使用可动画且没有其他表达式或连线的公开参数。贴图仍用图层引用。修改过表达式时，选「保留手动修改并断开」只会解除其余受管连接。配置节点保存在 `.bae` 中，普通 AEP 仅交换效果、控制器和动画。新配置示例尚未在 AE 实机验证。
+
+普通 AEP 不保留配置类型与成组连线。涉及 WGSL 时，请先阅读[端口标识与工程交换说明](configuration-exchange.md)，保留原工程，并预渲染无法交付的图像效果。
 
 ### 只复制分组，保留目标动画
 
@@ -88,6 +100,8 @@
 | `effect_node_inputs` | 给 `effect` 传入有序的 `inputs` ID 列表。清空列表可移除已断线的节点接口 |
 | `effect_node_module` | 指定 `effect`、`name`、`inputs` 和可选的 `aliases`（参数 ID 字符串到显示名的映射）。用 `id` 编辑或搭配 `remove=true` 解散。给另一个效果传 `source` 对象，包含来源的 `effect` 和参数组 `id`，可复制该组 |
 | `effect_node_apply_modules` | `effect` 为目标路径，`source` 为同合成的来源效果路径。可传 `revision`。返回按来源顺序分配的新参数组 ID。任一参数组冲突时不写入 |
+| `effect_node_configuration` | 指定 `effect` 和 `group`。首次用 `action=create` 或 `declare` 并提供 `key`。已有类型时省略 `key`，用 `create` 创建来源或 `connect` 连接包含 `layer` 和 `id` 的 `source`。`disconnect` 恢复原动画，`recover` 保留手改表达式，`clear` 移除已断开的输入类型 |
+| `effect_node_configuration_source` | 指定 `layer` 和来源 `id`。传 `name` 修改实例名，或传 `unpack=true` 将已断开且未封装的来源拆为控制器。两个配置命令均可传 `revision` |
 | `node_graph_layer_input` | 对 `effect` 的 `input` 传 `layer` 选择同合成素材，传 `disconnect=true` 清空。不能覆盖表达式和关键帧 |
 | `node_graph_texture_sequence` | 传 `comp`、`name` 和依次排列的 `layers`。选择 2 至 512 个不同的同规格图层。返回新预合成 `comp` 和同一主合成内的辅助图层 `layer`。再用 `node_graph_layer_input` 接线 |
 | `effect_node_connect` | 指定 `effect` 和 `input`。省略 `source` 会按端口新建控制器，提供同层控制器路径可复用 |
@@ -110,6 +124,7 @@ python tests/menu_exchange.py --enhanced ./bae.exe --out ./menu-exchange-check
 python tests/node_canvas.py --enhanced ./bae.exe --out ./canvas-check
 python tests/effect_modules.py --enhanced ./bae.exe --out ./modules-check
 python tests/module_sets.py --enhanced ./bae.exe --out ./module-sets-check
+python tests/configuration_ports.py --enhanced ./bae.exe --out ./configuration-check
 python tests/texture_sequence.py --enhanced ./bae.exe --out ./sequence-check
 python tests/effect_tint.py --enhanced ./bae.exe --out ./tint-check
 python tests/node_glow.py --enhanced ./bae.exe --out ./glow-check
