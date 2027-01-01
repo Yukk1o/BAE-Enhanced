@@ -1,4 +1,5 @@
 import * as graph from './graph.mjs';
+import { switchChannel } from './node-actions.mjs';
 import { pack } from './compiler.mjs';
 import { checkedCamera } from './camera.mjs';
 
@@ -75,6 +76,20 @@ export function editor(core, initial, changed) {
     let selected = params.id,
       pasted;
     switch (action) {
+      case 'channel_type':
+        if (params.revision !== revision) throw Error('节点图已更改 / Graph changed');
+        switchChannel(g, params.id, params.kind, core.ports);
+        break;
+      case 'insert_linked': {
+        if (params.revision !== revision) throw Error('节点图已更改 / Graph changed');
+        const { from, to, input, output } = params;
+        if (to && g.connections.some(c => c.to.node === to.node && c.to.port === to.port))
+          throw Error('请先断开已有输入 / Disconnect the existing input first');
+        selected = graph.create(g, params.operation, params.position);
+        if (from) graph.connect(g, from, { node: selected, port: input });
+        if (to) graph.connect(g, { node: selected, port: output }, to);
+        break;
+      }
       case 'node_create':
         selected = graph.create(g, params.operation, params.position, params.id);
         break;
@@ -156,10 +171,10 @@ export function editor(core, initial, changed) {
     }
     const mode = ['node_move', 'move_selection', 'fold_node'].includes(action)
       ? 'move'
-      : action === 'node_create'
+      : ['node_create', 'insert_linked'].includes(action)
         ? 'create'
         : 'edit';
-    const editsPorts = ['wgsl_set', 'node_create', 'node_connect', 'paste'].includes(action);
+    const editsPorts = ['wgsl_set', 'node_create', 'node_connect', 'paste', 'insert_linked', 'channel_type'].includes(action);
     commit(draft, mode, selected, editsPorts ? inspectEdit(draft) : undefined);
     return { id: selected, pasted, ...status() };
   }

@@ -1,5 +1,6 @@
 import { visible, title } from './graph.mjs';
 import { columns, gestures } from './canvas.mjs';
+import { canConvert, channelSelect, family } from './node-actions.mjs';
 import { colorButton } from './node-color.mjs';
 import { describe, conflict } from './port-hints.mjs';
 export { hex } from './node-color.mjs';
@@ -247,10 +248,22 @@ export function board(editor, select, notify, add, draft, pin, scope) {
   function connect(args) {
     clear();
     try {
+      const source = ends.get(loc(args.from.node, args.from.port, 'out'));
+      const target = ends.get(loc(args.to.node, args.to.port, 'in'));
+      if (!source || !target) return;
+      if (canConvert(source.dataset.type, target.dataset.type)) {
+        const a = point(source), b = point(target);
+        return add(placeNear([(a[0]+b[0])/2, (a[1]+b[1])/2]), target, args);
+      }
       editor.apply('node_connect', args);
     } catch (e) {
       notify(e.message);
     }
+  }
+  function placeNear(point) {
+    return insertionPoint(point, [...positions.values()].map(n => ({
+      left:n.offsetLeft, width:n.offsetWidth, bottom:n.offsetTop + n.offsetHeight,
+    })));
   }
   function dragPort(btn, dir, end, down) {
     if (!down.isPrimary || down.button !== 0) return;
@@ -292,7 +305,13 @@ export function board(editor, select, notify, add, draft, pin, scope) {
     listen('pointerup', (e) => {
       if (down.pointerId !== e.pointerId) return;
       const other = ghost && endpoint(e);
+      const hit = document.elementFromPoint(e.clientX, e.clientY);
       cancel();
+      if (ghost && !other && root.contains(hit) && !hit.closest('.node,button,input,select')) {
+        const r = world.getBoundingClientRect();
+        return add(placeNear([(e.clientX-r.left)/z,(e.clientY-r.top)/z]),
+          {left:e.clientX,bottom:e.clientY}, dir === 'out' ? {from:end} : {to:end});
+      }
       if (!other) return;
       const to = { node: other.closest('.node').dataset.id, port: other.dataset.port };
       connect(dir === 'out' ? { from: end, to } : { from: to, to: end });
@@ -461,7 +480,8 @@ export function board(editor, select, notify, add, draft, pin, scope) {
       box.style.top = n.position[1] + 'px';
       box.style.setProperty('--tone', tone[outputs[0]?.[1] || 'color']);
       head.innerHTML = nodeIcon(k);
-      const caption = n.display_name || (op.outputs?.length ? 'WGSL' : title(op));
+      const caption = n.display_name || family(k)?.[document.documentElement.lang.startsWith('en') ? 'en' : 'zh']
+        || (op.outputs?.length ? 'WGSL' : title(op));
       const fold = el('button', 'fold-node');
       fold.title = (n.collapsed ? '展开' : '折叠') + ' ' + caption;
       fold.setAttribute('aria-label', fold.title);
@@ -470,6 +490,8 @@ export function board(editor, select, notify, add, draft, pin, scope) {
       fold.onclick = () => editor.apply('fold_node', { id: n.id });
       head.title = caption + ' · ' + n.id + (k === 'wgsl' ? ' · 双击编辑表达式' : '');
       head.append(el('span', 'caption', caption), fold);
+      const channel = channelSelect(n, editor, notify);
+      if (channel) fold.before(channel);
       box.append(head);
       // Keep the output sockets together above the editable input rows.
       const parameters = new Map((op.inputs ?? []).map((p) => [p.key, p]));
@@ -617,7 +639,8 @@ export function board(editor, select, notify, add, draft, pin, scope) {
       clear();
       $('multi').setAttribute('aria-pressed', 'false');
     },
-    reveal(id) {
+    reveal(id, output) {
+      if (output) ends.get(loc(id, output, 'out'))?.focus({ preventScroll: true });
       const r = positions.get(id).getBoundingClientRect(),
         view = root.getBoundingClientRect();
       if (r.left < view.left || r.right > view.right || r.top < view.top || r.bottom > view.bottom)

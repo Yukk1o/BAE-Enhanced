@@ -1720,3 +1720,12 @@ textarea {
     height: 44px;
   }
 }
+.node header select.channel-type {
+  width: 65px;
+  min-width: 0;
+  min-height: 20px;
+  height: 20px;
+  padding: 0 2px;
+  font-size: 11px;
+}
+.node .port:focus-visible { outline: 2px solid var(--tone); }

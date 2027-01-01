@@ -5,6 +5,7 @@ import { board, $, el, icon } from './board.mjs';
 import { monitor } from './monitor.mjs';
 import { tools, register } from './tools.mjs';
 import { inspect, button, dialog, connection, picker } from './panels.mjs';
+import { menuItems } from './node-actions.mjs';
 import { selection } from './selection.mjs';
 import { showReview, sidePanel } from './review.mjs';
 import { dragNumbers } from './fields.mjs';
@@ -66,23 +67,15 @@ function properties() {
     (active ? '摄影机参数' : visible?.operation.kind === 'gradient' ? '渐变参数' : '节点参数');
   if (active) document.querySelector('.inspector').scrollTop = 0;
 }
-function add(position, anchor = $('add')) {
-  picker(
-    '节点',
-    graph.catalog.map((op) => [
-      graph.title(op),
-      graph.presetOf(op)?.id || op.operation || op.kind,
-      () => {
-        const result = action('node_create', {
-          operation: op,
-          position: position ?? view.insertion(),
-        });
-        if (result) view.reveal(result.id);
-      },
-      graph.presetOf(op)?.group ?? op.kind,
-    ]),
-    anchor,
-  );
+function add(position, anchor = $('add'), wire = {}) {
+  const revision = app.status().revision;
+  try {
+    const items = menuItems(app, wire, (choice) => {
+      const result = action('insert_linked', { ...choice, revision, position: position ?? view.insertion() });
+      if (result) view.reveal(result.id, choice.output);
+    });
+    picker('节点', items, anchor);
+  } catch (e) { notify(e.message); }
 }
 function refresh(mode, id) {
   if (!view) return;

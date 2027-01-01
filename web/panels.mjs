@@ -418,7 +418,7 @@ export function inspect(app, selected, action, draft, camera) {
       field(
         '数值类型',
         dropdown(
-          { ...(op.kind === 'math' ? { float: 'Float' } : {}), vec2: 'Vec2', vec3: 'Vec3' },
+          { ...(op.kind === 'math' && !['dot','length','normalize'].includes(op.operation) ? { float: 'Float' } : {}), vec2: 'Vec2', vec3: 'Vec3' },
           op.value_type,
           (v) => send('value_type', v),
         ),
@@ -442,6 +442,8 @@ export function inspect(app, selected, action, draft, camera) {
   }
 }
 const categories = {
+  '通道 / Channels': ['channels'],
+  '转换 / Convert': ['convert'],
   输入源: ['uv', 'image', 'position', 'resolution', 'time', 'frame_index', 'camera'],
   程序化: ['procedural'],
   场: ['field'],
@@ -498,7 +500,7 @@ export function picker(title, items, anchor) {
     if (!groups.has(category)) groups.set(category, []);
     groups.get(category).push(item);
   }
-  let active;
+  let active, detail, previous;
   const hover = (b, scroll) => {
     active?.classList.remove('current');
     active = b;
@@ -509,24 +511,54 @@ export function picker(title, items, anchor) {
     if (row.top < pane.top) list.scrollTop += row.top - pane.top;
     else if (row.bottom > pane.bottom) list.scrollTop += row.bottom - pane.bottom;
   };
-  input.oninput = () => {
+  function back() {
+    detail = null;
+    draw();
+    if (previous) {
+      hover(list.querySelectorAll('button')[previous.index], false);
+      list.scrollTop = previous.scroll;
+    }
+    input.focus({preventScroll:true});
+  }
+  function draw() {
     list.replaceChildren();
     const query = input.value.trim().toLowerCase();
+    const exact = row => [row[1], row[4]?.legacy].some(s => s?.toLowerCase() === query);
+    const direct = nodes && !detail && query && items.some(exact);
     for (const [label, entries] of groups) {
-      let shown = false;
-      for (const [name, key, fn, kind] of entries) {
-        if (!(name + ' ' + key + ' ' + label).toLowerCase().includes(query)) continue;
-        if (!shown) list.append(el('div', 'picker-category', label));
-        shown = true;
+      if (detail && detail.label !== label) continue;
+      const matches = new Map();
+      for (const row of detail ? detail.rows : entries) {
+        if (direct && !exact(row)) continue;
+        const [name, key, , , meta] = row;
+        const terms = [name, key, label, meta?.aliases].join(' ').toLowerCase();
+        if (!detail && !query.split(/\s+/).every(w => terms.includes(w))) continue;
+        const id = detail ? row : meta?.familyId ?? row;
+        if (!matches.has(id)) matches.set(id, []);
+        matches.get(id).push(row);
+      }
+      if (!matches.size) continue;
+      if (detail) list.append(button('‹ 返回 / Back', back));
+      list.append(el('div', 'picker-category', detail?.title ?? label));
+      for (const rows of matches.values()) {
+        const [name, key, fn, kind, meta] = rows[0];
+        const title = rows.length > 1 ? meta.label : name;
         const b = button('', () => {
+          if (rows.length > 1) {
+            previous = { index:[...list.querySelectorAll('button')].indexOf(b), scroll:list.scrollTop };
+            detail = {label, rows, title};
+            draw();
+            input.focus({preventScroll:true});
+            return;
+          }
           d.close();
           fn();
         });
         b.innerHTML = kind
           ? nodeIcon(['procedural', 'field'].includes(kind) ? 'wgsl' : kind)
           : icon(label === 'WGSL' ? 'wgsl' : key.startsWith('camera-') ? 'camera' : 'graph');
-        b.append(el('span', '', name.split(' · ')[0]));
-        b.title = key;
+        b.append(el('span', '', title + (rows.length > 1 ? '  ›' : '')));
+        b.title = rows.length > 1 ? title : `${name} · ${key}`;
         b.onpointermove = () => hover(b, false);
         b.onfocus = () => hover(b, false);
         list.append(b);
@@ -534,22 +566,25 @@ export function picker(title, items, anchor) {
     }
     if (!list.children.length) list.append(el('p', 'subtle', '没有匹配项'));
     list.scrollTop = 0;
-    hover(list.querySelector('button'), false);
-  };
+    hover(detail ? null : list.querySelector('button'), false);
+  }
+  input.oninput = () => { detail = null; draw(); };
+  d.oncancel = e => { if (detail) { e.preventDefault(); back(); } };
   input.onkeydown = (e) => {
-    if (e.isComposing) return;
+    if (e.isComposing || e.keyCode === 229) return;
     if (e.key === 'Escape') {
       e.preventDefault();
-      d.close();
+      if (detail) back(); else d.close();
       return;
     }
-    if (!active) return;
+    if (!active && !detail) return;
     if (e.key === 'Enter') {
       e.preventDefault();
-      active.click();
+      active?.click();
     } else if (['ArrowUp', 'ArrowDown'].includes(e.key)) {
       e.preventDefault();
-      const all = [...list.querySelectorAll('button')];
+      const all = [...list.querySelectorAll('button')].slice(detail ? 1 : 0);
+      if (!active) return hover(e.key === 'ArrowDown' ? all[0] : all.at(-1), true);
       hover(
         all[(all.indexOf(active) + (e.key === 'ArrowDown' ? 1 : -1) + all.length) % all.length],
         true,
