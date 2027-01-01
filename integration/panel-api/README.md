@@ -1,8 +1,27 @@
-# 节点图到面板工程效果 · 317.1
+# 手搭渐变与输入反相 · 326.1
 
-供原版组在 **隔离的 API 1.2 面板**中接入。包内是两张可编辑图、可传给 `defineEffect` 的数据、纯 JS 辅助函数和接入方案。未改原版或已安装扩展。没有调用宿主、构建、运行着色器或验证画面。所有数值与行为均为源码推导或验收预期。
+供原版组在 **隔离的 API 1.2 面板**中接入。包内有两对可编辑图、工作区、反例、工程效果定义与共用 JS 模块。未改原版或已安装扩展。没有调用宿主、构建、运行着色器或验证画面。所有数值与行为均为源码推导或验收预期。
 
-基于 FELIXDAD/BetterEffects v0.2.18 `10e92330e6c6365972e9906b158fe8d5909d07f4` 静态对照。增强版从 `Yukk1o/monitor-target-316` 的 `3ca1312cc608a2f9172b5048b12f3b708a4f4dfa` 分出 `Yukk1o/panel-binding-317`。增强版图核心沿用 `c7ffc50`。没有将旧桌面补丁叠到新上游。283.1、297.1、316.1 分别提供目录、工作区和预览身份约定，均无需安装到宿主才能使用本包样例。
+基于 FELIXDAD/BetterEffects v0.2.18 `10e92330e6c6365972e9906b158fe8d5909d07f4` 静态对照。增强版分支 `Yukk1o/panel-graph-326` 从 317.1 的 `352c4d68f1730df4433120a461e1b8ea2e99f7a5` 分出。图核心沿用 `c7ffc50`。283.1、297.1、316.1 分别提供目录、工作区和预览身份约定。本次只扩展共用编译模块。
+
+## 从 317.1 接入
+
+原版 324 的开发副本若已接入 317.1，只替换原 `panel.js`，继续使用原 `resources.js`。若在增强版仓库的 317.1 干净副本上接入，可改用 `git apply --check panel-only.patch` 后 `git apply panel-only.patch`。两种方式选一。增量只涉及 `integration/panel-api/panel.js`。不覆盖已改副本。回退时恢复原模块和原调用，或在无后续改动时先 `git apply -R --check` 再 `git apply -R`，两条命令都传同一补丁路径。317.1 无法重新编译手搭图，保留其原文与已存效果，不能倒写成模板。
+
+原版接入时移除按 `graph.id` 或固定卡片 ID 分派的外层判断。沿用 `panel/model.js` 的 `parseSource` 检查重复 JSON 成员及原文长度，再走 `inspect`，工作区沿用 `panel/workspace.js` 检查。`identify` 接受解析后的普通图对象。只传工作区的 `graph`，不要传整个信封或工程快照。保留原文、分组、别名及外层未知字段，编译结果不能覆盖源图。编译器另查紧凑 JSON 的 256 KiB 限额，原始图文本也须在解析入口按 UTF-8 限 256 KiB。
+
+```js
+const api = globalThis.PanelGraph, resources = globalThis.PanelExamples;
+const info = api.identify(resources, currentGraph);
+const endpoint = {node:info.roles[info.kind], port:"color"};
+const fresh = api.compile(resources, currentGraph, api.newId());
+// 只有显式更新并已核实归属时才走下一行。previous 是保存的完整四字段定义。
+const update = api.compileUpdate(resources, currentGraph, previous);
+```
+
+两条生成路径互斥。`identify` 提供 `kind`、`roles` 和按图内顺序的 `param`。`roles.output` 是出口，`roles.gradient` 或 `roles.invert` 才是其直接供给。查看端口、保存绑定和判断迟到帧都使用实际 ID。图名和卡片名不写入效果名。`compile` 的参数和返回结构与 317.1 相同。`compileUpdate` 仅接受相同程序、类型、键和布局约束的旧定义，按旧声明顺序生成新对象，保留数字号、键、定义 ID 和名称，不修改传入对象。无旧定义、只有匹配名、旧程序不同或不能证明归属时停止更新，不能自动降为新建。更新前展示源顺序、旧顺序和拟写顺序，沿用下文 `updatePlan` 授权流程。
+
+`gradient.baegraph`、`invert.baegraph` 是原件。`*.hand.baegraph` 两图都用 `image_graph`、v16、带点 ID、同名卡片、反序节点与连线。手搭渐变按衰减、尾色、终点、首色、起点公开。`*.hand.definition.json` 的新建顺序为 5、2、4、1、3，`*.update.definition.json` 更新原示例时仍为 1、2、3、4、5。反相始终无参数。**读属性与端口快照须按数字号 1 至 5 组织，不能用新建表的数组下标。** `gradient.workspace.json` 演示工作区隔离。`mapping.json` 给出角色映射及 `reject-*` 的预期错误片段。反例仅作为数据交付，未运行。
 
 ## 最短接入
 
@@ -18,7 +37,7 @@ const predicted = P.predictedMatch("local.tools.node-graph", candidate.id);
 // 到这里均未写工程。完成下文的身份检查、备份和确认后才进入写入流程。
 ```
 
-`compile` 只接受两个原始模板的结构、ID 与顺序，允许改 `position`。渐变还可同时改 `gradient.input_defaults.<字段>.value` 和相应 `public_parameters[].default`。例如把衰减改为 `2` 与 `[2,0,0,0]`。超范围、默认值不一致、额外字段或接线变化停止编译并保留源件。传入解析后的普通 JSON 对象。按 283.1 `adapter.describe` 核对真实端点，不能用标题或菜单键替代。297.1 的 `local.node-canvas.workspace` v1 仅将 `graph` 交给编译器，组、收折、别名、未知项和原文独立保存，不能拿项目快照冒充源图。未知语义先拒绝写工程。
+线性渐变接受 v2 至 v16，输入反相接受 v1 至 v16。节点版本为 1。允许同时改图名、图 ID、节点 ID 和全部对应引用、卡片标签、折叠、布局、节点/线/公开表顺序。沿用 311 `ui.js::publish` 的五个公开键及标准元数据。渐变可成对修改 `input_defaults.<字段>.value` 和 `public_parameters[].default`，例如衰减 `2` 与 `[2,0,0,0]`。五条公开线来自 `parameter.value`，目标必须与 `operation.parameter` 一致。它们与普通 `coordinate` 端口分开核对。拒绝未公开或部分公开的渐变、其他渐变模式、不同参数契约、非原位采样、空缺、多余、冲突、成环或未知语义。不会补线、重命名、修改源顺序或回退到模板。图核心允许的其他结构可留在画布编辑。
 
 ## 图源与正式定义
 
@@ -87,7 +106,7 @@ await bae.store.set(P.key, {version:1, path, match, owner:P.newId(), mode:"priva
 // paint 必须在 null 时同步清空，在 previous/previous-error 时明显标上一次有效帧。
 const view = P.monitor(bae, paint);
 await view.request({document:openNonce, binding:owner, effect:path, source:chainNonce,
-  stage:"port", node:"gradient", port:"color"}, async () => {
+  stage:"port", node:P.identify(R, graph).roles.gradient, port:"color"}, async () => {
   const items = [1,2,3,4,5].map(id => ({path, attr:P.attr(id), time}));
   const rows = await bae.query("properties.get", {items});
   const wgsl = P.gradientPort(R, rows.map(row => row.value.value));
