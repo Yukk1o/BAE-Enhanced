@@ -13,12 +13,7 @@
 沿用增强版图核心和独立桌面快照。先按 `integration/README.md` 重建桌面，令 `$exe` 指向新可执行文件，`$manual` 指向上一轮原始 `Manual.bae`，`$out` 指向新的绝对输出目录。需要 Python 3、NumPy、Pillow 和支持本机渲染的 GPU。运行目录为增强版仓库根目录。
 
 ```powershell
-$desktop = (Resolve-Path 'target/native/desktop').Path
-$patch = (Resolve-Path 'integration/desktop-sampling-test.patch').Path
-git -C $desktop apply --check $patch
-if ($LASTEXITCODE) { throw '请核对已应用的补丁，测试补丁只需应用一次' }
-git -C $desktop apply $patch
-if ($LASTEXITCODE) { throw '未应用监视器测试补丁' }
+# 0.2.17 集成目录已包含监视器测试。$desktop 指向该独立桌面根目录。
 $env:BAE_REQUIRE_GPU = '1'
 $env:BAE_INSTANCE_SAMPLES = (New-Item -ItemType Directory -Path "$out/gpu").FullName
 Push-Location -LiteralPath $desktop
