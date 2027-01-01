@@ -1,0 +1,426 @@
+diff --git a/crates/bae-effects/src/categories/generate/image_graph.rs b/crates/bae-effects/src/categories/generate/image_graph.rs
+--- a/crates/bae-effects/src/categories/generate/image_graph.rs
++++ b/crates/bae-effects/src/categories/generate/image_graph.rs
+@@ -15,6 +15,8 @@
+ use bae_render::{Effect, EffectParams, EncodeContext, GpuImage, IRect, RenderError};
+ use parking_lot::Mutex;
+ use std::sync::{Arc, OnceLock};
++
++mod neighborhood;
+ 
+ static PROGRAM: Shader = Shader {
+     label: "bae.effects.image_graph.program",
+@@ -214,6 +216,22 @@
+         // render pixel before any graph tap, including offset and repeated taps.
+         // The sampled pass expects the resulting origin in layer coordinates.
+         let grid = image_grid::grid_scale(p, input);
++        if compiled.glow.is_some() {
++            if p.scale != 1.0 || grid != 1.0 || p.layer_bounds.is_empty() {
++                return Err(RenderError::Other("Neighborhood Glow requires a known full-resolution canvas; downsampling unavailable".into()));
++            }
++            if roi != p.layer_bounds {
++                return Err(RenderError::Other(
++                    "Neighborhood Glow requires the whole layer; partial ROI and bands unavailable"
++                        .into(),
++                ));
++            }
++            if grid > input.pixel_scale + 1e-9 && prepared.reads_layer(state) {
++                return Err(RenderError::Other(
++                    "Neighborhood Glow cannot reduce the input grid".into(),
++                ));
++            }
++        }
+         let mut reduced;
+         let input = if grid > input.pixel_scale + 1e-9 && prepared.reads_layer(state) {
+             let mut rect = bae_render::graph::units(&input.rect.to_rect(), grid);
+@@ -233,45 +251,52 @@
+         };
+         let mode = plan.gradient.map_or(0, |g| 1 + g.mode as u32);
+         let shader = if plan.general { &PROGRAM } else { &SHADER };
++        let write = |u: &mut gpu::UniformWriter, at: usize| {
++            for (i, c) in compiled.constants.iter().enumerate() {
++                u.f32s(at + (i + 6) * 16, c);
++            }
++            for control in &compiled.controls {
++                let value = image_graph::uniform_value(control, p.value(control.id));
++                u.f32s(at + (control.slot + 6) * 16, &value);
++            }
++            if plan.camera {
++                let size = p.scene.map_or_else(|| p.layer_bounds.size(), |s| s.size);
++                let rows = p
++                    .scene
++                    .and_then(|s| {
++                        let view = s.camera.as_ref().or(s.default_camera.as_ref())?;
++                        Some(crate::graph_camera(view, s.camera.is_some(), size))
++                    })
++                    .unwrap_or_else(|| image_graph::camera::default_values(size));
++                u.f32s(at + image_graph::camera::SLOT * 16, rows.as_flattened());
++            }
++            u.f32s(at + 80, &p.layer_bounds.size().map(|n| n as f32));
++            u.u32(STORE, p.store() as u32)
++                .f32(at, u32::from(p.linear) as f32);
++            if let Some(g) = plan.gradient {
++                u.f32s(at + 16, &g.start)
++                    .f32s(at + 24, &g.end)
++                    .f32s(at + 32, &g.a)
++                    .f32s(at + 48, &g.b)
++                    .f32(at + 64, g.falloff);
++            }
++        };
++        let params = Params::new(&self.def, p);
++        if let Some(glow) = &compiled.glow
++            && glow.gain > 0.
++        {
++            return neighborhood::render(target, params, roi, input, compiled, glow, mode, write);
++        }
+         shader.dispatch_code(
+             "main",
+             target,
+-            Params::new(&self.def, p),
++            params,
+             roi,
+             input,
+             [],
+             [mode, u32::from(plan.invert)],
+             compiled.body.clone(),
+-            |u, at| {
+-                for (i, c) in compiled.constants.iter().enumerate() {
+-                    u.f32s(at + (i + 6) * 16, c);
+-                }
+-                for control in &compiled.controls {
+-                    let value = image_graph::uniform_value(control, p.value(control.id));
+-                    u.f32s(at + (control.slot + 6) * 16, &value);
+-                }
+-                if plan.camera {
+-                    let size = p.scene.map_or_else(|| p.layer_bounds.size(), |s| s.size);
+-                    let rows = p
+-                        .scene
+-                        .and_then(|s| {
+-                            let view = s.camera.as_ref().or(s.default_camera.as_ref())?;
+-                            Some(crate::graph_camera(view, s.camera.is_some(), size))
+-                        })
+-                        .unwrap_or_else(|| image_graph::camera::default_values(size));
+-                    u.f32s(at + image_graph::camera::SLOT * 16, rows.as_flattened());
+-                }
+-                u.f32s(at + 80, &p.layer_bounds.size().map(|n| n as f32));
+-                u.u32(STORE, p.store() as u32)
+-                    .f32(at, u32::from(p.linear) as f32);
+-                if let Some(g) = plan.gradient {
+-                    u.f32s(at + 16, &g.start)
+-                        .f32s(at + 24, &g.end)
+-                        .f32s(at + 32, &g.a)
+-                        .f32s(at + 48, &g.b)
+-                        .f32(at + 64, g.falloff);
+-                }
+-            },
++            write,
+         )
+     }
+ }
+diff --git a/crates/bae-effects/src/effects/sampled.rs b/crates/bae-effects/src/effects/sampled.rs
+--- a/crates/bae-effects/src/effects/sampled.rs
++++ b/crates/bae-effects/src/effects/sampled.rs
+@@ -107,11 +107,32 @@
+         body: Option<std::sync::Arc<str>>,
+         extra: impl FnOnce(&mut UniformWriter, usize),
+     ) -> Result<GpuImage, RenderError> {
++        self.dispatch_into(entry, target, v, roi, input, aux, stage, body, None, extra)
++    }
++
++    // A multi-pass effect can reserve and account for its entire working set
++    // before recording the first dispatch. Other callers keep drawn::output.
++    #[allow(clippy::too_many_arguments)]
++    pub(crate) fn dispatch_into<const N: usize>(
++        &self,
++        entry: &'static str,
++        target: &mut dyn EffectTarget,
++        v: Params<'_>,
++        roi: IRect,
++        input: &GpuImage,
++        aux: [Option<&GpuImage>; N],
++        stage: [u32; 2],
++        body: Option<std::sync::Arc<str>>,
++        reserved: Option<GpuImage>,
++        extra: impl FnOnce(&mut UniformWriter, usize),
++    ) -> Result<GpuImage, RenderError> {
+         const { assert!(N <= 4) };
+         let rt = gpu::runtime(target.gpu());
+         let kernel = image_grid::kernel_with_body(
+             &rt,
+-            target.format(),
++            reserved
++                .as_ref()
++                .map_or_else(|| target.format(), |out| out.texture.format()),
+             self.label,
+             self.source,
+             entry,
+@@ -130,7 +151,10 @@
+             true => layer,
+             false => image_grid::extent(v.p, goes_by(v.def)),
+         };
+-        let out = drawn::output(target, &kernel, image_grid::pixel_rect(roi, grid), grid)?;
++        let out = match reserved {
++            Some(out) => out,
++            None => drawn::output(target, &kernel, image_grid::pixel_rect(roi, grid), grid)?,
++        };
+         let mut u = UniformWriter::with_size(BYTES as usize);
+         let mut presence = 0;
+         image_grid::image_coords(&mut u, 0, input, grid);
+diff --git a/crates/bae-effects/src/categories/generate/image_graph/neighborhood.rs b/crates/bae-effects/src/categories/generate/image_graph/neighborhood.rs
+new file mode 100644
+--- /dev/null
++++ b/crates/bae-effects/src/categories/generate/image_graph/neighborhood.rs
+@@ -0,0 +1,112 @@
++//! One full-frame lease set, one output returned to the render graph.
++use super::*;
++use bae_model::effect::image_graph::glow::{Glow, check_budget, extents};
++use wgpu::TextureFormat::{R32Float, Rgba16Float, Rgba32Float};
++
++#[allow(clippy::too_many_arguments)]
++pub(super) fn render(
++    target: &mut dyn EffectTarget,
++    params: Params<'_>,
++    roi: IRect,
++    input: &GpuImage,
++    compiled: &Compiled,
++    glow: &Glow,
++    mode: u32,
++    write: impl Fn(&mut gpu::UniformWriter, usize),
++) -> Result<GpuImage, RenderError> {
++    let format = target.format();
++    let color_bytes = match format {
++        Rgba16Float => 8,
++        Rgba32Float => 16,
++        other => {
++            return Err(RenderError::Other(format!(
++                "Neighborhood Glow: unsupported format {other:?}"
++            )));
++        }
++    };
++    let [w, h] = roi.size();
++    let mut sizes = extents(w, h, h).map_err(RenderError::Other)?;
++    check_budget(sizes, color_bytes).map_err(RenderError::Other)?;
++    let overflow = || RenderError::Other("Neighborhood Glow: padded bounds overflow".into());
++    let padded = IRect::new(
++        roi.x0,
++        roi.y0.checked_sub(1).ok_or_else(overflow)?,
++        roi.x1,
++        roi.y1.checked_add(1).ok_or_else(overflow)?,
++    );
++
++    // The interactive pool can lend a larger bucket. Charge its physical size
++    // immediately, still reserving the minimum cost of all remaining leases.
++    let mut reserve = |slot: usize, rect: IRect, kind: wgpu::TextureFormat| {
++        let image = target.allocate_format(rect, 1., kind)?;
++        if image.texture.format() != kind || image.texel_size() != sizes[slot] {
++            return Err(RenderError::Other(format!(
++                "Neighborhood Glow: unexpected texture for pass {slot}"
++            )));
++        }
++        sizes[slot] = image.texture_size();
++        check_budget(sizes, color_bytes).map_err(RenderError::Other)?;
++        Ok(image)
++    };
++    let l1 = reserve(0, padded, format)?;
++    let t1 = reserve(1, padded, R32Float)?;
++    let t2 = reserve(2, roi, R32Float)?;
++    let output = reserve(3, roi, format)?;
++    let edge = u32::from(glow.replicate);
++    let linear = PROGRAM.dispatch_into(
++        "main",
++        target,
++        params,
++        padded,
++        input,
++        [],
++        [mode, edge],
++        Some(glow.materialize.clone()),
++        Some(l1),
++        |u, at| {
++            write(u, at);
++            u.u32(STORE, 1);
++        },
++    )?;
++    let filter: Arc<str> = Arc::from(include_str!("glow_filter.wgsl"));
++    let settings = |u: &mut gpu::UniformWriter, at| {
++        // fx_stored(..., 1) leaves energy unquantized, including HDR values.
++        u.u32(STORE, 1).f32(at, glow.threshold);
++    };
++    let horizontal = PROGRAM.dispatch_into(
++        "main",
++        target,
++        params,
++        padded,
++        &linear,
++        [],
++        [0, edge],
++        Some(filter.clone()),
++        Some(t1),
++        settings,
++    )?;
++    let vertical = PROGRAM.dispatch_into(
++        "main",
++        target,
++        params,
++        roi,
++        &horizontal,
++        [],
++        [1, edge],
++        Some(filter),
++        Some(t2),
++        settings,
++    )?;
++    PROGRAM.dispatch_into(
++        "main",
++        target,
++        params,
++        roi,
++        input,
++        [Some(&vertical), Some(&linear)],
++        [mode, 0],
++        compiled.body.clone(),
++        Some(output),
++        write,
++    )
++}
+diff --git a/crates/bae-effects/src/categories/generate/image_graph/glow_filter.wgsl b/crates/bae-effects/src/categories/generate/image_graph/glow_filter.wgsl
+new file mode 100644
+--- /dev/null
++++ b/crates/bae-effects/src/categories/generate/image_graph/glow_filter.wgsl
+@@ -0,0 +1,24 @@
++
++// Logical width only. A pooled texture can contain stale pixels in its padding.
++fn glow_energy(q: vec2i) -> f32 {
++    let width = u.layer.z - u.layer.x;
++    if (u.index == 0u && (q.x < 0 || q.x >= width)) { return 0.0; }
++    let xy = vec2i(clamp(q.x, 0, width - 1), q.y);
++    let linear = textureLoad(input_tex, xy, 0).rgb;
++    return max(0.0, dot(linear, vec3f(0.2126, 0.7152, 0.0722)) - value(0u));
++}
++
++fn evaluate(p: vec2f) -> vec4f {
++    let q = vec2i(floor(p)) - u.roi.xy;
++    if (u.stage == 0u) {
++        let dx = vec2i(1, 0);
++        let h = glow_energy(q - dx) + 2.0 * glow_energy(q) + glow_energy(q + dx);
++        return vec4f(h * 0.25, 0.0, 0.0, 1.0);
++    }
++    // q.y = 0 maps to T1 row 1. Both neighboring rows were materialized.
++    let dy = vec2i(0, 1);
++    let v = textureLoad(input_tex, q, 0).r
++          + 2.0 * textureLoad(input_tex, q + dy, 0).r
++          + textureLoad(input_tex, q + dy + dy, 0).r;
++    return vec4f(v * 0.25, 0.0, 0.0, 1.0);
++}
+diff --git a/crates/bae-ui-motion/src/node_graph.rs b/crates/bae-ui-motion/src/node_graph.rs
+--- a/crates/bae-ui-motion/src/node_graph.rs
++++ b/crates/bae-ui-motion/src/node_graph.rs
+@@ -329,13 +329,18 @@
+     ("Color Output", "颜色输出"),
+     ("Coordinate", "坐标"),
+     ("Apply Mask", "应用遮罩"),
+     ("Layer Over", "图层叠加"),
++    ("Neighborhood Glow", "邻域发光"),
++    ("Masked sparks with neighborhood glow", "遮罩火花与邻域发光"),
++    ("Glow threshold", "亮度阈值"),
++    ("Glow gain", "光晕增益"),
++    ("Edge mode", "边缘模式"),
+     ("Two translucent colors", "半透明双色叠加"),
+     ("Masked instances over a color", "遮罩实例叠加底色"),
+     ("Foreground color", "前景色"),
+     ("Background color", "背景色"),
+     ("Connect the foreground color", "请连接前景色"),
+     ("Connect the background color", "请连接背景色"),
+     ("Instances with a pixel mask", "实例与独立遮罩"),
+     ("Pixel coverage", "像素覆盖率"),
+     ("Mask strength", "遮罩强度"),
+@@ -589,9 +594,13 @@
+         "scale" => tr("Scale"),
+         "pivot" => tr("UV Pivot"),
+         "apply_mask" => tr("Apply Mask"),
+         "layer_over" => tr("Layer Over"),
++        "neighborhood_glow" => tr("Neighborhood Glow"),
++        "threshold" => tr("Glow threshold"),
++        "gain" => tr("Glow gain"),
++        "edge" => tr("Edge mode"),
+         "foreground" => tr("Foreground color"),
+         "background" => tr("Background color"),
+         "mask" => tr("Pixel coverage"),
+         "strength" => tr("Mask strength"),
+         "blend" => tr("Blend"),
+diff --git a/crates/bae-ui-motion/src/node_graph/chrome.rs b/crates/bae-ui-motion/src/node_graph/chrome.rs
+--- a/crates/bae-ui-motion/src/node_graph/chrome.rs
++++ b/crates/bae-ui-motion/src/node_graph/chrome.rs
+@@ -411,8 +411,9 @@
+                     image_graph::INSTANCE_TRANSFORM,
+                 ),
+                 ("Instances with a pixel mask", image_graph::INSTANCE_MASK),
+                 ("Two translucent colors", image_graph::LAYER_OVER),
+                 ("Masked instances over a color", image_graph::MASK_OVER),
++                ("Masked sparks with neighborhood glow", image_graph::SPARK_GLOW),
+                 ("Field Shapes", image_graph::FIELD_SHAPES),
+                 ("Flight after emission stops", image_graph::PARTICLE_FLIGHT),
+                 ("Open segment layout", image_graph::OPEN_SEGMENT),
+@@ -604,7 +605,7 @@
+ 
+     pub(super) fn missing_shape(&self) -> Option<&'static str> {
+         for (node, n) in self.graph.nodes.iter().enumerate() {
+-            if !matches!(n.operation.kind.as_str(), "shape_list" | "shaped_curve" | "particle_emit" | "instance_segment" | "apply_mask" | "layer_over") {
++            if !matches!(n.operation.kind.as_str(), "shape_list" | "shaped_curve" | "particle_emit" | "instance_segment" | "apply_mask" | "layer_over" | "neighborhood_glow") {
+                 continue;
+             }
+             for (row, port) in n.inputs.iter().enumerate() {
+@@ -614,8 +615,8 @@
+                 return Some(tr(match port.as_str() {
+-                    "color" if n.operation.kind == "apply_mask" => "Connect the source color",
++                    "color" if matches!(n.operation.kind.as_str(), "apply_mask" | "neighborhood_glow") => "Connect the source color",
+                     "mask" => "Connect independent pixel coverage",
+                     "foreground" => "Connect the foreground color",
+                     "background" => "Connect the background color",
+                     "a" => "Connect shape A",
+                     "b" => "Connect shape B",
+                     "c" => "Connect shape C",
+@@ -639,9 +640,9 @@
+         } else if let Some(reason) = self.missing_shape() {
+             Some(reason)
+         } else if self.graph.plan.is_none()
+             && self.graph.nodes.iter().any(|n| {
+-                matches!(n.operation.kind.as_str(), "apply_mask" | "layer_over")
++                matches!(n.operation.kind.as_str(), "apply_mask" | "layer_over" | "neighborhood_glow")
+             })
+         {
+             Some(tr("Check the final output preview for input errors"))
+         } else if self.graph.plan.is_none()
+diff --git a/crates/bae-ui-motion/src/node_graph/palette.rs b/crates/bae-ui-motion/src/node_graph/palette.rs
+--- a/crates/bae-ui-motion/src/node_graph/palette.rs
++++ b/crates/bae-ui-motion/src/node_graph/palette.rs
+@@ -131,7 +131,8 @@
+         ("uv_mapping", "UV Mapping"),
+         ("gradient", "Gradient"),
+         ("apply_mask", "Apply Mask"),
+         ("layer_over", "Layer Over"),
++        ("neighborhood_glow", "Neighborhood Glow"),
+         ("color_math:mix", "Mix Colors"),
+         ("color_math:multiply", "Multiply Colors"),
+         ("color_math:screen", "Screen Colors"),
+@@ -213,7 +214,8 @@
+         | Op::InstanceOpacity {}
+         | Op::InstanceRender {}
+         | Op::ApplyMask {}
+         | Op::LayerOver {}
++        | Op::NeighborhoodGlow {}
+         | Op::ColorMath { .. }
+         | Op::SampleImage { .. }
+         | Op::Splat { .. }
+diff --git a/crates/bae-ui-motion/src/node_graph/palette/purpose.rs b/crates/bae-ui-motion/src/node_graph/palette/purpose.rs
+--- a/crates/bae-ui-motion/src/node_graph/palette/purpose.rs
++++ b/crates/bae-ui-motion/src/node_graph/palette/purpose.rs
+@@ -22,7 +22,7 @@
+             "position" | "uv" | "uv_mapping" => &[IMAGE, CAMERA],
+             "camera" => &[CAMERA, LAYERS],
+             "project_point" => &[CAMERA, GENERAL],
+-            "split_color" | "combine_color" | "color" | "apply_mask" | "layer_over" => &[GENERAL, IMAGE],
++            "split_color" | "combine_color" | "color" | "apply_mask" | "layer_over" | "neighborhood_glow" => &[GENERAL, IMAGE],
+             "toggle" | "wgsl" | "wgsl:filter" | "gradient" => &[IMAGE],
+             s if s.starts_with("procedural:") => &[PROCEDURAL, IMAGE],
+             s if s.starts_with("field:") => &[FIELDS, IMAGE],
