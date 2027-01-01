@@ -1,5 +1,7 @@
 import { visible, title } from './graph.mjs';
 import { columns, gestures } from './canvas.mjs';
+import { colorButton } from './node-color.mjs';
+export { hex } from './node-color.mjs';
 const icons = {
   copy: 'M9 9h11v12H9zM5 16H3V3h12v3',
   paste: 'M8 5H5v16h14V5h-3M9 3h6v4H9z',
@@ -111,16 +113,6 @@ const names = {
   min: '最小值',
   max: '最大值',
 };
-export const hex = (v) =>
-  '#' +
-  v
-    .slice(0, 3)
-    .map((c) =>
-      Math.round(Math.min(1, Math.max(c, 0)) * 255)
-        .toString(16)
-        .padStart(2, '0'),
-    )
-    .join('');
 // Leave the entire column below a toolbar insertion clear. The new card's
 // height depends on its controls and code, and is unknown until it is drawn.
 export function insertionPoint([cx, cy], boxes) {
@@ -345,6 +337,11 @@ export function board(editor, select, notify, add, draft, pin, scope) {
     return btn;
   }
   function inlineControl(id, p) {
+    if (p.type === 'color') {
+      const chip = colorButton(editor, draft, id, p.key, p.name || p.key, p.default, select);
+      chip.classList.add('inline-control');
+      return chip;
+    }
     const input = el(p.control === 'popup' ? 'select' : 'input', 'inline-control');
     input.setAttribute('aria-label', `节点 ${id} · ${p.key}`);
     input.title = p.name || p.key;
@@ -357,16 +354,6 @@ export function board(editor, select, notify, add, draft, pin, scope) {
       input.type = 'checkbox';
       input.checked = !!p.default;
       read = () => Number(input.checked);
-    } else if (p.type === 'color') {
-      input.type = 'color';
-      input.value = hex(p.default);
-      read = () => [
-        ...input.value
-          .slice(1)
-          .match(/../g)
-          .map((x) => parseInt(x, 16) / 255),
-        p.default[3],
-      ];
     } else {
       input.type = 'number';
       input.step = 'any';
@@ -391,7 +378,7 @@ export function board(editor, select, notify, add, draft, pin, scope) {
         notify(e.message);
         if (input.type === 'number') input.value = p.default;
         else if (input.type === 'checkbox') input.checked = !!p.default;
-        else input.value = p.type === 'color' ? hex(p.default) : p.default;
+        else input.value = p.default;
       }
     };
     return input;
@@ -424,9 +411,10 @@ export function board(editor, select, notify, add, draft, pin, scope) {
     amount.min = 0.001;
     amount.max = 1000;
     falloff.append(amount);
-    const strip = el('div', 'strip');
+    const strip = el('div', 'strip color-chip');
     const show = () => {
-      strip.style.background = 'linear-gradient(to right,' + a.value + ',' + b.value + ')';
+      const ink = (chip) => chip.style.getPropertyValue('--ink');
+      strip.style.setProperty('--ramp', `linear-gradient(to right,${ink(a)},${ink(b)})`);
     };
     a.addEventListener('input', show);
     b.addEventListener('input', show);
@@ -500,8 +488,8 @@ export function board(editor, select, notify, add, draft, pin, scope) {
       }
       if (k === 'gradient') gradientControls(box, n);
       if (k === 'color') {
-        const strip = el('div', 'strip');
-        strip.style.background = hex(op.value);
+        const strip = colorButton(editor, draft, n.id, 'value', '纯色', op.value, select);
+        strip.classList.add('strip');
         box.append(strip);
       }
       if (['vec2', 'vec3', 'float'].includes(k))

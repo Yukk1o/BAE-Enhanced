@@ -8,6 +8,7 @@ import { inspect, button, dialog, connection, picker } from './panels.mjs';
 import { selection } from './selection.mjs';
 import { showReview, sidePanel } from './review.mjs';
 import { dragNumbers } from './fields.mjs';
+import { cancelColor } from './node-color.mjs';
 let app,
   scope,
   view,
@@ -34,6 +35,7 @@ function action(name, args) {
   }
 }
 function choose(ids) {
+  cancelColor();
   screen.camera.flush();
   scope.select(Array.isArray(ids) ? ids : [ids]);
   selected = scope.ids.at(-1);
@@ -84,6 +86,7 @@ function add(position, anchor = $('add')) {
 }
 function refresh(mode, id) {
   if (!view) return;
+  cancelColor();
   $('undo').disabled = !app.undoable;
   $('redo').disabled = !app.redoable;
   if (mode === 'camera') {

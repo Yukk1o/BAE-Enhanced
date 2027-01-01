@@ -1,4 +1,101 @@
 /* The desktop graph has one tool row, a canvas, a dock and an action bar. */
+.color-chip, .color-editor .opacity {
+  --tiles: conic-gradient(#777 25%, #484848 0 50%, #777 0 75%, #484848 0) 0 0 / 12px 12px;
+}
+.color-chip {
+  display: block;
+  position: relative;
+  border: 1px solid var(--border);
+  min-height: 0;
+  min-width: 0;
+  padding: 0;
+  border-radius: 3px;
+  overflow: hidden;
+}
+.color-chip::before, .color-chip::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: var(--tiles);
+  pointer-events: none;
+}
+.color-chip::after { background: var(--ramp, var(--ink)); }
+button.color-chip:hover:not(:disabled) { border-color: var(--accent); }
+.node .gradient-colors .color-chip { flex: 1; width: 0; }
+.node button.strip.color-chip { min-height: 0; padding: 0; }
+#properties .field .pair:has(.color-chip) { flex-wrap: wrap; min-width: 0; }
+#properties .field .pair button.color-chip { flex: 1 1 56px; height: 24px; min-height: 0; }
+@container (max-width: 248px) {
+  #properties .field:has(.color-chip) { grid-template-columns: minmax(0, 1fr); }
+}
+dialog.color-editor {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  width: min(310px, 100vw - 20px);
+  max-height: calc(100dvh - 20px);
+  padding: 12px;
+  overflow: auto;
+  border: 1px solid #505050;
+  font-size: 12px;
+}
+dialog.color-editor[open] { display: grid; gap: 10px; }
+dialog.color-editor::backdrop { background: transparent; }
+.color-editor :is(header, label, .color-compare, .color-actions) {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.color-editor header { justify-content: space-between; overflow-wrap: anywhere; }
+.color-editor button { min-height: 28px; }
+.color-editor header button { min-width: 28px; font-size: 18px; }
+.color-editor .color-actions { justify-content: end; }
+.color-editor .color-compare label, .color-editor label input { flex: 1; min-width: 0; }
+.color-editor i.color-chip { flex: 1; height: 24px; }
+.color-editor .sv {
+  height: clamp(94px, 26dvh, 168px);
+  background-image: linear-gradient(transparent, black), linear-gradient(90deg, white, transparent);
+  position: relative;
+  cursor: crosshair;
+  touch-action: none;
+  border-radius: 2px;
+}
+.color-editor .sv i {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  width: 11px;
+  height: 11px;
+  border: 2px solid white;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px #000a;
+  pointer-events: none;
+}
+.color-editor input[type=range] {
+  appearance: none;
+  border-radius: 3px;
+  height: 16px;
+  margin: 0;
+  padding: 0;
+}
+.color-editor input.hue { background: linear-gradient(90deg, red, yellow, lime, cyan, blue, magenta, red); }
+.color-editor input.opacity { background: linear-gradient(90deg, transparent, var(--opaque)), var(--tiles); }
+.color-editor input[type=range]::-webkit-slider-runnable-track { background: none; height: 16px; }
+.color-editor input[type=range]::-webkit-slider-thumb {
+  appearance: none;
+  height: 16px;
+  width: 7px;
+  margin: 0;
+  border: 2px solid white;
+  background: transparent;
+  border-radius: 2px;
+  box-shadow: 0 0 0 1px #000a;
+}
+.color-editor input[type=range]::-moz-range-progress { background: none; }
+.color-editor input[type=range]::-moz-range-track { background: none; }
+.color-editor .channels { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 12px; }
+.color-editor input:invalid { outline: 1px solid #ffab72; }
+.color-editor input[type=text] { font-family: Consolas, monospace; }
 [hidden] {
   display: none !important;
 }

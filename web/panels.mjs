@@ -1,7 +1,8 @@
 import { codeField, extraction, locate, portsDialog, watchDraft } from './wgsl.mjs';
 import * as graph from './graph.mjs';
 import { fill } from './fields.mjs';
-import { $, el, hex, typeMark, icon, nodeIcon, gradientMode } from './board.mjs';
+import { $, el, typeMark, icon, nodeIcon, gradientMode } from './board.mjs';
+import { colorButton } from './node-color.mjs';
 export function button(text, fn) {
   const b = el('button', '', text);
   b.onclick = fn;
@@ -49,7 +50,7 @@ export function inspect(app, selected, action, draft, camera) {
       input.type = 'number';
       input.value = values[i];
       input.step = 'any';
-      input.setAttribute('aria-label', name + ' ' + (values.length === 4 ? 'Alpha' : 'XYZ'[i]));
+      input.setAttribute('aria-label', name + ' ' + 'XYZ'[i]);
       function read() {
         const v = values.slice();
         v[i] = input.valueAsNumber;
@@ -92,25 +93,11 @@ export function inspect(app, selected, action, draft, camera) {
       s.setAttribute('aria-label', name);
       controls.push(s);
     } else if (values.length === 4) {
-      const c = el('input');
-      c.type = 'color';
-      c.value = hex(value);
-      c.setAttribute('aria-label', name);
-      const read = () => [
-        ...c.value
-          .slice(1)
-          .match(/../g)
-          .map((x) => parseInt(x, 16) / 255),
-        value[3],
-      ];
-      c.oninput = () => draft({ id: n.id, key, value: read() });
-      c.onchange = () => send(key, read());
-      const alpha = number(3);
-      alpha.min = '0';
-      alpha.max = '1';
-      alpha.className = 'alpha';
-      alpha.title = 'Alpha';
-      controls.push(c, alpha);
+      const chip = colorButton(app, draft, n.id, key, name, value);
+      chip.disabled = g.connections.some(({ from, to }) =>
+        to.node === n.id && to.port === key &&
+        g.nodes.some((source) => source.id === from.node && source.operation.kind !== 'parameter'));
+      controls.push(chip);
     } else {
       if (publish?.type === 'float' && (!publish.control || publish.control === 'slider')) {
         const extent = Math.max(1, Math.abs(value) * 2);
@@ -393,7 +380,7 @@ export function inspect(app, selected, action, draft, camera) {
     p.append(el('span', 'subtle', '勾选「公开」后，可以在 BAE 效果控件中调节该参数。'));
   }
   if (Object.hasOwn(op, 'value'))
-    valueField('value', op.kind === 'color' ? '颜色 / α' : '数值', op.value);
+    valueField('value', op.kind === 'color' ? '颜色' : '数值', op.value);
   if (op.kind === 'uv_mapping')
     for (const [key, v] of Object.entries(graph.mapping))
       valueField(
