@@ -1,0 +1,131 @@
+diff --git a/crates/bae-ui-motion/src/node_graph.rs b/crates/bae-ui-motion/src/node_graph.rs
+index eea8b5055..452bcc6c9 100644
+--- a/crates/bae-ui-motion/src/node_graph.rs
++++ b/crates/bae-ui-motion/src/node_graph.rs
+@@ -78,6 +78,22 @@ const ZH: &[(&str, &str)] = &[
+     ("Spatial Field", "空间场"),
+     ("Convert to Field", "转为空间场"),
+     ("Field Shapes", "多原型波形路径"),
++    ("Flight after emission stops", "停发后继续飞行"),
++    ("Emit Particles", "粒子发射"),
++    ("Connect a deformed path layout", "请连接波形路径实例"),
++    ("Connect an arrow shape", "请连接箭头原型"),
++    ("Check emission inputs in the final output preview", "请在最终输出预览中查看发射输入错误"),
++    ("Birth layout", "出生布局"),
++    ("Birth field", "出生场"),
++    ("First emission frame", "首发帧"),
++    ("Pulse interval (frames)", "脉冲间隔（帧）"),
++    ("First inactive frame", "停发帧（不含）"),
++    ("Lifetime (frames)", "寿命（帧）"),
++    ("Slot capacity", "槽容量"),
++    ("Launch speed (px/s)", "初速（像素/秒）"),
++    ("Speed gain (px/s)", "速度增量（像素/秒）"),
++    ("Acceleration (px/s²)", "加速度（像素/秒²）"),
++    ("Steps per second", "每秒步数"),
+     ("Shape", "原型"),
+     ("Shape Index", "选形索引"),
+     ("Shape Seed", "选形种子"),
+@@ -593,6 +609,17 @@ fn label(key: &str) -> &str {
+         "opacity" => tr("Target opacity"),
+         "field" => tr("Spatial Field"),
+         "instances" => tr("Instances"),
++        "particle_emit" => tr("Emit Particles"),
++        "layout" => tr("Birth layout"),
++        "birth_field" => tr("Birth field"),
++        "first_frame" => tr("First emission frame"),
++        "interval_frames" => tr("Pulse interval (frames)"),
++        "stop_frame" => tr("First inactive frame"),
++        "life_frames" => tr("Lifetime (frames)"),
++        "capacity" => tr("Slot capacity"),
++        "speed_gain" => tr("Speed gain (px/s)"),
++        "acceleration" => tr("Acceleration (px/s²)"),
++        "step_rate" => tr("Steps per second"),
+         "copies" => tr("Copies"),
+         "shape" => tr("Shape"),
+         "index" => tr("Shape Index"),
+diff --git a/crates/bae-ui-motion/src/node_graph/canvas.rs b/crates/bae-ui-motion/src/node_graph/canvas.rs
+index 3b68c9c5d..6560c0226 100644
+--- a/crates/bae-ui-motion/src/node_graph/canvas.rs
++++ b/crates/bae-ui-motion/src/node_graph/canvas.rs
+@@ -989,6 +989,8 @@ impl GraphPanel {
+                     }
+                     let port_label = if node.operation.kind == "wgsl" {
+                         port.as_str()
++                    } else if node.operation.kind == "particle_emit" && port == "speed" {
++                        tr("Launch speed (px/s)")
+                     } else if port == "coordinate" && palette::pixel_sample(node) {
+                         tr("Pixel XY")
+                     } else {
+diff --git a/crates/bae-ui-motion/src/node_graph/chrome.rs b/crates/bae-ui-motion/src/node_graph/chrome.rs
+index e61c9d794..b5400bebd 100644
+--- a/crates/bae-ui-motion/src/node_graph/chrome.rs
++++ b/crates/bae-ui-motion/src/node_graph/chrome.rs
+@@ -411,6 +411,7 @@ impl GraphPanel {
+                     image_graph::INSTANCE_TRANSFORM,
+                 ),
+                 ("Field Shapes", image_graph::FIELD_SHAPES),
++                ("Flight after emission stops", image_graph::PARTICLE_FLIGHT),
+                 ("Field Curve", image_graph::FIELD_CURVE),
+                 ("Field School", image_graph::FIELD_SCHOOL),
+                 ("Prism Dial", image_graph::PRISM_DIAL),
+@@ -598,7 +599,7 @@ impl GraphPanel {
+ 
+     pub(super) fn missing_shape(&self) -> Option<&'static str> {
+         for (node, n) in self.graph.nodes.iter().enumerate() {
+-            if !matches!(n.operation.kind.as_str(), "shape_list" | "shaped_curve") {
++            if !matches!(n.operation.kind.as_str(), "shape_list" | "shaped_curve" | "particle_emit") {
+                 continue;
+             }
+             for (row, port) in n.inputs.iter().enumerate() {
+@@ -610,6 +611,8 @@ impl GraphPanel {
+                     "b" => "Connect shape B",
+                     "c" => "Connect shape C",
+                     "index" => "Connect shape index",
++                    "layout" => "Connect a deformed path layout",
++                    "shape" if n.operation.kind == "particle_emit" => "Connect an arrow shape",
+                     "shape" => "Connect path shape",
+                     _ => continue,
+                 }));
+@@ -623,6 +626,10 @@ impl GraphPanel {
+             Some(tr("Preview only. Unsupported graph."))
+         } else if let Some(reason) = self.missing_shape() {
+             Some(reason)
++        } else if self.graph.plan.is_none()
++            && self.graph.nodes.iter().any(|n| n.operation.kind == "particle_emit")
++        {
++            Some(tr("Check emission inputs in the final output preview"))
+         } else if self.graph.plan.is_none() && !self.project_only() {
+             Some(tr("Unconnected nodes"))
+         } else {
+diff --git a/crates/bae-ui-motion/src/node_graph/palette.rs b/crates/bae-ui-motion/src/node_graph/palette.rs
+index 1afe74b67..a70ced1d8 100644
+--- a/crates/bae-ui-motion/src/node_graph/palette.rs
++++ b/crates/bae-ui-motion/src/node_graph/palette.rs
+@@ -84,6 +84,7 @@ fn build_catalog() -> Vec<Row> {
+         ("slot_choice", "Slot Choice"),
+         ("shaped_curve", "Path with Shapes"),
+         ("instance_curve", "Deformed Path Instances"),
++        ("particle_emit", "Emit Particles"),
+         ("instance_path", "Ellipse Instances"),
+         ("instance_noise", "Instance Noise"),
+         ("instance_wave", "Instance Wave"),
+@@ -198,6 +199,7 @@ pub(super) fn title(node: &Node) -> String {
+         | Op::SlotChoice {}
+         | Op::ShapedCurve {}
+         | Op::InstanceCurve {}
++        | Op::ParticleEmit {}
+         | Op::InstancePath {}
+         | Op::InstanceNoise {}
+         | Op::InstanceWave {}
+diff --git a/crates/bae-ui-motion/src/node_graph/palette/purpose.rs b/crates/bae-ui-motion/src/node_graph/palette/purpose.rs
+index 7530ed9e8..2d383236a 100644
+--- a/crates/bae-ui-motion/src/node_graph/palette/purpose.rs
++++ b/crates/bae-ui-motion/src/node_graph/palette/purpose.rs
+@@ -16,6 +16,7 @@ impl Entry {
+     fn purposes(self) -> &'static [&'static str] {
+         match self.kind {
+             "time" | "frame_index" => &[TIME],
++            "particle_emit" => &[INSTANCES, TIME],
+             "resolution" => &[LAYERS, CAMERA],
+             "image" => &[LAYERS, IMAGE],
+             "position" | "uv" | "uv_mapping" => &[IMAGE, CAMERA],

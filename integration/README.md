@@ -1,5 +1,7 @@
 # 0.2.17 桌面集成与扩展输入
 
+以下记录对应第 11 版固定基线。第 12 版「停发后继续飞行」在其独立副本上增补，见[样例、增量安装与独立验证步骤](../docs/particle-flight.md)。原补丁单独使用不含粒子发射。
+
 本次交付是本地源码。`bae-graph-core` 的包版本为 0.1.0，`.baegraph` 格式为 11，BetterEffects 桌面版本为 0.2.17。三个编号各自独立。旧版操作记录见 [多原型](../docs/field-shapes.md)、[路径](../docs/field-curve.md) 和 [采样修订](../docs/ellipse-order.md)，其中的实测数据仅适用于当时版本。
 
 ## 集成来源

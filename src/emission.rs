@@ -67,16 +67,24 @@ pub(super) fn default_input(port: &str) -> Option<Op> {
 
 pub(super) fn check_inputs(doc: &Document, node: &Node) -> Result<(), String> {
     let source = |id: &str, port: &str| {
-        doc.connections.iter().find(|w| w.to.node == id && w.to.port == port)
+        doc.connections
+            .iter()
+            .find(|w| w.to.node == id && w.to.port == port)
             .and_then(|w| doc.nodes.iter().find(|n| n.id == w.from.node))
             .ok_or_else(|| format!("MissingInput at {id}.{port}"))
     };
     let layout = source(&node.id, "layout")?;
     if !matches!(layout.operation, Op::InstanceCurve {}) {
-        return Err(format!("UnsupportedLayout at {}.layout: expected instance_curve", node.id));
+        return Err(format!(
+            "UnsupportedLayout at {}.layout: expected instance_curve",
+            node.id
+        ));
     }
     if !matches!(source(&node.id, "shape")?.operation, Op::ShapeArrow {}) {
-        return Err(format!("UnsupportedShape at {}.shape: expected shape_arrow", node.id));
+        return Err(format!(
+            "UnsupportedShape at {}.shape: expected shape_arrow",
+            node.id
+        ));
     }
     // Don't let the ordinary monitor's disconnected defaults invent a birth history.
     for port in ["copies", "offset"] {
@@ -92,32 +100,37 @@ fn scalars(program: &Program, end: usize, frame: u32) -> Vec<Option<f32>> {
     let mut values: Vec<Option<f32>> = Vec::with_capacity(end);
     for step in &program.steps[..end] {
         let arg = |i: usize| values[step.args[i].0];
-        let eval = || Some(match step.operation {
-            Op::Float { value } => value,
-            Op::Time {} => frame as f32 / RATE as f32,
-            Op::Math { value_type: Type::Float, operation } => {
-                let a = arg(0)?;
-                let result = match operation {
-                    Add => a + arg(1)?,
-                    Subtract => a - arg(1)?,
-                    Multiply => a * arg(1)?,
-                    Divide => {
-                        let b = arg(1)?;
-                        if b.abs() > 1e-6 { a / b } else { 0. }
-                    }
-                    Min => a.min(arg(1)?),
-                    Max => a.max(arg(1)?),
-                    Floor => a.floor(),
-                    Clamp => {
-                        let (b, c) = (arg(1)?, arg(2)?);
-                        a.clamp(b.min(c), b.max(c))
-                    }
-                    _ => return None,
-                };
-                result.clamp(-1e12, 1e12)
-            }
-            _ => return None,
-        });
+        let eval = || {
+            Some(match step.operation {
+                Op::Float { value } => value,
+                Op::Time {} => frame as f32 / RATE as f32,
+                Op::Math {
+                    value_type: Type::Float,
+                    operation,
+                } => {
+                    let a = arg(0)?;
+                    let result = match operation {
+                        Add => a + arg(1)?,
+                        Subtract => a - arg(1)?,
+                        Multiply => a * arg(1)?,
+                        Divide => {
+                            let b = arg(1)?;
+                            if b.abs() > 1e-6 { a / b } else { 0. }
+                        }
+                        Min => a.min(arg(1)?),
+                        Max => a.max(arg(1)?),
+                        Floor => a.floor(),
+                        Clamp => {
+                            let (b, c) = (arg(1)?, arg(2)?);
+                            a.clamp(b.min(c), b.max(c))
+                        }
+                        _ => return None,
+                    };
+                    result.clamp(-1e12, 1e12)
+                }
+                _ => return None,
+            })
+        };
         let value = eval();
         values.push(value);
     }
@@ -133,9 +146,18 @@ fn spatial_field(program: &Program, root: usize) -> bool {
         }
         let step = &program.steps[i];
         match step.operation {
-            Op::AsField {} | Op::Position {} | Op::Uv {} | Op::Resolution {}
-            | Op::Float { .. } | Op::Vec2 { .. } | Op::SplitVec2 {} | Op::CombineVec2 {}
-            | Op::Splat { value_type: Type::Vec2 } | Op::Math { .. } => {}
+            Op::AsField {}
+            | Op::Position {}
+            | Op::Uv {}
+            | Op::Resolution {}
+            | Op::Float { .. }
+            | Op::Vec2 { .. }
+            | Op::SplitVec2 {}
+            | Op::CombineVec2 {}
+            | Op::Splat {
+                value_type: Type::Vec2,
+            }
+            | Op::Math { .. } => {}
             _ => return false,
         }
         for &(j, _) in &step.args {
@@ -156,7 +178,10 @@ pub(super) fn schedule(program: &Program, index: usize, id: &str) -> Result<Emis
     let integer = |row: usize, min: u32, max: u32| {
         let value = number(row)?;
         if value.fract() != 0. || value < min as f32 || value > max as f32 {
-            return Err(format!("InvalidValue at {id}.{}: integer {min}..{max}", ports[row].0));
+            return Err(format!(
+                "InvalidValue at {id}.{}: integer {min}..{max}",
+                ports[row].0
+            ));
         }
         Ok(value as u32)
     };
@@ -165,12 +190,17 @@ pub(super) fn schedule(program: &Program, index: usize, id: &str) -> Result<Emis
     let stop = integer(5, 0, 1_000_000)?;
     let life = integer(6, 1, 1_000_000)?;
     let capacity = integer(7, 1, 16)?;
-    let Op::Vec2 { value: acceleration } = input(10).operation else {
+    let Op::Vec2 {
+        value: acceleration,
+    } = input(10).operation
+    else {
         return Err(format!("StaticInputRequired at {id}.acceleration"));
     };
     integer(11, RATE, RATE)?;
     if !spatial_field(program, step.args[2].0) {
-        return Err(format!("MissingHistory at {id}.birth_field frame={first}: static spatial field required"));
+        return Err(format!(
+            "MissingHistory at {id}.birth_field frame={first}: static spatial field required"
+        ));
     }
     let mut result = Emission {
         node: id.into(),
@@ -191,10 +221,16 @@ pub(super) fn schedule(program: &Program, index: usize, id: &str) -> Result<Emis
         let mut route = [0.; 6];
         for (row, &(source, _)) in path.args.iter().enumerate() {
             route[row] = values[source].ok_or_else(|| {
-                format!("MissingHistory at {id}.layout.{} frame={frame}", names[row].0)
+                format!(
+                    "MissingHistory at {id}.layout.{} frame={frame}",
+                    names[row].0
+                )
             })?;
             if route[row].abs() > 1e7 {
-                return Err(format!("InvalidValue at {id}.layout.{} frame={frame}", names[row].0));
+                return Err(format!(
+                    "InvalidValue at {id}.layout.{} frame={frame}",
+                    names[row].0
+                ));
             }
         }
         let [copies, offset, speed, radius_scale, height, delay_frames] = route;
@@ -202,16 +238,29 @@ pub(super) fn schedule(program: &Program, index: usize, id: &str) -> Result<Emis
         for ordinal in 0..count {
             let pid = result.births.len() as u32;
             let Some(slot) = slots.iter().position(|&(free, _)| free <= frame) else {
-                return Err(format!("CapacityExceeded at {id}.capacity frame={frame} pid={pid} limit={capacity}"));
+                return Err(format!(
+                    "CapacityExceeded at {id}.capacity frame={frame} pid={pid} limit={capacity}"
+                ));
             };
             if result.births.len() >= MAX_BIRTHS {
-                return Err(format!("BirthLimit at {id} frame={frame} pid={pid} limit={MAX_BIRTHS}"));
+                return Err(format!(
+                    "BirthLimit at {id} frame={frame} pid={pid} limit={MAX_BIRTHS}"
+                ));
             }
             let generation = slots[slot].1;
             slots[slot] = (frame + life + 1, generation + 1);
             result.births.push(Birth {
-                frame, ordinal, pid, slot: slot as u32, generation, count, offset, speed,
-                radius_scale: radius_scale.max(0.), height, delay_frames,
+                frame,
+                ordinal,
+                pid,
+                slot: slot as u32,
+                generation,
+                count,
+                offset,
+                speed,
+                radius_scale: radius_scale.max(0.),
+                height,
+                delay_frames,
             });
         }
     }
@@ -234,12 +283,26 @@ pub(super) fn open_loop(body: &mut String, end: usize, i: usize, schedule: &Emis
         body.push_str("ParticleBirth(),\n");
     }
     for b in &schedule.births {
-        writeln!(body,
+        writeln!(
+            body,
             "ParticleBirth({}u,{}u,{}u,{}u,{}u,{}u,{:?},{:?},{:?},{:?},{:?}),",
-            b.frame, b.ordinal, b.pid, b.slot, b.generation, b.count, b.offset,
-            b.speed, b.radius_scale, b.height, b.delay_frames).unwrap();
+            b.frame,
+            b.ordinal,
+            b.pid,
+            b.slot,
+            b.generation,
+            b.count,
+            b.offset,
+            b.speed,
+            b.radius_scale,
+            b.height,
+            b.delay_frames
+        )
+        .unwrap();
     }
-    writeln!(body, ");
+    writeln!(
+        body,
+        ");
 fn path_render_{end}(frame:f32,pos:vec2f)->vec4f {{
     var acc = vec4f(0.0);
     for(var j=0u; j<{count}u; j++) {{
@@ -259,5 +322,7 @@ fn path_render_{end}(frame:f32,pos:vec2f)->vec4f {{
         var heading = velocity;
         if length(heading)==0.0 && n>0.0 {{ heading = v0+a*((n-1.0)/24.0); }}
         if length(heading)>0.0 {{ item.angle = atan2(heading.y,heading.x); }}
-        item.ink.a *= 1.0-n/{life}.0;").unwrap();
+        item.ink.a *= 1.0-n/{life}.0;"
+    )
+    .unwrap();
 }

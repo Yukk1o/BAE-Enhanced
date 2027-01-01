@@ -8,7 +8,9 @@ pub(crate) fn path_source(program: &Program, mut i: usize) -> Option<usize> {
     loop {
         let step = &program.steps[i];
         match step.operation {
-            Op::InstancePath {} | Op::InstanceCurve {} | Op::ShapedCurve {}
+            Op::InstancePath {}
+            | Op::InstanceCurve {}
+            | Op::ShapedCurve {}
             | Op::ParticleEmit {} => return Some(i),
             Op::InstanceScale {}
             | Op::InstanceTint {}
@@ -58,7 +60,8 @@ pub(crate) fn path_renderer(program: &Program, body: &mut String, end: usize) {
     if let Some(schedule) = emission {
         crate::emission::open_loop(body, end, i, schedule);
     } else {
-        let (layout, item) = if shaped || matches!(program.steps[i].operation, Op::InstanceCurve {}) {
+        let (layout, item) = if shaped || matches!(program.steps[i].operation, Op::InstanceCurve {})
+        {
             ("CurveLayout", "curve_item")
         } else {
             ("PathLayout", "path_item")
@@ -93,7 +96,11 @@ pub(crate) fn path_renderer(program: &Program, body: &mut String, end: usize) {
         writeln!(body, "item = object_{op}(item,samples.s{i},samples.k{i});").unwrap();
     }
     if emission.is_some() {
-        write!(body, "let src = shape_ink(item,pos,origin_sample.shape{i});").unwrap();
+        write!(
+            body,
+            "let src = shape_ink(item,pos,origin_sample.shape{i});"
+        )
+        .unwrap();
     } else if shaped {
         write!(body, "let src = shape_ink(item,pos,samples.shape{i});").unwrap();
     } else {
