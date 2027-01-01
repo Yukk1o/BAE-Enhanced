@@ -93,6 +93,7 @@ pub enum Operation {
     InstanceRotate {},
     InstanceOpacity {},
     InstanceRender {},
+    ApplyMask {},
     Float {
         value: f32,
     },
@@ -141,6 +142,7 @@ impl Operation {
     /// Lowest file version that understands this operation and its ports.
     pub fn minimum_version(&self) -> u32 {
         match self {
+            Self::ApplyMask {} => 14,
             Self::InstanceSegment {} => 13,
             Self::ParticleEmit {} => 12,
             Self::ShapedCurve {}
@@ -295,6 +297,10 @@ impl Operation {
                 )
             }
             Self::InstanceRender {} => (objects(), color()),
+            Self::ApplyMask {} => (
+                vec![("color", Color), ("mask", Float), ("strength", Float)],
+                color(),
+            ),
             Self::Wgsl {
                 inputs,
                 outputs,

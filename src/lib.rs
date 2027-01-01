@@ -15,6 +15,7 @@ mod curve;
 pub mod emission;
 mod expression;
 mod instances;
+mod mask;
 pub mod plugin;
 mod ports;
 mod preview;
@@ -39,7 +40,8 @@ pub const PULSE_PORTS: &[u8] = include_bytes!("../examples/pulse-ports.baegraph"
 pub const PRISM_DIAL: &[u8] = include_bytes!("../examples/prism-dial.baegraph");
 pub const CAMERA_TARGET: &[u8] = include_bytes!("../examples/camera-target.baegraph");
 pub const CAMERA_GRID: &[u8] = include_bytes!("../examples/camera-grid.baegraph");
-pub const FORMAT_VERSION: u32 = 13;
+pub const FORMAT_VERSION: u32 = 14;
+pub const INSTANCE_MASK: &[u8] = include_bytes!("../examples/instance-mask.baegraph");
 pub const OPEN_SEGMENT: &[u8] = include_bytes!("../examples/open-segment.baegraph");
 pub const SEGMENT_FLIGHT: &[u8] = include_bytes!("../examples/segment-flight.baegraph");
 pub const PARTICLE_FLIGHT: &[u8] = include_bytes!("../examples/particle-flight.baegraph");
@@ -338,6 +340,9 @@ fn parse(bytes: &[u8]) -> Option<Document> {
 // and synthetic constants for unconnected mapping and WGSL inputs.
 fn build_at(doc: &Document, sink: Option<usize>) -> Result<(Program, Vec<Option<usize>>), String> {
     for node in &doc.nodes {
+        if matches!(node.operation, Operation::ApplyMask {}) {
+            mask::check_inputs(doc, node)?;
+        }
         if matches!(node.operation, Operation::ParticleEmit {}) {
             emission::check_inputs(doc, node)?;
         }
@@ -380,6 +385,9 @@ fn build_at(doc: &Document, sink: Option<usize>) -> Result<(Program, Vec<Option<
         .ok_or("invalid graph format, missing inputs, invalid connections, types or parameters")?;
     program.controls = controls::collect(doc, &program, &order)?;
     for (node, &index) in doc.nodes.iter().zip(&order) {
+        if matches!(node.operation, Operation::ApplyMask {}) {
+            mask::check_sources(&program, index.ok_or("missing mask instruction")?, &node.id)?;
+        }
         if matches!(node.operation, Operation::ParticleEmit {}) {
             let i = index.ok_or("missing emitter instruction")?;
             let schedule = emission::schedule(&program, i, &node.id)?;
@@ -620,6 +628,7 @@ fn sort(doc: &Document, sink: Option<usize>) -> Option<(Program, Vec<Option<usiz
                 }
                 let port = signatures[i].0[row].0;
                 let default = match op {
+                    Op::ApplyMask {} if port == "strength" => Op::Float { value: 1. },
                     Op::ParticleEmit {}
                     | Op::InstanceScale {}
                     | Op::InstanceTint {}

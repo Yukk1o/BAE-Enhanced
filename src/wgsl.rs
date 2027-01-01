@@ -124,6 +124,8 @@ pub(crate) fn lower(
             Op::InstanceRotate {} => format!("object_rotate({a},samples.s{i},samples.k{i})"),
             Op::InstanceOpacity {} => format!("object_opacity({a},samples.s{i},samples.k{i})"),
             Op::InstanceRender {} => format!("object_draw({a},graph_pos)"),
+            // Color wires are straight. Only graph_output premultiplies the final pixel.
+            Op::ApplyMask {} => format!("vec4f({a}.rgb,{a}.a*saturate({b}*{c}))"),
             Op::Camera {} => {
                 names.push(
                     crate::camera::OUTPUTS
