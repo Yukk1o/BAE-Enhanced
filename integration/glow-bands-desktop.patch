@@ -1,0 +1,552 @@
+diff --git a/crates/bae-gpu/src/writes.rs b/crates/bae-gpu/src/writes.rs
+--- a/crates/bae-gpu/src/writes.rs
++++ b/crates/bae-gpu/src/writes.rs
+@@ -69,6 +69,21 @@
+     pub fn waiting(&self) -> usize {
+         let own = std::thread::current().id();
+         self.0.lock().get(&own).map_or(0, |w| w.bytes)
++    }
++
++    /// End of the last occupied range on this thread's linear upload page.
++    /// A taken submission owns its writes and puts them just before its commands.
++    pub fn pending_end(&self, buffer: &wgpu::Buffer) -> u64 {
++        let own = std::thread::current().id();
++        self.0.lock().get(&own).map_or(0, |writes| {
++            writes
++                .list
++                .iter()
++                .filter(|w| w.buffer == *buffer)
++                .map(|w| w.offset + w.bytes.len() as u64)
++                .max()
++                .unwrap_or(0)
++        })
+     }
+ 
+     /// How often this thread pushed since then ([`Writes::pushed`]).
+diff --git a/crates/bae-effects/src/gpu.rs b/crates/bae-effects/src/gpu.rs
+--- a/crates/bae-effects/src/gpu.rs
++++ b/crates/bae-effects/src/gpu.rs
+@@ -133,6 +133,8 @@
+     pending: Mutex<FxHashMap<KernelKey, Option<String>>>,
+     this: Weak<Runtime>,
+     scratch: Mutex<FxHashMap<&'static str, wgpu::Buffer>>,
++    // Independent of the wrapping ring. One reusable page per encoding thread.
++    glow_pages: Mutex<Vec<(Weak<()>, wgpu::Buffer)>>,
+ }
+ 
+ impl std::fmt::Debug for Runtime {
+@@ -201,6 +203,7 @@
+             pending: Mutex::new(FxHashMap::default()),
+             this,
+             scratch: Mutex::new(FxHashMap::default()),
++            glow_pages: Mutex::default(),
+         }
+     }
+ 
+@@ -223,6 +226,33 @@
+         });
+         buffers.insert(name, buffer.clone());
+         buffer
++    }
++
++    pub fn glow_page(&self) -> Result<wgpu::Buffer, RenderError> {
++        thread_local! {
++            static OWNER: Arc<()> = Arc::new(());
++        }
++        let owner = OWNER.with(Arc::downgrade);
++        let mut pages = self.glow_pages.lock();
++        pages.retain(|(id, _)| id.strong_count() != 0);
++        if let Some((_, buffer)) = pages.iter().find(|(id, _)| id.ptr_eq(&owner)) {
++            return Ok(buffer.clone());
++        }
++        let faults = bae_gpu::Faults::begin();
++        let buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
++            label: Some("bae.effects.glow_parameters"),
++            size: bae_gpu::RING_SIZE.min(self.device.limits().max_buffer_size),
++            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
++            mapped_at_creation: true,
++        });
++        if faults.any() || faults.count() != 0 {
++            return Err(RenderError::Other(
++                "Neighborhood Glow: parameter allocation failed".into(),
++            ));
++        }
++        buffer.unmap();
++        pages.push((owner, buffer.clone()));
++        Ok(buffer)
+     }
+ 
+     /// Writes `bytes` into a ring slot; returns its dynamic offset, for bind
+@@ -492,6 +522,13 @@
+             .map(|(&(binding, kind), res)| wgpu::BindGroupEntry {
+                 binding,
+                 resource: match (kind, res) {
++                    (Binding::Uniform(size), Resource::Buffer(buffer)) => {
++                        wgpu::BindingResource::Buffer(wgpu::BufferBinding {
++                            buffer,
++                            offset: 0,
++                            size: NonZeroU64::new(u64::from(size)),
++                        })
++                    }
+                     (Binding::Uniform(size), _) => self.uniform_binding(u64::from(size)),
+                     (_, Resource::LinearSampler) => {
+                         wgpu::BindingResource::Sampler(self.linear.get_or_init(|| {
+diff --git a/crates/bae-effects/src/effects/sampled.rs b/crates/bae-effects/src/effects/sampled.rs
+--- a/crates/bae-effects/src/effects/sampled.rs
++++ b/crates/bae-effects/src/effects/sampled.rs
+@@ -24,6 +24,73 @@
+ /// `store` in sampled.wgsl.
+ pub(crate) const STORE: usize = 204;
+ 
++/// A linear range in this submission, never a modulo offset into the shared ring.
++pub(crate) struct GlowParameters {
++    buffer: wgpu::Buffer,
++    writes: std::sync::Arc<bae_gpu::LaterWrites>,
++    next: u64,
++    end: u64,
++    stride: u64,
++}
++
++impl GlowParameters {
++    pub(crate) fn for_bands(target: &dyn EffectTarget, bands: u32) -> Result<Self, RenderError> {
++        let rt = gpu::runtime(target.gpu());
++        let limits = rt.device.limits();
++        let align = u64::from(limits.min_uniform_buffer_offset_alignment).max(16);
++        let stride = u64::from(BYTES).div_ceil(align) * align;
++        let buffer = rt.glow_page()?;
++        let writes = target.gpu().later_writes().clone();
++        let next = writes.pending_end(&buffer).div_ceil(align) * align;
++        let end = (4 * u64::from(bands))
++            .checked_mul(stride)
++            .and_then(|bytes| next.checked_add(bytes));
++        let Some(end) = end.filter(|&n| {
++            u64::from(BYTES) <= u64::from(limits.max_uniform_buffer_binding_size)
++                && n <= buffer.size()
++                && n <= u64::from(u32::MAX)
++        }) else {
++            return Err(RenderError::Other(format!(
++                "Neighborhood Glow: parameter page full or unsupported, prior={next}, bands={bands}, stride={stride}, capacity={}",
++                buffer.size()
++            )));
++        };
++        tracing::debug!(
++            bands,
++            align,
++            stride,
++            prior = next,
++            end,
++            all_pending = writes.waiting(),
++            capacity = buffer.size(),
++            "Neighborhood Glow parameters"
++        );
++        Ok(Self {
++            buffer,
++            writes,
++            next,
++            end,
++            stride,
++        })
++    }
++
++    fn push(&mut self, mut u: UniformWriter) -> Result<u32, RenderError> {
++        let at = self.next;
++        if u.bytes.len() != BYTES as usize
++            || at >= self.end
++            || self.writes.pending_end(&self.buffer) != at
++        {
++            return Err(RenderError::Other(
++                "Neighborhood Glow: parameter range changed".into(),
++            ));
++        }
++        u.bytes.resize(self.stride as usize, 0);
++        self.writes.push(&self.buffer, at, &u.bytes);
++        self.next += self.stride;
++        Ok(at as u32)
++    }
++}
++
+ pub(crate) struct Shader {
+     pub label: &'static str,
+     /// The WGSL in parts, joined when the kernel is first built: shared files
+@@ -123,7 +190,7 @@
+         aux: [Option<&GpuImage>; N],
+         stage: [u32; 2],
+         body: Option<std::sync::Arc<str>>,
+-        reserved: Option<GpuImage>,
++        reserved: Option<(GpuImage, &mut GlowParameters)>,
+         extra: impl FnOnce(&mut UniformWriter, usize),
+     ) -> Result<GpuImage, RenderError> {
+         const { assert!(N <= 4) };
+@@ -132,7 +199,7 @@
+             &rt,
+             reserved
+                 .as_ref()
+-                .map_or_else(|| target.format(), |out| out.texture.format()),
++                .map_or_else(|| target.format(), |(out, _)| out.texture.format()),
+             self.label,
+             self.source,
+             entry,
+@@ -151,9 +218,12 @@
+             true => layer,
+             false => image_grid::extent(v.p, goes_by(v.def)),
+         };
+-        let out = match reserved {
+-            Some(out) => out,
+-            None => drawn::output(target, &kernel, image_grid::pixel_rect(roi, grid), grid)?,
++        let (out, page) = match reserved {
++            Some((out, page)) => (out, Some(page)),
++            None => (
++                drawn::output(target, &kernel, image_grid::pixel_rect(roi, grid), grid)?,
++                None,
++            ),
+         };
+         let mut u = UniformWriter::with_size(BYTES as usize);
+         let mut presence = 0;
+@@ -203,9 +273,14 @@
+         }
+         lights::write(v.p.scene, &mut u, HEADER);
+         extra(&mut u, HEADER);
+-        let offset = gpu::push_uniform(&rt, &u);
++        let (uniform, offset) = if let Some(page) = page {
++            let offset = page.push(u)?;
++            (Resource::Buffer(&page.buffer), offset)
++        } else {
++            (Resource::Uniform, gpu::push_uniform(&rt, &u))
++        };
+         let resources = [
+-            Resource::Uniform,
++            uniform,
+             Resource::View(&input.view),
+             Resource::View(&maps[0].view),
+             Resource::View(&maps[1].view),
+diff --git a/crates/bae-effects/src/categories/generate/image_graph.rs b/crates/bae-effects/src/categories/generate/image_graph.rs
+--- a/crates/bae-effects/src/categories/generate/image_graph.rs
++++ b/crates/bae-effects/src/categories/generate/image_graph.rs
+@@ -47,8 +47,15 @@
+ 
+ impl Prepared {
+     fn new(bytes: &[u8]) -> Option<Self> {
++        let mut code = Compiled::new(bytes)?;
++        if code.glow.as_ref().is_some_and(|g| g.gain > 0.) {
++            // The generated body is also the kernel cache key. Include the
++            // full-output entry only in the positive-gain specialization.
++            let body = code.body.as_deref()?;
++            code.body = Some(Arc::from(format!("{body}\n{}", neighborhood::OUTPUT)));
++        }
+         Some(Self {
+-            code: Compiled::new(bytes)?,
++            code,
+             samples: OnceLock::new(),
+         })
+     }
+@@ -222,7 +229,7 @@
+             }
+             if roi != p.layer_bounds {
+                 return Err(RenderError::Other(
+-                    "Neighborhood Glow requires the whole layer; partial ROI and bands unavailable"
++                    "Neighborhood Glow requires the whole layer; external partial ROI unsupported"
+                         .into(),
+                 ));
+             }
+diff --git a/crates/bae-effects/src/categories/generate/image_graph/neighborhood.rs b/crates/bae-effects/src/categories/generate/image_graph/neighborhood.rs
+--- a/crates/bae-effects/src/categories/generate/image_graph/neighborhood.rs
++++ b/crates/bae-effects/src/categories/generate/image_graph/neighborhood.rs
+@@ -1,7 +1,90 @@
+-//! One full-frame lease set, one output returned to the render graph.
++//! A full output and three leases reused in command order, one strip at a time.
+ use super::*;
+-use bae_model::effect::image_graph::glow::{Glow, check_budget, extents};
++use crate::effects::sampled::GlowParameters;
++use bae_model::effect::image_graph::glow::{Glow, band_rows, check_budget, extents, footprint};
+ use wgpu::TextureFormat::{R32Float, Rgba16Float, Rgba32Float};
++
++// Other sampled passes always store at id.xy. Only this pass writes a strip
++// of a larger image. Its input textures still start at their own local zero.
++pub(super) const OUTPUT: &str = r#"
++@compute @workgroup_size(8,8)
++fn glow_output(@builtin(global_invocation_id) id:vec3u) {
++    let xy = u.roi.xy + vec2i(id.xy);
++    if any(xy >= u.roi.zw) { return; }
++    let c = evaluate(vec2f(xy) + 0.5);
++    textureStore(out_tex, xy - u.layer.xy, fx_stored(c, max(u.store, 1u)));
++}
++"#;
++
++fn lease(
++    target: &mut dyn EffectTarget,
++    rect: IRect,
++    kind: wgpu::TextureFormat,
++) -> Result<GpuImage, RenderError> {
++    let image = target.allocate_format(rect, 1., kind)?;
++    let [w, h] = image.texture_size();
++    let [x, y] = rect.size();
++    let required = wgpu::TextureUsages::STORAGE_BINDING | wgpu::TextureUsages::TEXTURE_BINDING;
++    if image.texture.format() != kind
++        || !image.texture.usage().contains(required)
++        || image.origin != [0, 0]
++        || image.rect != rect
++        || image.pixel_scale != 1.
++        || w < x
++        || h < y
++    {
++        return Err(RenderError::Other(format!(
++            "Neighborhood Glow: invalid {kind:?} lease for {rect:?}, physical={w}x{h}"
++        )));
++    }
++    Ok(image)
++}
++
++fn regions(layer: IRect, start: u32, rows: u32) -> (IRect, IRect) {
++    // The layer plus both border rows was checked before allocation.
++    let top = layer.y0 + start as i32;
++    let bottom = top + rows as i32;
++    (
++        IRect::new(layer.x0, top, layer.x1, bottom),
++        IRect::new(layer.x0, top - 1, layer.x1, bottom + 1),
++    )
++}
++
++fn scratch(
++    target: &mut dyn EffectTarget,
++    output: &GpuImage,
++    rows: u32,
++    color_bytes: u32,
++) -> Result<Option<[GpuImage; 3]>, RenderError> {
++    let [width, height] = output.rect.size();
++    let (valid, padded) = regions(output.rect, 0, rows);
++    let mut sizes = extents(width, rows, height).map_err(RenderError::Other)?;
++    sizes[3] = output.texture_size();
++    let mut images = Vec::with_capacity(3);
++    for (slot, (rect, kind)) in [
++        (padded, output.texture.format()),
++        (padded, R32Float),
++        (valid, R32Float),
++    ]
++    .into_iter()
++    .enumerate()
++    {
++        let image = lease(target, rect, kind)?;
++        sizes[slot] = image.texture_size();
++        // Charge the actual bucket and at least the requested remaining ones.
++        // Drop this attempt before asking the pool for a smaller footprint.
++        if let Err(reason) = check_budget(sizes, color_bytes) {
++            if rows <= 62 {
++                return Err(RenderError::Other(reason));
++            }
++            return Ok(None);
++        }
++        images.push(image);
++    }
++    Ok(Some(images.try_into().map_err(|_| {
++        RenderError::Other("Neighborhood Glow: incomplete scratch leases".into())
++    })?))
++}
+ 
+ #[allow(clippy::too_many_arguments)]
+ pub(super) fn render(
+@@ -24,89 +107,124 @@
+             )));
+         }
+     };
+-    let [w, h] = roi.size();
+-    let mut sizes = extents(w, h, h).map_err(RenderError::Other)?;
+-    check_budget(sizes, color_bytes).map_err(RenderError::Other)?;
+-    let overflow = || RenderError::Other("Neighborhood Glow: padded bounds overflow".into());
+-    let padded = IRect::new(
+-        roi.x0,
+-        roi.y0.checked_sub(1).ok_or_else(overflow)?,
+-        roi.x1,
+-        roi.y1.checked_add(1).ok_or_else(overflow)?,
++    // Pixel centers (including the two outside rows) must remain exact in f32.
++    if image_grid::rect4(roi)
++        .iter()
++        .any(|v| v.unsigned_abs() >= 1 << 23)
++    {
++        return Err(RenderError::Other(
++            "Neighborhood Glow: imprecise pixel centers".into(),
++        ));
++    }
++    let size = roi.size();
++    let [w, h] = size;
++    let limits = target.gpu().device().limits();
++    let side = limits.max_texture_dimension_2d;
++    band_rows(size, size, color_bytes, side).map_err(RenderError::Other)?;
++    let output = lease(target, roi, format)?;
++    let mut rows =
++        band_rows(size, output.texture_size(), color_bytes, side).map_err(RenderError::Other)?;
++    let [l1, t1, t2] = loop {
++        if let Some(images) = scratch(target, &output, rows, color_bytes)? {
++            break images;
++        }
++        // At 62 rows even the padded leases fit in one 64-row bucket.
++        rows = (rows / 2).max(62);
++    };
++    let live = [input, &output, &l1, &t1, &t2];
++    if live
++        .iter()
++        .enumerate()
++        .any(|(i, a)| live[..i].iter().any(|b| a.texture == b.texture))
++    {
++        return Err(RenderError::Other(
++            "Neighborhood Glow: aliased textures".into(),
++        ));
++    }
++    if w.max(rows + 2).div_ceil(8) > limits.max_compute_workgroups_per_dimension {
++        return Err(RenderError::Other(
++            "Neighborhood Glow: dispatch exceeds device limits".into(),
++        ));
++    }
++    let mut page = GlowParameters::for_bands(target, h.div_ceil(rows))?;
++    let physical = [&l1, &t1, &t2, &output].map(GpuImage::texture_size);
++    let bytes = footprint(physical, color_bytes).map_err(RenderError::Other)?;
++    tracing::debug!(
++        ?roi,
++        ?format,
++        ?physical,
++        bytes,
++        rows,
++        "Neighborhood Glow leases"
+     );
+-
+-    // The interactive pool can lend a larger bucket. Charge its physical size
+-    // immediately, still reserving the minimum cost of all remaining leases.
+-    let mut reserve = |slot: usize, rect: IRect, kind: wgpu::TextureFormat| {
+-        let image = target.allocate_format(rect, 1., kind)?;
+-        if image.texture.format() != kind || image.texel_size() != sizes[slot] {
+-            return Err(RenderError::Other(format!(
+-                "Neighborhood Glow: unexpected texture for pass {slot}"
+-            )));
+-        }
+-        sizes[slot] = image.texture_size();
+-        check_budget(sizes, color_bytes).map_err(RenderError::Other)?;
+-        Ok(image)
+-    };
+-    let l1 = reserve(0, padded, format)?;
+-    let t1 = reserve(1, padded, R32Float)?;
+-    let t2 = reserve(2, roi, R32Float)?;
+-    let output = reserve(3, roi, format)?;
++    let filter: Arc<str> = Arc::from(include_str!("glow_filter.wgsl"));
+     let edge = u32::from(glow.replicate);
+-    let linear = PROGRAM.dispatch_into(
+-        "main",
+-        target,
+-        params,
+-        padded,
+-        input,
+-        [],
+-        [mode, edge],
+-        Some(glow.materialize.clone()),
+-        Some(l1),
+-        |u, at| {
+-            write(u, at);
+-            u.u32(STORE, 1);
+-        },
+-    )?;
+-    let filter: Arc<str> = Arc::from(include_str!("glow_filter.wgsl"));
+     let settings = |u: &mut gpu::UniformWriter, at| {
+-        // fx_stored(..., 1) leaves energy unquantized, including HDR values.
+         u.u32(STORE, 1).f32(at, glow.threshold);
+     };
+-    let horizontal = PROGRAM.dispatch_into(
+-        "main",
+-        target,
+-        params,
+-        padded,
+-        &linear,
+-        [],
+-        [0, edge],
+-        Some(filter.clone()),
+-        Some(t1),
+-        settings,
+-    )?;
+-    let vertical = PROGRAM.dispatch_into(
+-        "main",
+-        target,
+-        params,
+-        roi,
+-        &horizontal,
+-        [],
+-        [1, edge],
+-        Some(filter),
+-        Some(t2),
+-        settings,
+-    )?;
+-    PROGRAM.dispatch_into(
+-        "main",
+-        target,
+-        params,
+-        roi,
+-        input,
+-        [Some(&vertical), Some(&linear)],
+-        [mode, 0],
+-        compiled.body.clone(),
+-        Some(output),
+-        write,
+-    )
+-}
++    let local = |image: &GpuImage, rect| {
++        let mut view = image.clone();
++        view.rect = rect;
++        view
++    };
++    let mut start = 0;
++    while start < h {
++        let count = rows.min(h - start);
++        let (valid, padded) = regions(roi, start, count);
++        tracing::trace!(start, count, ?valid, ?padded, "Neighborhood Glow strip");
++        let linear = PROGRAM.dispatch_into(
++            "main",
++            target,
++            params,
++            padded,
++            input,
++            [],
++            [mode, edge],
++            Some(glow.materialize.clone()),
++            Some((local(&l1, padded), &mut page)),
++            |u, at| {
++                write(u, at);
++                u.u32(STORE, 1);
++            },
++        )?;
++        let horizontal = PROGRAM.dispatch_into(
++            "main",
++            target,
++            params,
++            padded,
++            &linear,
++            [],
++            [0, edge],
++            Some(filter.clone()),
++            Some((local(&t1, padded), &mut page)),
++            settings,
++        )?;
++        let vertical = PROGRAM.dispatch_into(
++            "main",
++            target,
++            params,
++            valid,
++            &horizontal,
++            [],
++            [1, edge],
++            Some(filter.clone()),
++            Some((local(&t2, valid), &mut page)),
++            settings,
++        )?;
++        // Consume both scratch results before the next strip writes either.
++        PROGRAM.dispatch_into(
++            "glow_output",
++            target,
++            params,
++            valid,
++            input,
++            [Some(&vertical), Some(&linear)],
++            [mode, 0],
++            compiled.body.clone(),
++            Some((output.clone(), &mut page)),
++            &write,
++        )?;
++        start += count;
++    }
++    Ok(output)
++}
