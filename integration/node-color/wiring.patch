@@ -1,0 +1,473 @@
+diff --git a/crates/bae-ui-motion/src/node_graph/canvas.rs b/crates/bae-ui-motion/src/node_graph/canvas.rs
+--- a/crates/bae-ui-motion/src/node_graph/canvas.rs
++++ b/crates/bae-ui-motion/src/node_graph/canvas.rs
+@@ -149,6 +149,11 @@
+             }
+             if card.folded {
+                 return Hit::Node(i);
++            }
++            if graph.editable() && z >= 0.55 && graph.nodes[i].operation.kind == "color"
++                && color_edit::solid_rect(card, z).contains(pos)
++            {
++                return Hit::Control(i);
+             }
+             if graph.nodes[i].operation.kind == "color_output"
+                 && let Some(g) = graph
+@@ -710,10 +715,11 @@
+         }
+         let mut changed = None;
+         let mut inline_edit = None;
++        let mut pick_color = None;
+         let mut publication = self
+             .graph
+             .plan
+-            .map(|plan| gradient::Publication { plan, change: None });
++            .map(|plan| gradient::Publication { plan, change: None, pick: None });
+         for (i, (node, &card)) in self.graph.nodes.iter().zip(&cards).enumerate() {
+             let rect = card.rect;
+             if frame.hidden.contains(&i) || !area.intersects(rect) {
+@@ -771,12 +777,15 @@
+             {
+                 let loc = card.socket(0, false, z) + vec2(13. * z, 0.);
+                 if ty == PortType::Color {
+-                    let [r, g, b, a] = v.map(|c| (c * 255.).round() as u8);
+-                    painter.rect_filled(
+-                        Rect::from_center_size(loc + vec2(28. * z, 0.), vec2(56., 13.) * z),
+-                        1.,
+-                        Color32::from_rgba_unmultiplied(r, g, b, a),
+-                    );
++                    let chip = color_edit::solid_rect(card, z);
++                    color_edit::paint_chip(&painter, chip, v);
++                    if hovered == Hit::Control(i) && self.drag.is_none() {
++                        canvas.clone().on_hover_cursor(egui::CursorIcon::PointingHand)
++                            .on_hover_text(color_edit::hint("Color", v));
++                        if canvas.clicked() {
++                            pick_color = Some((i, color_edit::Target::Solid(i), v, chip));
++                        }
++                    }
+                 } else {
+                     let count = match ty {
+                         PortType::Float => 1,
+@@ -833,12 +842,15 @@
+                         continue;
+                     };
+                     let next = gradient::controls(&mut controls, rect, z, g, publish);
++                    if let Some((control, rgba, rect)) = publish.pick.take() {
++                        pick_color = Some((i, color_edit::Target::Ramp(control), rgba, rect));
++                    }
+                     if next != g {
+                         changed = Some((i, g, next));
+                     }
+                 }
+                 ("color_output", Some(g)) if !self.monitor.live() || preview_override.is_some() => {
+-                    let g = preview_override.unwrap_or(g);
++                    let g = preview_override.or_else(|| self.preview_gradient()).unwrap_or(g);
+                     let area = self.monitor.gradient_area(rect, z);
+                     self.preview
+                         .paint(&painter, area, g, plan.is_some_and(|p| p.invert));
+@@ -944,6 +956,7 @@
+                             field.contains(pos)
+                                 && cards[i + 1..].iter().any(|c| c.rect.contains(pos))
+                         });
++                        let mut pick = None;
+                         if let Some(value) = wgsl::inline(
+                             ui,
+                             field,
+@@ -951,8 +964,12 @@
+                             row,
+                             self.wgsl.as_ref(),
+                             covered || self.drag.is_some(),
++                            &mut pick,
+                         ) {
+                             inline_edit = Some((i, row, value));
++                        }
++                        if let Some((key, rgba, rect)) = pick {
++                            pick_color = Some((i, color_edit::Target::Input(i, key), rgba, rect));
+                         }
+                     }
+                     let mut tint = frame
+@@ -1161,6 +1178,10 @@
+             painter.galley(badge.min + vec2(9.0, 4.0), text, color::TEXT_STRONG);
+         }
+         // Finish painting the old layout before changing both topology and bounds.
++        if let Some((i, target, rgba, rect)) = pick_color {
++            self.choose(i, false);
++            self.open_color(ui, target, rgba, rect);
++        }
+         if let Some((i, edge)) = commit_splice {
+             self.splice(i, edge);
+         }
+diff --git a/crates/bae-ui-motion/src/node_graph/chrome.rs b/crates/bae-ui-motion/src/node_graph/chrome.rs
+--- a/crates/bae-ui-motion/src/node_graph/chrome.rs
++++ b/crates/bae-ui-motion/src/node_graph/chrome.rs
+@@ -339,8 +339,9 @@
+             side.set_clip_rect(ui.clip_rect().intersect(props));
+             let selected = self.selected.last().copied();
+             side.scope(|ui| {
++                let (graph, wgsl) = color_edit::preview(&self.color_edit, &self.graph, &self.wgsl);
+                 self.monitor
+-                    .show(ui, cx, &self.graph, selected, self.wgsl.as_ref());
++                    .show(ui, cx, graph, selected, wgsl);
+             });
+             if let Some(i) = self.selected_wgsl() {
+                 self.wgsl_properties(&mut side, i);
+@@ -350,8 +351,8 @@
+                     .show(&mut side, |ui| self.properties(ui));
+             }
+         }
+-        self.monitor
+-            .thumbnail(ui, cx, &self.graph, self.wgsl.as_ref());
++        let (graph, wgsl) = color_edit::preview(&self.color_edit, &self.graph, &self.wgsl);
++        self.monitor.thumbnail(ui, cx, graph, wgsl);
+         if area.is_positive() {
+             let mut canvas = ui.new_child(
+                 UiBuilder::new()
+@@ -973,8 +974,12 @@
+                 PortType::Vec2 => &["X", "Y"],
+                 PortType::Vec3 => &["X", "Y", "Z"],
+                 PortType::Color => {
+-                    gradient::swatch(ui, "Color", &mut values);
+-                    &["R", "G", "B", "A"]
++                    let size = vec2(ui.available_width(), 22.);
++                    let chip = color_edit::chip(ui, "Color", values, size);
++                    if chip.clicked() {
++                        self.open_color(ui, color_edit::Target::Solid(i), values, chip.rect);
++                    }
++                    return;
+                 }
+                 PortType::Mat4 | PortType::Image | PortType::Field | PortType::Instances | PortType::Shape => return,
+             };
+@@ -1012,9 +1017,9 @@
+             return;
+         };
+         let before = g;
+-        let mut publication = gradient::Publication { plan, change: None };
++        let mut publication = gradient::Publication { plan, change: None, pick: None };
+         let (strip, _) = ui.allocate_exact_size(vec2(ui.available_width(), 20.0), Sense::hover());
+-        paint::ramp(ui.painter(), strip, g);
++        paint::ramp(ui.painter(), strip, self.preview_gradient().unwrap_or(g));
+         let (modes, _) = ui.allocate_exact_size(vec2(ui.available_width(), 22.0), Sense::hover());
+         gradient::modes(ui, modes, 1.0, &mut g.mode);
+         ui.separator();
+@@ -1036,8 +1041,14 @@
+                 Control::End,
+             ),
+         ] {
+-            ui.horizontal(|ui| {
+-                publication.menu(&gradient::swatch(ui, tip, rgba), color_id);
++            ui.label(tr(tip));
++            let size = vec2(ui.available_width(), 22.);
++            let chip = color_edit::chip(ui, tip, *rgba, size);
++            publication.menu(&chip, color_id);
++            if chip.clicked() {
++                self.open_color(ui, color_edit::Target::Ramp(color_id), *rgba, chip.rect);
++            }
++            ui.horizontal_wrapped(|ui| {
+                 let label = ui.add_sized(
+                     [55.0, 20.0],
+                     egui::Label::new(tr(title)).sense(Sense::click()),
+diff --git a/crates/bae-ui-motion/src/node_graph/effect_nodes.rs b/crates/bae-ui-motion/src/node_graph/effect_nodes.rs
+--- a/crates/bae-ui-motion/src/node_graph/effect_nodes.rs
++++ b/crates/bae-ui-motion/src/node_graph/effect_nodes.rs
+@@ -704,6 +704,7 @@
+             .is_some_and(|s| s == &self.graph.source)
+             && self.wgsl.is_none();
+         if changed {
++            self.color_edit = None;
+             self.effects.picker = None;
+             self.effects.group = None;
+             self.effects.sequence = None;
+@@ -721,6 +722,9 @@
+             }
+         }
+         let target = self.effects.scene.state.image.clone();
++        if target != previous || self.effects.active.as_ref().is_some_and(|p| !cx.stage.has_prim(p)) {
++            self.color_edit = None;
++        }
+         let tracked = self.effects.follow.take();
+         let pending = tracked.is_some();
+         let initial = self.automatic_draft();
+diff --git a/crates/bae-ui-motion/src/node_graph/gradient.rs b/crates/bae-ui-motion/src/node_graph/gradient.rs
+--- a/crates/bae-ui-motion/src/node_graph/gradient.rs
++++ b/crates/bae-ui-motion/src/node_graph/gradient.rs
+@@ -84,12 +84,13 @@
+ pub(super) struct Publication {
+     pub plan: image_graph::Plan,
+     pub change: Option<(Control, bool)>,
++    pub pick: Option<(Control, [f32; 4], Rect)>,
+ }
+ 
+ impl Publication {
+     pub fn menu(&mut self, response: &egui::Response, control: Control) {
+         let on = self.plan.published(control);
+-        // The left-click color picker already owns egui's default popup id.
++        // Right click still controls publication independently of the color draft.
+         egui::Popup::context_menu(response)
+             .id(response.id.with("publish_parameter"))
+             .show(|ui| {
+@@ -106,17 +107,6 @@
+                 });
+             });
+     }
+-}
+-
+-pub(super) fn swatch(ui: &mut Ui, tip: &str, rgba: &mut [f32; 4]) -> egui::Response {
+-    let mut color = rgba.map(|c| (c * 255.0).round() as u8);
+-    let response = ui
+-        .color_edit_button_srgba_unmultiplied(&mut color)
+-        .on_hover_text(tr(tip));
+-    if response.changed() {
+-        *rgba = color.map(|c| f32::from(c) / 255.0);
+-    }
+-    response
+ }
+ 
+ pub(super) fn modes(ui: &Ui, rect: Rect, z: f32, mode: &mut Mode) {
+@@ -174,7 +164,10 @@
+                 .max_rect(Rect::from_min_size(pos, size)),
+         );
+         button.spacing_mut().interact_size = size;
+-        let response = swatch(&mut button, tip, rgba);
++        let response = color_edit::chip(&mut button, tip, *rgba, size);
++        if response.clicked() {
++            publication.pick = Some((control, *rgba, response.rect));
++        }
+         publication.menu(&response, control);
+         if publication.plan.published(control) {
+             ui.painter().hline(
+diff --git a/crates/bae-ui-motion/src/node_graph.rs b/crates/bae-ui-motion/src/node_graph.rs
+--- a/crates/bae-ui-motion/src/node_graph.rs
++++ b/crates/bae-ui-motion/src/node_graph.rs
+@@ -16,6 +16,7 @@
+ 
+ mod canvas;
+ mod chrome;
++mod color_edit;
+ mod effect_nodes;
+ pub(crate) use effect_nodes::effect_action;
+ mod gradient;
+@@ -26,6 +27,9 @@
+ mod wgsl;
+ 
+ const ZH: &[(&str, &str)] = &[
++    ("Original color", "原色"),
++    ("Current color", "当前颜色"),
++    ("Invalid color or binding", "颜色值或绑定无效"),
+     ("Preview and node settings", "预览与节点设置"),
+     ("Graph preview", "预览"),
+     ("Prism Dial", "棱镜旋钮"),
+@@ -432,6 +436,7 @@
+ }
+ 
+ struct GraphPanel {
++    color_edit: Option<color_edit::Session>,
+     effects: effect_nodes::Editor,
+     graph: Graph,
+     view: Option<View>,
+@@ -687,6 +692,7 @@
+ impl GraphPanel {
+     fn new(graph: Graph) -> Self {
+         Self {
++            color_edit: None,
+             effects: Default::default(),
+             draft: gradient::Draft::from_graph(&graph),
+             graph,
+@@ -709,6 +715,7 @@
+     }
+ 
+     fn edit(&mut self, result: Result<Graph, GraphError>) {
++        self.color_edit = None;
+         self.drag = None;
+         self.palette.place = None;
+         match result {
+@@ -732,6 +739,7 @@
+     }
+ 
+     fn history(&mut self, redo: bool) {
++        self.color_edit = None;
+         self.wgsl = None;
+         if redo {
+             if let Some(next) = self.redo.pop() {
+@@ -908,7 +916,7 @@
+ 
+ impl Panel for GraphPanel {
+     fn on_action(&mut self, action: &bae_ui::Invocation, _cx: &mut PanelContext<'_>) -> bool {
+-        if self.effects.busy() {
++        if self.color_edit.is_some() || self.effects.busy() {
+             return false;
+         }
+         self.mixed_action(&action.id, _cx) || self.graph_action(&action.id)
+@@ -921,6 +929,9 @@
+             (s.edit_image_graph.take(), s.edit_effect_node.take())
+         };
+         self.sync_canvas(cx);
++        if image.is_some() || effect.is_some() {
++            self.color_edit = None;
++        }
+         if let Some(path) = image {
+             self.load_effect(&path, cx);
+             self.inspector = self.graph.editable();
+@@ -928,8 +939,10 @@
+             self.select_effect(cx, &path);
+         }
+         if self.picker(ui, cx) {
++            self.color_edit = None;
+             return;
+         }
++        self.color_dialog(ui);
+         self.layout(ui, cx);
+         self.group_dialog(ui, cx);
+         self.sequence_dialog(ui, cx);
+diff --git a/crates/bae-ui-motion/src/node_graph/paint.rs b/crates/bae-ui-motion/src/node_graph/paint.rs
+--- a/crates/bae-ui-motion/src/node_graph/paint.rs
++++ b/crates/bae-ui-motion/src/node_graph/paint.rs
+@@ -135,7 +135,7 @@
+             mesh.add_triangle(j - 1, j, j + 1);
+         }
+     }
+-    p.rect_filled(rect, 0.0, color::FIELD);
++    color_edit::checker(p, rect);
+     p.add(mesh);
+ }
+ 
+diff --git a/crates/bae-ui-motion/src/node_graph/wgsl.rs b/crates/bae-ui-motion/src/node_graph/wgsl.rs
+--- a/crates/bae-ui-motion/src/node_graph/wgsl.rs
++++ b/crates/bae-ui-motion/src/node_graph/wgsl.rs
+@@ -7,6 +7,7 @@
+     WgslOutput as Output,
+ };
+ 
++#[derive(Clone)]
+ pub(super) struct Draft {
+     id: String,
+     inputs: Vec<Input>,
+@@ -35,6 +36,19 @@
+     }
+ }
+ impl Draft {
++    pub(super) fn with_color(
++        draft: Option<&Self>, node: &Node, key: &str, rgba: [f32; 4],
++    ) -> Option<Self> {
++        let mut next = draft.filter(|d| d.id == node.id).cloned().unwrap_or_else(|| Self::new(node));
++        let mut matches = next.inputs.iter_mut().filter(|p| p.key == key);
++        let port = matches.next()?;
++        if matches.next().is_some() || !matches!(port.default, Some(V::Color(_))) {
++            return None;
++        }
++        port.default = Some(V::Color(rgba));
++        Some(next)
++    }
++
+     pub(super) fn preview_edit(&self, graph: &Graph) -> Option<(usize, Op)> {
+         let i = graph
+             .nodes
+@@ -310,7 +324,8 @@
+     let extent = (v.abs() * 2.).max(1.);
+     range.unwrap_or([-extent, extent])
+ }
+-fn value(ui: &mut Ui, p: &mut Input, compact: bool) {
++pub(super) type Pick = Option<(String, [f32; 4], Rect)>;
++fn value(ui: &mut Ui, p: &mut Input, compact: bool, pick: &mut Pick) {
+     let Some(value) = &mut p.default else { return };
+     match value {
+         V::Float(v) => match p.control.unwrap_or_default() {
+@@ -377,8 +392,11 @@
+             }
+         },
+         V::Color(v) => {
+-            ui.spacing_mut().interact_size.x = ui.available_width();
+-            gradient::swatch(ui, "Color", v);
++            let size = vec2(ui.available_width(), ui.spacing().interact_size.y);
++            let chip = color_edit::chip(ui, "Color", *v, size);
++            if chip.clicked() {
++                *pick = Some((p.key.clone(), *v, chip.rect));
++            }
+         }
+         V::Vec2(v) => numbers(ui, v),
+         V::Vec3(v) => numbers(ui, v),
+@@ -396,6 +414,7 @@
+     row: usize,
+     draft: Option<&Draft>,
+     disabled: bool,
++    pick: &mut Pick,
+ ) -> Option<V> {
+     let Some(Op::Wgsl { inputs, .. }) = &node.operation.typed else {
+         return None;
+@@ -420,7 +439,7 @@
+         control.disable();
+     }
+     let before = p.default.clone();
+-    value(&mut control, &mut p, true);
++    value(&mut control, &mut p, true, pick);
+     if before == p.default { None } else { p.default }
+ }
+ // Match WgslParam::names so the inspector and Effect Controls use the same fallback.
+@@ -432,7 +451,7 @@
+     }
+ }
+ 
+-fn parameter(ui: &mut Ui, p: &mut Input, linked: bool) {
++fn parameter(ui: &mut Ui, p: &mut Input, linked: bool, pick: &mut Pick) {
+     ui.horizontal(|ui| {
+         let (r, _) = ui.allocate_exact_size(vec2(16., 22.), Sense::hover());
+         paint::type_mark(ui.painter(), p.ty, r.center(), 1.2, paint::port_tint(p.ty));
+@@ -460,11 +479,11 @@
+         });
+     });
+     if !linked && p.default.is_some() {
+-        ui.horizontal(|ui| value(ui, p, false));
++        ui.horizontal(|ui| value(ui, p, false, pick));
+     }
+     ui.separator();
+ }
+-fn input_editor(ui: &mut Ui, p: &mut Input, linked: bool) {
++fn input_editor(ui: &mut Ui, p: &mut Input, linked: bool, pick: &mut Pick) {
+     if p.ty == PortType::Mat4 {
+         ui.weak(tr(
+             "Connect a mat4 output. Matrix inputs have no editable default.",
+@@ -526,7 +545,7 @@
+     if p.ty == PortType::Float {
+         scalar_settings(ui, p);
+     }
+-    field(ui, "Default value", |ui| value(ui, p, false));
++    field(ui, "Default value", |ui| value(ui, p, false, pick));
+ }
+ fn numbers(ui: &mut Ui, v: &mut [f32]) {
+     let gap = ui.spacing().item_spacing.x;
+@@ -640,6 +659,7 @@
+         ui.spacing_mut().interact_size.y = 22.;
+         let mut reset = false;
+         let mut apply = false;
++        let mut pick = None;
+         let dirty = d.changed(node);
+         let check = d.operation().validate_expression();
+         ui.horizontal(|ui| {
+@@ -739,7 +759,7 @@
+                         .iter()
+                         .any(|(_, to)| to.node == i && node.inputs.get(to.row) == Some(&p.key));
+                     if !d.settings {
+-                        ui.push_id(("parameter", j), |ui| parameter(ui, p, linked));
++                        ui.push_id(("parameter", j), |ui| parameter(ui, p, linked, &mut pick));
+                         continue;
+                     }
+                     let old = p.ty;
+@@ -771,7 +791,7 @@
+                         ui.push_id(("settings", j), |ui| {
+                             egui::Frame::NONE
+                                 .inner_margin(egui::Margin::symmetric(9, 3))
+-                                .show(ui, |ui| input_editor(ui, p, linked));
++                                .show(ui, |ui| input_editor(ui, p, linked, &mut pick));
+                         });
+                     }
+                 }
+@@ -844,7 +864,9 @@
+                 }
+             });
+         let settings = d.settings;
+-        if reset {
++        if let Some((key, rgba, rect)) = pick {
++            self.open_color(ui, color_edit::Target::Input(i, key), rgba, rect);
++        } else if reset {
+             *d = Draft::new(node);
+             d.settings = settings;
+         } else if apply {
