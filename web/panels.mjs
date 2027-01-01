@@ -475,13 +475,15 @@ function group(kind, key) {
 export function picker(title, items, anchor) {
   const d = $('picker'),
     input = d.querySelector('input'),
-    list = d.querySelector('.list');
+    list = d.querySelector('.list'),
+    nodes = title === '节点';
+  d.classList.toggle('node-picker', nodes);
   d.querySelector('strong').textContent = title;
   d.setAttribute('aria-label', '选择' + title);
   input.value = '';
   input.placeholder = '搜索' + title + '…';
   const groups = new Map(
-    (title === '节点' ? Object.keys(categories) : ['程序化', '场', 'WGSL', '基础', '摄影机 · 增强版']).map((k) => [
+    (nodes ? Object.keys(categories) : ['程序化', '场', 'WGSL', '基础', '摄影机 · 增强版']).map((k) => [
       k,
       [],
     ]),
@@ -496,7 +498,11 @@ export function picker(title, items, anchor) {
     active?.classList.remove('current');
     active = b;
     b?.classList.add('current');
-    if (scroll) b?.scrollIntoView({ block: 'nearest' });
+    if (!scroll || !b) return;
+    if (!nodes) return b.scrollIntoView({ block: 'nearest' });
+    const row = b.getBoundingClientRect(), pane = list.getBoundingClientRect();
+    if (row.top < pane.top) list.scrollTop += row.top - pane.top;
+    else if (row.bottom > pane.bottom) list.scrollTop += row.bottom - pane.bottom;
   };
   input.oninput = () => {
     list.replaceChildren();
@@ -547,9 +553,16 @@ export function picker(title, items, anchor) {
   };
   input.oninput();
   d.showModal();
-  const rect = anchor.getBoundingClientRect?.() ?? anchor;
-  d.style.left = Math.max(6, Math.min(rect.left, innerWidth - d.offsetWidth - 6)) + 'px';
-  d.style.top = Math.max(6, Math.min(rect.bottom + 2, innerHeight - d.offsetHeight - 6)) + 'px';
+  const place = () => {
+    const rect = anchor.getBoundingClientRect?.() ?? anchor;
+    d.style.left = Math.max(6, Math.min(rect.left, innerWidth - d.offsetWidth - 6)) + 'px';
+    d.style.top = Math.max(6, Math.min(rect.bottom + 2, innerHeight - d.offsetHeight - 6)) + 'px';
+  };
+  place();
+  if (nodes) {
+    window.addEventListener('resize', place);
+    d.addEventListener('close', () => window.removeEventListener('resize', place), { once: true });
+  }
   input.focus({ preventScroll: true });
 }
 export function dialog(title) {

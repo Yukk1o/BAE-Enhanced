@@ -758,6 +758,28 @@ dialog::backdrop {
   overflow-y: auto;
   overscroll-behavior: contain;
 }
+/* The example picker shares this dialog and keeps its content-sized list. */
+#picker.node-picker[open] {
+  display: flex;
+  flex-direction: column;
+  max-height: 94dvh;
+  overflow: auto;
+}
+#picker.node-picker :is(.dialogtitle, .menu-search) {
+  flex: none;
+}
+#picker.node-picker .list {
+  height: max(44px, 94dvh - 124px);
+  min-height: 44px;
+  max-height: none;
+  align-content: start;
+  grid-template-columns: minmax(0, 1fr);
+  scrollbar-gutter: stable;
+}
+#picker.node-picker .list button span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .picker-category {
   display: flex;
   align-items: center;
@@ -791,6 +813,10 @@ dialog::backdrop {
   color: #bbb;
 }
 @media (pointer: fine) and (min-width: 640px) {
+  #picker.node-picker .list {
+    height: min(490px, 65dvh);
+    min-height: 24px;
+  }
   #picker {
     margin: 0;
     right: auto;
