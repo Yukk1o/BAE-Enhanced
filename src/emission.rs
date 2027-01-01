@@ -6,6 +6,13 @@ use std::fmt::Write;
 const RATE: u32 = 24;
 const MAX_BIRTHS: usize = 256;
 
+#[derive(Clone, Copy, Debug)]
+pub struct Segment {
+    pub start: [f32; 2],
+    pub end: [f32; 2],
+    pub direction: f32,
+}
+
 #[derive(Debug)]
 pub struct Birth {
     pub frame: u32,
@@ -15,6 +22,8 @@ pub struct Birth {
     pub generation: u32,
     pub count: u32,
     pub offset: f32,
+    /// Present for open segments. The four following wave inputs apply only to curves.
+    pub segment: Option<Segment>,
     pub speed: f32,
     pub radius_scale: f32,
     pub height: f32,
@@ -31,6 +40,8 @@ pub struct Emission {
     pub speed: f32,
     pub speed_gain: f32,
     pub acceleration: [f32; 2],
+    // Even an empty schedule needs the correct shader type.
+    segment_layout: bool,
     /// Sorted by draw slot, then generation. Identity is independent of draw order.
     pub births: Vec<Birth>,
 }
@@ -74,9 +85,12 @@ pub(super) fn check_inputs(doc: &Document, node: &Node) -> Result<(), String> {
             .ok_or_else(|| format!("MissingInput at {id}.{port}"))
     };
     let layout = source(&node.id, "layout")?;
-    if !matches!(layout.operation, Op::InstanceCurve {}) {
+    if !matches!(
+        layout.operation,
+        Op::InstanceCurve {} | Op::InstanceSegment {}
+    ) {
         return Err(format!(
-            "UnsupportedLayout at {}.layout: expected instance_curve",
+            "UnsupportedLayout at {}.layout: expected instance_curve or instance_segment",
             node.id
         ));
     }
@@ -87,8 +101,10 @@ pub(super) fn check_inputs(doc: &Document, node: &Node) -> Result<(), String> {
         ));
     }
     // Don't let the ordinary monitor's disconnected defaults invent a birth history.
-    for port in ["copies", "offset"] {
-        source(&layout.id, port)?;
+    if matches!(layout.operation, Op::InstanceCurve {}) {
+        for port in ["copies", "offset"] {
+            source(&layout.id, port)?;
+        }
     }
     Ok(())
 }
@@ -202,6 +218,7 @@ pub(super) fn schedule(program: &Program, index: usize, id: &str) -> Result<Emis
             "MissingHistory at {id}.birth_field frame={first}: static spatial field required"
         ));
     }
+    let path = input(0);
     let mut result = Emission {
         node: id.into(),
         first_frame: first,
@@ -211,30 +228,68 @@ pub(super) fn schedule(program: &Program, index: usize, id: &str) -> Result<Emis
         speed: number(8)?,
         speed_gain: number(9)?,
         acceleration,
+        segment_layout: matches!(path.operation, Op::InstanceSegment {}),
         births: Vec::new(),
     };
-    let path = input(0);
     let names = path.operation.ports().unwrap().0;
     let mut slots = vec![(0u32, 0u32); capacity as usize];
     for frame in (first..stop).step_by(interval as usize) {
         let values = scalars(program, step.args[0].0, frame);
-        let mut route = [0.; 6];
-        for (row, &(source, _)) in path.args.iter().enumerate() {
-            route[row] = values[source].ok_or_else(|| {
+        let scalar = |row: usize, source: usize| {
+            let value = values[source].ok_or_else(|| {
                 format!(
                     "MissingHistory at {id}.layout.{} frame={frame}",
                     names[row].0
                 )
             })?;
-            if route[row].abs() > 1e7 {
+            if !value.is_finite() || value.abs() > 1e7 {
                 return Err(format!(
                     "InvalidValue at {id}.layout.{} frame={frame}",
                     names[row].0
                 ));
             }
-        }
-        let [copies, offset, speed, radius_scale, height, delay_frames] = route;
-        let count = (copies + 0.5).floor().clamp(1., 28.) as u32;
+            Ok(value)
+        };
+        let read = |row: usize| scalar(row, path.args[row].0);
+        let point = |row: usize| {
+            let step = &program.steps[path.args[row].0];
+            match step.operation {
+                Op::Vec2 { value } => Ok(value),
+                Op::CombineVec2 {} => {
+                    Ok([scalar(row, step.args[0].0)?, scalar(row, step.args[1].0)?])
+                }
+                _ => Err(format!(
+                    "MissingHistory at {id}.layout.{} frame={frame}",
+                    names[row].0
+                )),
+            }
+        };
+        let (count, offset, segment, wave) = if result.segment_layout {
+            let copies = read(2)?;
+            if copies.fract() != 0. || !(0.0..=28.0).contains(&copies) {
+                return Err(format!(
+                    "InvalidValue at {id}.layout.copies frame={frame}: integer 0..28"
+                ));
+            }
+            if copies == 0. {
+                continue;
+            }
+            let segment = Segment {
+                start: point(0)?,
+                end: point(1)?,
+                direction: read(4)?,
+            };
+            (copies as u32, read(3)?, Some(segment), [0.; 4])
+        } else {
+            let count = (read(0)? + 0.5).floor().clamp(1., 28.) as u32;
+            (
+                count,
+                read(1)?,
+                None,
+                [read(2)?, read(3)?, read(4)?, read(5)?],
+            )
+        };
+        let [speed, radius_scale, height, delay_frames] = wave;
         for ordinal in 0..count {
             let pid = result.births.len() as u32;
             let Some(slot) = slots.iter().position(|&(free, _)| free <= frame) else {
@@ -257,6 +312,7 @@ pub(super) fn schedule(program: &Program, index: usize, id: &str) -> Result<Emis
                 generation,
                 count,
                 offset,
+                segment,
                 speed,
                 radius_scale: radius_scale.max(0.),
                 height,
@@ -278,11 +334,28 @@ pub(super) fn open_loop(body: &mut String, end: usize, i: usize, schedule: &Emis
     let count = schedule.births.len();
     // WGSL has no empty arrays. The sentinel is never visited.
     let size = count.max(1);
-    writeln!(body, "const births_{end} = array<ParticleBirth,{size}>(").unwrap();
+    let (record, sample) = if schedule.segment_layout {
+        ("SegmentBirth", "segment_birth_item(birth)")
+    } else {
+        (
+            "ParticleBirth",
+            "curve_item(birth_route(birth),birth.ordinal)",
+        )
+    };
+    writeln!(body, "const births_{end} = array<{record},{size}>(").unwrap();
     if count == 0 {
-        body.push_str("ParticleBirth(),\n");
+        writeln!(body, "{record}(),").unwrap();
     }
     for b in &schedule.births {
+        if let Some(segment) = b.segment {
+            let [x0, y0] = segment.start;
+            let [x1, y1] = segment.end;
+            writeln!(body,
+                "SegmentBirth({}u,{}u,{}u,{}u,{}u,SegmentLayout(vec2f({x0:?},{y0:?}),vec2f({x1:?},{y1:?}),{}u,{:?},{:?})),",
+                b.frame, b.ordinal, b.pid, b.slot, b.generation, b.count, b.offset, segment.direction
+            ).unwrap();
+            continue;
+        }
         writeln!(
             body,
             "ParticleBirth({}u,{}u,{}u,{}u,{}u,{}u,{:?},{:?},{:?},{:?},{:?}),",
@@ -310,7 +383,7 @@ fn path_render_{end}(frame:f32,pos:vec2f)->vec4f {{
         let n = frame-f32(birth.frame);
         if n<0.0 || n>={life}.0 {{ continue; }}
         let id = birth.slot;
-        var item = curve_item(birth_route(birth),birth.ordinal);
+        var item = {sample};
         let origin_sample = object_sample(item.center,birth.ordinal);
         let weight = origin_sample.birth{i};
         let v0 = vec2f(cos(item.angle),sin(item.angle))*({speed:?} + {gain:?}*weight);

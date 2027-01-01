@@ -20,3 +20,17 @@ fn segment_item(route:SegmentLayout, id:u32) -> GraphObject {
     if route.count > 1u { fraction = f32(id)/f32(route.count-1u); }
     return segment_sample(route,id,fraction);
 }
+
+// Freeze the two endpoints at the pulse, never at the requested draw time.
+struct SegmentBirth {
+    frame: u32,
+    ordinal: u32,
+    pid: u32,
+    slot: u32,
+    generation: u32,
+    route: SegmentLayout,
+}
+fn segment_birth_item(b:SegmentBirth) -> GraphObject {
+    let fraction = (f32(b.ordinal)+0.5)/f32(b.route.count);
+    return segment_sample(b.route,b.ordinal,fraction);
+}

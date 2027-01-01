@@ -41,6 +41,7 @@ pub const CAMERA_TARGET: &[u8] = include_bytes!("../examples/camera-target.baegr
 pub const CAMERA_GRID: &[u8] = include_bytes!("../examples/camera-grid.baegraph");
 pub const FORMAT_VERSION: u32 = 13;
 pub const OPEN_SEGMENT: &[u8] = include_bytes!("../examples/open-segment.baegraph");
+pub const SEGMENT_FLIGHT: &[u8] = include_bytes!("../examples/segment-flight.baegraph");
 pub const PARTICLE_FLIGHT: &[u8] = include_bytes!("../examples/particle-flight.baegraph");
 pub const FIELD_SHAPES: &[u8] = include_bytes!("../examples/field-shapes.baegraph");
 pub const FIELD_CURVE: &[u8] = include_bytes!("../examples/field-curve.baegraph");

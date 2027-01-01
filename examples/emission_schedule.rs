@@ -37,6 +37,15 @@ fn main() -> Result<(), String> {
                     b.offset,
                     1.0 - age as f64 / schedule.life_frames as f64
                 );
+                if let Some(line) = b.segment {
+                    println!(
+                        "    start={:?} end={:?} direction={} midpoint_fraction={}",
+                        line.start,
+                        line.end,
+                        line.direction,
+                        (b.ordinal as f64 + 0.5) / b.count as f64
+                    );
+                }
             }
         }
     }
