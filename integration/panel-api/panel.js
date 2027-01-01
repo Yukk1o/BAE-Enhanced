@@ -1,4 +1,4 @@
-// Browser helper for the two bundled examples. Never executes project commands.
+// Two explicit graph shapes. Never executes project commands or rewrites source data.
 (function (root) {
   "use strict";
   const fail = message => { throw new Error(message); };
@@ -17,41 +17,155 @@
       Object.prototype.hasOwnProperty.call(b, k) && same(a[k], b[k]));
   }
 
-  // Build from trusted package resources only. Imported documents supply data, never code.
-  function compile(resources, graph, id) {
-    if (!/^g[0-9a-f]{32}$/.test(id) || typeof id !== "string") fail("definition id");
-    if (graph?.nodes?.some(n => n.operation?.kind === "neighborhood_glow"))
-      fail("multiple passes required");
-    const gradient = graph?.id === "published_gradient";
-    const reference = gradient ? resources.gradient : resources.invert;
-    const expected = JSON.parse(JSON.stringify(reference));
+  const controls = new Map([["a", 1], ["b", 2], ["start", 3], ["end", 4], ["falloff", 5]]);
+  function validDefault(type, value) {
+    if (type === "color") return array(value, 4) && value.every(x => x >= 0 && x <= 1);
+    if (type === "point") return array(value, 2) && value.every(x => Math.abs(x) <= 1e6);
+    return type === "float" && numeric(value) && value >= 0.001 && value <= 1000;
+  }
+  const validId = s => typeof s === "string" && /^[A-Za-z0-9_.-]{1,128}$/.test(s);
+  const own = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
+  function fields(o, allowed, path) {
+    if (!o || typeof o !== "object" || Array.isArray(o)) fail("object required at " + path);
+    for (const k of Object.keys(o)) if (!allowed.includes(k)) fail("unknown field " + path + "." + k);
+  }
+
+  // Index by the actual endpoint pair. A dotted node ID must stay opaque.
+  function identify(resources, graph) {
+    fields(graph, ["format","format_version","id","name","english_name","working_space",
+      "alpha_mode","nodes","connections","public_parameters","images"], "graph");
+    if (graph.format !== "baegraph" || !Number.isInteger(graph.format_version) ||
+        graph.format_version < 1 || graph.format_version > 16 || !validId(graph.id) ||
+        typeof graph.name !== "string" || typeof graph.english_name !== "string" ||
+        !(graph.name || graph.english_name) || graph.working_space !== "srgb" ||
+        graph.alpha_mode !== "straight" || (own(graph, "images") && !same(graph.images, {})) ||
+        !Array.isArray(graph.nodes) || graph.nodes.length > 512 ||
+        !Array.isArray(graph.connections) || graph.connections.length > 4096 ||
+        !Array.isArray(graph.public_parameters) || graph.public_parameters.length > 5)
+      fail("unsupported graph header");
+    if (new TextEncoder().encode(JSON.stringify(graph)).length > 256 * 1024) fail("graph size");
+    const nodes = new Map(), edges = new Map(), incoming = new Map();
+    let output;
+    for (const [i, n] of graph.nodes.entries()) {
+      fields(n, ["id","version","operation","position","display_name","collapsed","input_defaults"], `nodes[${i}]`);
+      if (!validId(n.id) || n.version !== 1 || !array(n.position, 2) ||
+          (own(n, "display_name") && typeof n.display_name !== "string") ||
+          (own(n, "collapsed") && typeof n.collapsed !== "boolean")) fail("invalid node " + i);
+      if (nodes.has(n.id)) fail("duplicate node " + n.id);
+      const kind = n.operation?.kind;
+      if (kind === "neighborhood_glow") fail("multiple passes required");
+      if (kind === "color_output") {
+        if (output) fail("ambiguous output");
+        output = n;
+      }
+      if (kind !== "gradient" && own(n, "input_defaults") && !same(n.input_defaults, {}))
+        fail("unexpected defaults " + n.id);
+      nodes.set(n.id, n);
+      edges.set(n.id, []);
+    }
+    if (!output || !same(output.operation, {kind:"color_output"})) fail("invalid color output");
+    const address = (node, port) => JSON.stringify([node, port]);
+    for (const [i, wire] of graph.connections.entries()) {
+      fields(wire, ["from","to"], `connections[${i}]`);
+      for (const side of ["from","to"]) {
+        const end = wire[side];
+        fields(end, ["node","port"], `connections[${i}].${side}`);
+        if (!nodes.has(end.node) || typeof end.port !== "string" || !end.port)
+          fail(`dangling endpoint connections[${i}].${side}`);
+      }
+      const {from, to} = wire;
+      const key = address(to.node, to.port);
+      if (incoming.has(key)) fail("multiple sources " + key);
+      incoming.set(key, from);
+      edges.get(from.node).push(to.node);
+    }
+    const active = new Set(), visited = new Set();
+    function visit(id) {
+      if (active.has(id)) fail("cycle at " + id);
+      if (visited.has(id)) return;
+      active.add(id);
+      for (const child of edges.get(id)) visit(child);
+      active.delete(id);
+      visited.add(id);
+    }
+    for (const id of nodes.keys()) visit(id);
+
+    const roles = {output:output.id}, used = new Set([output.id]);
+    function take(dst, port, sourcePort, role, operation) {
+      const key = address(dst.id, port);
+      const from = incoming.get(key);
+      if (!from || from.port !== sourcePort) fail("expected " + sourcePort + " into " + key);
+      const src = nodes.get(from.node);
+      if (used.has(src.id) || !same(src.operation, operation)) fail("invalid " + role + " at " + key);
+      used.add(src.id);
+      roles[role] = src.id;
+      incoming.delete(key);
+      return src;
+    }
+    const feeder = incoming.get(address(output.id, "color"));
+    const gradient = nodes.get(feeder?.node)?.operation?.kind === "gradient";
     const param = [];
     if (gradient) {
-      const defaults = expected.nodes.find(n => n.id === "gradient").input_defaults;
-      const fields = ["a", "b", "start", "end", "falloff"];
-      for (const [i, field] of fields.entries()) {
-        const p = expected.public_parameters.find(x => x.id === field);
-        const value = graph.public_parameters.find(x => x.id === field)?.default;
-        const count = [4, 4, 2, 2, 1][i];
-        if (!array(value, 4) || value.slice(count).some(n => n !== 0) ||
-            value.slice(0, count).some(n => n < p.min || n > p.max)) fail("default " + field);
-        p.default = value.slice();
-        defaults[field].value = count === 1 ? value[0] : value.slice(0, count);
+      const ramp = take(output, "color", "color", "gradient", {kind:"gradient", mode:"linear"});
+      take(ramp, "coordinate", "value", "uv", {kind:"uv"});
+      if (graph.format_version < 2 || graph.public_parameters.length !== controls.size)
+        fail("linear gradient requires v2+ and all five published controls");
+      fields(ramp.input_defaults, [...controls.keys()], ramp.id + ".input_defaults");
+      const seen = new Set();
+      for (const p of graph.public_parameters) {
+        const field = p?.id, disk = controls.get(field);
+        if (!disk || seen.has(field)) fail("unknown or duplicate public control " + field);
+        seen.add(field);
+        take(ramp, field, "value", "public_" + field, {kind:"parameter", parameter:field});
+        const ref = resources.gradient.public_parameters.find(x => x.id === field);
+        const count = {color:4, vec2:2, float:1}[ref.value_type];
+        const v = p.default;
+        if (!same(p, {...ref, default:v}) || !array(v, 4) || v.slice(count).some(n => n !== 0) ||
+            v.slice(0, count).some(n => n < ref.min || n > ref.max)) fail("public metadata " + field);
+        const value = count === 1 ? v[0] : v.slice(0, count);
+        if (!same(ramp.input_defaults[field], {type:ref.value_type, value}))
+          fail("mismatched default " + ramp.id + "." + field);
         const type = count === 4 ? "color" : count === 2 ? "point" : "float";
-        const extra = count === 4 ? {alpha: true} : count === 2 ? {relative: true} :
-          {range: [p.min, p.max], precision: 3};
-        param.push({id: i + 1, key: "p" + (i + 1), name: p.english_name, type,
-          default: defaults[field].value, ...extra});
+        const extra = count === 4 ? {alpha:true} : count === 2 ? {relative:true} :
+          {range:[ref.min, ref.max], precision:3};
+        param.push({id:disk, key:"p" + disk, name:ref.english_name, type, default:value, ...extra});
       }
+    } else {
+      if (graph.public_parameters.length) fail("unexpected controls on invert");
+      const invert = take(output, "color", "color", "invert", {kind:"color_math", operation:"invert"});
+      const sample = take(invert, "color", "color", "sample", {kind:"sample_image", coordinates:"uv"});
+      take(sample, "image", "image", "image", {kind:"image", source:"input"});
+      take(sample, "coordinate", "value", "uv", {kind:"uv"});
     }
-    for (const [i, node] of expected.nodes.entries()) {
-      const xy = graph?.nodes?.[i]?.position;
-      if (!array(xy, 2)) fail("position " + node.id);
-      node.position = xy;
-    }
-    if (!same(expected, graph)) fail("unsupported document or mismatched public defaults");
-    return {id, name: expected.english_name, param,
-      wgsl: shader(resources, gradient, null)};
+    if (incoming.size) fail("unsupported connection " + incoming.keys().next().value);
+    for (const id of nodes.keys()) if (!used.has(id)) fail("unused node " + id);
+    return {kind:gradient ? "gradient" : "invert", roles, param};
+  }
+
+  function compile(resources, graph, id) {
+    if (typeof id !== "string" || !/^g[0-9a-f]{32}$/.test(id)) fail("definition id");
+    const {kind, param} = identify(resources, graph);
+    return {id, name:resources[kind].english_name, param,
+      wgsl:shader(resources, kind === "gradient", null)};
+  }
+
+  // Keep prior declaration order on an explicit update. Never infer an update from graph.id.
+  function compileUpdate(resources, graph, previous) {
+    const next = compile(resources, graph, previous?.id);
+    fields(previous, ["id","name","param","wgsl"], "previous");
+    if (previous.name !== next.name || previous.wgsl !== next.wgsl ||
+        !Array.isArray(previous.param) || previous.param.length !== next.param.length)
+      fail("incompatible previous definition");
+    const pending = new Map(next.param.map(p => [p.id, p]));
+    next.param = previous.param.map(old => {
+      const current = pending.get(old?.id);
+      if (!current || !validDefault(current.type, old.default) || !same(old, {...current, default:old.default}))
+        fail("incompatible previous control " + old?.id);
+      pending.delete(old.id);
+      return current;
+    });
+    if (pending.size) fail("incomplete previous controls");
+    return next;
   }
 
   function shader(resources, gradient, args) {
@@ -159,6 +273,6 @@
     }
     return {reset, request};
   }
-  root.PanelGraph = Object.freeze({compile, gradientPort, newId, attr, predictedMatch,
+  root.PanelGraph = Object.freeze({identify, compile, compileUpdate, gradientPort, newId, attr, predictedMatch,
     key, readBinding, updatePlan, monitor});
 })(globalThis);
