@@ -1,0 +1,425 @@
+diff --git a/crates/bae-ui-motion/src/node_graph/canvas.rs b/crates/bae-ui-motion/src/node_graph/canvas.rs
+--- a/crates/bae-ui-motion/src/node_graph/canvas.rs
++++ b/crates/bae-ui-motion/src/node_graph/canvas.rs
+@@ -24,6 +24,47 @@
+     Move(usize, Pos2),
+     Handle(usize, usize, Pos2),
+     Wire(Socket, bool),
++}
++
++include!("roles.rs");
++
++fn exact_preset(node: &Node) -> Option<&'static str> {
++    static PRESETS: std::sync::OnceLock<Vec<(&str, image_graph::Operation)>> = std::sync::OnceLock::new();
++    let typed = node.operation.typed.as_ref()?;
++    PRESETS.get_or_init(|| ["procedural:grid", "procedural:random", "procedural:ring",
++        "field:linear", "field:radial"].into_iter().filter_map(|k|
++            bae_motion::node_graph::template(k).map(|op| (k, op))).collect())
++        .iter().find_map(|(k, op)| (typed == op).then_some(*k))
++}
++
++pub(super) fn usage(graph: &Graph, s: Socket, output: bool) -> Option<(&'static str, &'static str)> {
++    let node = graph.nodes.get(s.node)?;
++    let ty = graph.port_type(s, output)?;
++    if !matches!(ty, PortType::Vec2 | PortType::Vec3) { return None; }
++    let port = (if output { &node.outputs } else { &node.inputs }).get(s.row)?;
++    let key = if palette::pixel_sample(node) {
++        "sample_image:pixels"
++    } else if node.operation.kind == "wgsl" {
++        exact_preset(node).unwrap_or("wgsl")
++    } else {
++        &node.operation.kind
++    };
++    role(key, output, port, ty)
++}
++
++fn conflict(graph: &Graph, a: Socket, b: Socket) -> Option<String> {
++    if !graph.compatible(a, b) { return None; }
++    let (x, left) = usage(graph, a, true)?;
++    let (y, right) = usage(graph, b, false)?;
++    if x.is_empty() || y.is_empty() || x == y { return None; }
++    let pixel = matches!((x, y), ("pixel", "uv") | ("uv", "pixel"));
++    let tip = match (pixel, bae_ui::i18n::lang()) {
++        (true, Lang::Zh) => "请核对图像尺寸。坐标不会自动换算。",
++        (true, _) => "Check the image dimensions. Coordinates are not converted automatically.",
++        (false, Lang::Zh) => "请核对用途。数值将按原样传入。",
++        _ => "Check the intended use. The values will pass through unchanged.",
++    };
++    Some(format!("{left} → {right} · {tip}"))
+ }
+ 
+ fn tint(graph: &Graph, s: Socket, output: bool) -> Color32 {
+@@ -696,9 +737,11 @@
+                 selected.contains(&a.node) || selected.contains(&b.node) || splice == Some((a, b));
+             let replacing = matches!(self.drag, Some(Drag::Wire(s, true)) if hovered == Hit::Port(b,false) && targets.contains(&b) && s != a)
+                 || matches!(self.drag, Some(Drag::Wire(s,false)) if s == b);
++            let mismatch = conflict(&self.graph, frame.resolve(a, true), frame.resolve(b, false));
+             let hue = frame
+                 .color(a, true)
+                 .unwrap_or_else(|| tint(&self.graph, a, true));
++            let hue = if mismatch.is_some() { paint::WARNING } else { hue };
+             wire(
+                 &painter,
+                 start,
+@@ -1021,10 +1064,19 @@
+                     } else {
+                         label(port)
+                     };
++                    let description = usage(&self.graph, s, output);
++                    let port_label = match description {
++                        Some((_, text)) if port == "value" || port == "coordinate" => text,
++                        _ => port_label,
++                    };
+                     if hot && self.drag.is_none() && (output || !frame.occupied(s)) {
++                        let warning = self.graph.wires.iter().find_map(|&(a,b)| {
++                            (if output { a == s } else { b == s }).then(|| conflict(&self.graph,a,b)).flatten()
++                        });
+                         canvas.clone().on_hover_text(format!(
+-                            "{} · {}\n{}",
++                            "{} · {} · {}\n{}{}",
+                             frame.type_caption(&self.graph, s, output, port_label),
++                            description.map_or(port.as_str(), |(_, text)| text),
+                             tr(if pinned {
+                                 "Right-click to return to final output"
+                             } else if output {
+@@ -1032,7 +1084,8 @@
+                             } else {
+                                 "Drag between matching ports. Right-click an input to disconnect."
+                             }),
+-                            tr("Drop on empty space to add a connected node.")
++                            tr("Drop on empty space to add a connected node."),
++                            warning.map(|w| format!("\n⚠ {w}")).unwrap_or_default()
+                         ));
+                     }
+                     if card.folded || z < 0.40 {
+@@ -1112,6 +1165,12 @@
+                 target = point(other, side);
+                 if output == side || !targets.contains(&other) {
+                     hue = Color32::from_rgb(248, 107, 101);
++                } else {
++                    let (a,b) = if output { (s,other) } else { (other,s) };
++                    if let Some(warning) = conflict(&self.graph, frame.resolve(a,true), frame.resolve(b,false)) {
++                        hue = paint::WARNING;
++                        canvas.clone().on_hover_ui(|ui| { ui.colored_label(paint::WARNING, warning); });
++                    }
+                 }
+             }
+             let (a, b) = if output {
+diff --git a/crates/bae-ui-motion/src/node_graph/chrome.rs b/crates/bae-ui-motion/src/node_graph/chrome.rs
+--- a/crates/bae-ui-motion/src/node_graph/chrome.rs
++++ b/crates/bae-ui-motion/src/node_graph/chrome.rs
+@@ -818,10 +818,14 @@
+             let socket = Socket { node: i, row };
+             let linked = self.graph.wires.iter().any(|&(_, target)| target == socket);
+             ui.push_id((i, row), |ui| {
+-                ui.horizontal(|ui| {
+-                    ui.label(label(port));
++                ui.horizontal_wrapped(|ui| {
++                    ui.label(label(port)).on_hover_text(canvas::usage(&self.graph, socket, false)
++                        .map_or(port.as_str(), |(_, text)| text));
+                     if linked {
+-                        ui.label(RichText::new(tr("Connected")).color(color::ACCENT));
++                        if let Some((a,_)) = self.graph.wires.iter().find(|(_,b)| *b == socket) {
++                            let source = &self.graph.nodes[a.node];
++                            ui.colored_label(color::ACCENT, format!("{}.{}", source.id, source.outputs[a.row]));
++                        }
+                     }
+                 });
+                 if linked {
+@@ -832,17 +836,18 @@
+                     Input::Vec2(xy) => (xy, 0.005),
+                     Input::Color(_) => return,
+                 };
+-                ui.horizontal(|ui| {
+-                    let pair = fields.len() == 2;
++                let pair = fields.len() == 2;
++                let axes = if port == "scale" { ["X", "Y"] } else { ["U", "V"] };
++                ui.vertical(|ui| {
+                     for (j, field) in fields.iter_mut().enumerate() {
+-                        if pair {
+-                            ui.label(["X", "Y"][j]);
+-                        }
++                        ui.horizontal(|ui| {
++                        if pair { ui.label(axes[j]); }
+                         let mut n = f64::from(*field);
++                        let width = ui.available_width().clamp(1., 112.);
+                         if ui
+                             .add(
+                                 bae_ui::widgets::HotNumber::new(&mut n)
+-                                    .field_width(if pair { 72. } else { 100. })
++                                    .field_width(width)
+                                     .speed(step)
+                                     .decimals(4)
+                                     .range(-1.0e7..=1.0e7),
+@@ -851,6 +856,7 @@
+                         {
+                             *field = n as f32;
+                         }
++                        });
+                     }
+                 });
+             });
+@@ -985,12 +991,13 @@
+             };
+             for (title, v) in channels.iter().zip(&mut values) {
+                 ui.horizontal(|ui| {
+-                    ui.add_sized([58., 20.], egui::Label::new(tr(title)));
++                    ui.label(tr(title));
+                     let mut n = f64::from(*v);
++                    let width = ui.available_width().clamp(1., 112.);
+                     if ui
+                         .add(
+                             bae_ui::widgets::HotNumber::new(&mut n)
+-                                .field_width(102.)
++                                .field_width(width)
+                                 .speed(0.01)
+                                 .decimals(4)
+                                 .range(-1.0e7..=1.0e7),
+@@ -1054,12 +1061,16 @@
+                     egui::Label::new(tr(title)).sense(Sense::click()),
+                 );
+                 publication.menu(&label, point_id);
+-                for v in point {
++            });
++            for (axis, v) in ["U", "V"].into_iter().zip(point) {
++                ui.horizontal(|ui| {
++                    ui.label(axis);
++                    let width = ui.available_width().clamp(1., 112.);
+                     let mut value = f64::from(*v);
+                     if ui
+                         .add(
+                             bae_ui::widgets::HotNumber::new(&mut value)
+-                                .field_width(46.0)
++                                .field_width(width)
+                                 .speed(0.005)
+                                 .decimals(3)
+                                 .range(-1.0e7..=1.0e7),
+@@ -1068,8 +1079,8 @@
+                     {
+                         *v = value as f32;
+                     }
+-                }
+-            });
++                });
++            }
+         }
+         ui.horizontal(|ui| {
+             let label = ui.add(egui::Label::new(tr("Gradient falloff")).sense(Sense::click()));
+@@ -1100,8 +1111,9 @@
+         self.set_gradient(ui, before, g);
+         ui.separator();
+         ui.label(RichText::new(tr("Effect parameters")).color(color::TEXT_STRONG));
++        let columns = if ui.available_width() < 260. { 1 } else { 2 };
+         egui::Grid::new("graph-public")
+-            .num_columns(2)
++            .num_columns(columns)
+             .spacing(vec2(8.0, 3.0))
+             .show(ui, |ui| {
+                 for (index, control) in Control::ALL.into_iter().enumerate() {
+@@ -1117,7 +1129,7 @@
+                         publication.change = Some((control, on));
+                     }
+                     publication.menu(&response, control);
+-                    if index % 2 == 1 {
++                    if (index + 1) % columns == 0 {
+                         ui.end_row();
+                     }
+                 }
+diff --git a/crates/bae-ui-motion/src/node_graph/roles.rs b/crates/bae-ui-motion/src/node_graph/roles.rs
+new file mode 100644
+--- /dev/null
++++ b/crates/bae-ui-motion/src/node_graph/roles.rs
+@@ -0,0 +1,42 @@
++// Generated by generate.py from ports354/presentation.json.
++fn role(key: &str, output: bool, port: &str, ty: PortType) -> Option<(&'static str, &'static str)> {
++    let en = bae_ui::i18n::lang() == Lang::En;
++    Some(match (key, output, port, ty) {
++        ("procedural:grid", false, "size", PortType::Vec2) => ("size", if en { "Dimensions W/H px" } else { "尺寸 宽/高 px" }),
++        ("procedural:grid", true, "local", PortType::Vec2) => ("local", if en { "Cell coordinates X/Y" } else { "格内坐标 X/Y" }),
++        ("procedural:grid", true, "cell", PortType::Vec2) => ("cell", if en { "Cell index X/Y" } else { "格子编号 X/Y" }),
++        ("procedural:random", false, "cell", PortType::Vec2) => ("cell", if en { "Cell index X/Y" } else { "格子编号 X/Y" }),
++        ("procedural:ring", false, "local", PortType::Vec2) => ("local", if en { "Cell coordinates X/Y" } else { "格内坐标 X/Y" }),
++        ("field:radial", false, "point", PortType::Vec2) => ("field", if en { "Field coordinates X/Y" } else { "场坐标 X/Y" }),
++        ("field:radial", false, "size", PortType::Vec2) => ("size", if en { "Dimensions W/H px" } else { "尺寸 宽/高 px" }),
++        ("field:radial", false, "focus", PortType::Vec2) => ("field", if en { "Field coordinates X/Y" } else { "场坐标 X/Y" }),
++        ("field:linear", false, "point", PortType::Vec2) => ("field", if en { "Field coordinates X/Y" } else { "场坐标 X/Y" }),
++        ("field:linear", false, "size", PortType::Vec2) => ("size", if en { "Dimensions W/H px" } else { "尺寸 宽/高 px" }),
++        ("field:linear", false, "start", PortType::Vec2) => ("field", if en { "Field coordinates X/Y" } else { "场坐标 X/Y" }),
++        ("field:linear", false, "end", PortType::Vec2) => ("field", if en { "Field coordinates X/Y" } else { "场坐标 X/Y" }),
++        ("instance_segment", false, "start", PortType::Vec2) => ("pixel", if en { "Pixel position X/Y px" } else { "像素位置 X/Y px" }),
++        ("instance_segment", false, "end", PortType::Vec2) => ("pixel", if en { "Pixel position X/Y px" } else { "像素位置 X/Y px" }),
++        ("particle_emit", false, "acceleration", PortType::Vec2) => ("acceleration", if en { "Acceleration X/Y px/s²" } else { "加速度 X/Y px/s²" }),
++        ("uv", true, "value", PortType::Vec2) => ("uv", if en { "UV coordinates U/V" } else { "UV 坐标 U/V" }),
++        ("position", true, "value", PortType::Vec2) => ("pixel", if en { "Pixel position X/Y px" } else { "像素位置 X/Y px" }),
++        ("resolution", true, "value", PortType::Vec2) => ("size", if en { "Dimensions W/H px" } else { "尺寸 宽/高 px" }),
++        ("camera", true, "position", PortType::Vec3) => ("point", if en { "World position X/Y/Z" } else { "空间位置 X/Y/Z" }),
++        ("camera", true, "forward", PortType::Vec3) => ("direction", if en { "World direction X/Y/Z" } else { "空间方向 X/Y/Z" }),
++        ("camera", true, "right", PortType::Vec3) => ("direction", if en { "World direction X/Y/Z" } else { "空间方向 X/Y/Z" }),
++        ("camera", true, "up", PortType::Vec3) => ("direction", if en { "World direction X/Y/Z" } else { "空间方向 X/Y/Z" }),
++        ("camera", true, "resolution", PortType::Vec2) => ("size", if en { "Dimensions W/H px" } else { "尺寸 宽/高 px" }),
++        ("project_point", false, "point", PortType::Vec3) => ("point", if en { "World position X/Y/Z" } else { "空间位置 X/Y/Z" }),
++        ("project_point", true, "uv", PortType::Vec2) => ("uv", if en { "UV coordinates U/V" } else { "UV 坐标 U/V" }),
++        ("sample_image", false, "coordinate", PortType::Vec2) => ("uv", if en { "UV coordinates U/V" } else { "UV 坐标 U/V" }),
++        ("sample_image:pixels", false, "coordinate", PortType::Vec2) => ("pixel", if en { "Pixel position X/Y px" } else { "像素位置 X/Y px" }),
++        ("uv_mapping", false, "coordinate", PortType::Vec2) => ("uv", if en { "UV coordinates U/V" } else { "UV 坐标 U/V" }),
++        ("uv_mapping", false, "translation", PortType::Vec2) => ("delta", if en { "UV offset U/V" } else { "UV 偏移 U/V" }),
++        ("uv_mapping", false, "scale", PortType::Vec2) => ("scale", if en { "Scale X/Y ×" } else { "缩放 X/Y ×" }),
++        ("uv_mapping", false, "pivot", PortType::Vec2) => ("uv", if en { "UV coordinates U/V" } else { "UV 坐标 U/V" }),
++        ("uv_mapping", true, "value", PortType::Vec2) => ("uv", if en { "UV coordinates U/V" } else { "UV 坐标 U/V" }),
++        ("gradient", false, "coordinate", PortType::Vec2) => ("uv", if en { "UV coordinates U/V" } else { "UV 坐标 U/V" }),
++        (_, _, _, PortType::Vec2) => ("", "X/Y"),
++        (_, _, _, PortType::Vec3) => ("", "X/Y/Z"),
++        _ => return None,
++    })
++}
+diff --git a/crates/bae-ui-motion/src/node_graph/wgsl.rs b/crates/bae-ui-motion/src/node_graph/wgsl.rs
+--- a/crates/bae-ui-motion/src/node_graph/wgsl.rs
++++ b/crates/bae-ui-motion/src/node_graph/wgsl.rs
+@@ -237,6 +237,11 @@
+ }
+ 
+ fn field(ui: &mut Ui, name: &str, content: impl FnOnce(&mut Ui)) {
++    if ui.available_width() < 270. {
++        ui.label(tr(name));
++        ui.horizontal_wrapped(content);
++        return;
++    }
+     ui.horizontal(|ui| {
+         let w = (ui.available_width() * 0.31).clamp(66., 94.);
+         ui.add_sized(
+@@ -325,7 +330,7 @@
+     range.unwrap_or([-extent, extent])
+ }
+ pub(super) type Pick = Option<(String, [f32; 4], Rect)>;
+-fn value(ui: &mut Ui, p: &mut Input, compact: bool, pick: &mut Pick) {
++fn value(ui: &mut Ui, p: &mut Input, compact: bool, pick: &mut Pick, size_axes: bool) {
+     let Some(value) = &mut p.default else { return };
+     match value {
+         V::Float(v) => match p.control.unwrap_or_default() {
+@@ -398,8 +403,8 @@
+                 *pick = Some((p.key.clone(), *v, chip.rect));
+             }
+         }
+-        V::Vec2(v) => numbers(ui, v),
+-        V::Vec3(v) => numbers(ui, v),
++        V::Vec2(v) => numbers(ui, v, size_axes),
++        V::Vec3(v) => numbers(ui, v, false),
+     }
+ }
+ pub(super) fn inline_rect(card: Card, row: usize, z: f32) -> Rect {
+@@ -439,7 +444,7 @@
+         control.disable();
+     }
+     let before = p.default.clone();
+-    value(&mut control, &mut p, true, pick);
++    value(&mut control, &mut p, true, pick, false);
+     if before == p.default { None } else { p.default }
+ }
+ // Match WgslParam::names so the inspector and Effect Controls use the same fallback.
+@@ -451,19 +456,18 @@
+     }
+ }
+ 
+-fn parameter(ui: &mut Ui, p: &mut Input, linked: bool, pick: &mut Pick) {
++fn parameter(ui: &mut Ui, p: &mut Input, source: Option<String>, pick: &mut Pick, size_axes: bool) {
++    let linked = source.is_some();
+     ui.horizontal(|ui| {
+         let (r, _) = ui.allocate_exact_size(vec2(16., 22.), Sense::hover());
+         paint::type_mark(ui.painter(), p.ty, r.center(), 1.2, paint::port_tint(p.ty));
+         let name = input_name(p, bae_ui::i18n::lang());
+-        let w = (ui.available_width() - 105.).max(38.);
+-        ui.allocate_ui_with_layout(vec2(w, 22.), Layout::left_to_right(Align::Center), |ui| {
+-            ui.add(egui::Label::new(RichText::new(name).color(color::TEXT_STRONG)).truncate())
+-                .on_hover_text(&p.key);
+-        });
+-        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+-            if linked {
+-                ui.colored_label(color::ACCENT_HOVER, tr("Connected"));
++        ui.add(egui::Label::new(RichText::new(name).color(color::TEXT_STRONG)).wrap())
++            .on_hover_text(format!("{name} · {}", p.key));
++    });
++        ui.horizontal_wrapped(|ui| {
++            if let Some(source) = source {
++                ui.colored_label(color::ACCENT_HOVER, source);
+             } else if p.default.is_none() {
+                 ui.colored_label(paint::WARNING, tr("Wire required"));
+             } else {
+@@ -477,13 +481,12 @@
+                 }
+             }
+         });
+-    });
+     if !linked && p.default.is_some() {
+-        ui.horizontal(|ui| value(ui, p, false, pick));
++        ui.horizontal_wrapped(|ui| value(ui, p, false, pick, size_axes));
+     }
+     ui.separator();
+ }
+-fn input_editor(ui: &mut Ui, p: &mut Input, linked: bool, pick: &mut Pick) {
++fn input_editor(ui: &mut Ui, p: &mut Input, linked: bool, pick: &mut Pick, size_axes: bool) {
+     if p.ty == PortType::Mat4 {
+         ui.weak(tr(
+             "Connect a mat4 output. Matrix inputs have no editable default.",
+@@ -545,15 +548,19 @@
+     if p.ty == PortType::Float {
+         scalar_settings(ui, p);
+     }
+-    field(ui, "Default value", |ui| value(ui, p, false, pick));
+-}
+-fn numbers(ui: &mut Ui, v: &mut [f32]) {
+-    let gap = ui.spacing().item_spacing.x;
+-    let w = (ui.available_width() + gap) / v.len() as f32 - gap;
+-    for (x, label) in v.iter_mut().zip(["X", "Y", "Z"]) {
+-        ui.add_sized([w, 22.], egui::DragValue::new(x).speed(0.01))
+-            .on_hover_text(label);
+-    }
++    field(ui, "Default value", |ui| value(ui, p, false, pick, size_axes));
++}
++fn numbers(ui: &mut Ui, v: &mut [f32], size_axes: bool) {
++    let axes = if !size_axes { ["X", "Y", "Z"] }
++        else if bae_ui::i18n::lang() == Lang::Zh { ["宽", "高", ""] } else { ["W", "H", ""] };
++    ui.vertical(|ui| {
++        for (x, label) in v.iter_mut().zip(axes) {
++            ui.horizontal(|ui| {
++                ui.label(label);
++                ui.add_sized([ui.available_width().clamp(1., 120.), 22.], egui::DragValue::new(x).speed(0.01));
++            });
++        }
++    });
+ }
+ 
+ const FUNCTIONS: &str = "vec2f vec3f vec4f mat4x4f transpose sin cos abs fract floor ceil sqrt saturate exp sign round length normalize dot distance min max pow step atan2 mix clamp smoothstep";
+@@ -752,14 +759,21 @@
+                     d.inputs.push(input(key, PortType::Float));
+                 }
+                 let last = d.inputs.len().saturating_sub(1);
++                let original = !d.changed(node);
+                 for (j, p) in d.inputs.iter_mut().enumerate() {
+-                    let linked = self
++                    let size_axes = original && matches!(canvas::usage(&self.graph, Socket {node:i,row:j}, false), Some(("size",_)));
++                    let source = self
+                         .graph
+                         .wires
+                         .iter()
+-                        .any(|(_, to)| to.node == i && node.inputs.get(to.row) == Some(&p.key));
++                        .find(|(_, to)| to.node == i && node.inputs.get(to.row) == Some(&p.key))
++                        .map(|(a,_)| {
++                            let n = &self.graph.nodes[a.node];
++                            format!("{}.{}", n.id, n.outputs[a.row])
++                        });
++                    let linked = source.is_some();
+                     if !d.settings {
+-                        ui.push_id(("parameter", j), |ui| parameter(ui, p, linked, &mut pick));
++                        ui.push_id(("parameter", j), |ui| parameter(ui, p, source, &mut pick, size_axes));
+                         continue;
+                     }
+                     let old = p.ty;
+@@ -791,7 +805,7 @@
+                         ui.push_id(("settings", j), |ui| {
+                             egui::Frame::NONE
+                                 .inner_margin(egui::Margin::symmetric(9, 3))
+-                                .show(ui, |ui| input_editor(ui, p, linked, &mut pick));
++                                .show(ui, |ui| input_editor(ui, p, linked, &mut pick, size_axes));
+                         });
+                     }
+                 }

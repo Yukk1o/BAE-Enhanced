@@ -3,6 +3,7 @@ import * as graph from './graph.mjs';
 import { fill } from './fields.mjs';
 import { $, el, typeMark, icon, nodeIcon, gradientMode } from './board.mjs';
 import { colorButton } from './node-color.mjs';
+import { describe } from './port-hints.mjs';
 export function button(text, fn) {
   const b = el('button', '', text);
   b.onclick = fn;
@@ -12,7 +13,9 @@ function field(text, ...items) {
   const f = el('div', 'field'),
     pair = el('div', 'pair');
   pair.append(...items);
-  f.append(el('span', '', text), pair);
+  const label = el('span', '', text);
+  label.title = text;
+  f.append(label, pair);
   return f;
 }
 function dropdown(options, current, onChange) {
@@ -45,12 +48,17 @@ export function inspect(app, selected, action, draft, camera) {
   function valueField(key, name, value, publish = false) {
     const values = [value].flat(),
       controls = [];
+    const axes = values.length === 2 || values.length === 3
+      ? (op.kind === 'gradient' ? ['U', 'V'] :
+        describe(op, key === 'value' && op.kind !== 'wgsl' ? 'outputs' : 'inputs',
+          key, `vec${values.length}`).axes)
+      : null;
     function number(i) {
       const input = el('input');
       input.type = 'number';
       input.value = values[i];
       input.step = 'any';
-      input.setAttribute('aria-label', name + ' ' + 'XYZ'[i]);
+      input.setAttribute('aria-label', axes ? `${name} ${axes[i]}` : name);
       function read() {
         const v = values.slice();
         v[i] = input.valueAsNumber;
@@ -71,7 +79,10 @@ export function inspect(app, selected, action, draft, camera) {
         }
         send(key, read());
       };
-      return input;
+      if (!axes) return input;
+      const axis = el('label', 'axis', axes[i]);
+      axis.append(input);
+      return axis;
     }
     if (custom && settings) {
       controls.push(el('code', 'subtle', key));
@@ -142,7 +153,7 @@ export function inspect(app, selected, action, draft, camera) {
     if (custom) {
       const row = field(name, ...controls);
       row.firstChild.prepend(typeMark(publish.type));
-      row.firstChild.title = `${key} · ${publish.type}`;
+      row.firstChild.title = `${name} · ${key} · ${describe(op, 'inputs', key, publish.type).text} · ${publish.type}`;
       if (publish.control === 'angle' && !settings) row.lastChild.append(el('span', 'unit', '°'));
       if (publish.control === 'checkbox' && !settings) row.lastChild.classList.add('boolean');
       if (controls[0]?.type === 'range' && !settings) row.classList.add('full-slider');
@@ -382,12 +393,19 @@ export function inspect(app, selected, action, draft, camera) {
   if (Object.hasOwn(op, 'value'))
     valueField('value', op.kind === 'color' ? '颜色' : '数值', op.value);
   if (op.kind === 'uv_mapping')
-    for (const [key, v] of Object.entries(graph.mapping))
+    for (const [key, v] of Object.entries(graph.mapping)) {
+      const link = g.connections.find(({to}) => to.node === n.id && to.port === key);
+      if (link) {
+        p.append(field(key, button(`${link.from.node}.${link.from.port} ×`,
+          () => action('node_disconnect', { to: link.to }))));
+        continue;
+      }
       valueField(
         key,
         { translation: '平移', rotation: '旋转 °', scale: '缩放', pivot: '中心' }[key],
         n.input_defaults?.[key]?.value ?? v,
       );
+    }
   if (op.kind === 'sample_image')
     p.append(
       field(
@@ -415,12 +433,12 @@ export function inspect(app, selected, action, draft, camera) {
           port,
           c
             ? button(c.from.node + ' ×', () => action('node_disconnect', { to: c.to }))
-            : el('small', '', type + ' · 未连接'),
+            : el('small', '', describe(op, 'inputs', port, type).text + ' · 未连接'),
         ),
       );
     }
     if (outputs.length)
-      p.append(field('输出类型', el('small', '', outputs.map((o) => o[1]).join(', '))));
+      p.append(field('输出类型', el('small', '', outputs.map(([k,t]) => describe(op, 'outputs', k, t).text).join(', '))));
   }
 }
 const categories = {

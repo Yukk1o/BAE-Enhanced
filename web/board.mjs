@@ -1,6 +1,7 @@
 import { visible, title } from './graph.mjs';
 import { columns, gestures } from './canvas.mjs';
 import { colorButton } from './node-color.mjs';
+import { describe, conflict } from './port-hints.mjs';
 export { hex } from './node-color.mjs';
 const icons = {
   copy: 'M9 9h11v12H9zM5 16H3V3h12v3',
@@ -164,6 +165,7 @@ export function board(editor, select, notify, add, draft, pin, scope) {
     autoFit = true;
   const positions = new Map(),
     ends = new Map();
+  const hints = new WeakMap();
   const loc = (id, p, d) => [id, p, d].join(':');
   function update() {
     world.style.transform = `translate(${x}px,${y}px) scale(${z})`;
@@ -228,7 +230,12 @@ export function board(editor, select, notify, add, draft, pin, scope) {
       if (!a || !b) continue;
       a.classList.add('linked');
       b.classList.add('linked');
-      curve(point(a), point(b), a.style.getPropertyValue('--tone'));
+      const warning = conflict(hints.get(a), hints.get(b));
+      curve(point(a), point(b), warning ? '#efbd58' : a.style.getPropertyValue('--tone'));
+      if (warning) {
+        b.classList.add('usage-warning');
+        b.title = `${b.dataset.tip}\n⚠ ${warning}`;
+      }
     }
   }
   let cable;
@@ -301,7 +308,11 @@ export function board(editor, select, notify, add, draft, pin, scope) {
     btn.append(typeMark(type), el('span', '', custom ? key : names[key] || key.toUpperCase()));
     btn.dataset.type = type;
     btn.style.setProperty('--tone', tone[type]);
-    btn.title = `${id}.${key} · ${type} · ${dir === 'out' ? '右键预览，再次右键返回最终输出' : '右键断开'}`;
+    const op = editor.current.graph.nodes.find((n) => n.id === id).operation;
+    const hint = describe(op, dir === 'out' ? 'outputs' : 'inputs', key, type);
+    hints.set(btn, hint);
+    const usage = hint.axes ? `${hint.text} · ` : '';
+    btn.dataset.tip = btn.title = `${id}.${key} · ${usage}${type} · ${dir === 'out' ? '右键预览，再次右键返回最终输出' : '右键断开'}`;
     btn.dataset.port = key;
     ends.set(loc(id, key, dir), btn);
     const end = { node: id, port: key };

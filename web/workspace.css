@@ -900,3 +900,20 @@ body:has(#multi[aria-pressed='true']) #board {
 .node .inline-control[type='number'] {
   outline-offset: 0;
 }
+#properties { container-type: inline-size; }
+#properties .field:has(.axis) { grid-template-columns: minmax(0, 1fr); }
+#properties .field .pair:has(.axis) { flex-wrap: wrap; justify-content: start; }
+#properties .field .pair label.axis { flex: 1 1 6.75rem; gap: 5px; min-width: 0; }
+#properties .field .axis input[type=number] { flex: 1; width: 0; min-width: 0; max-width: none; }
+#properties .field > span[title] { white-space: normal; overflow-wrap: anywhere; min-width: 0; }
+.node .port.usage-warning::before { content: '⚠'; color: #efbd58; }
+@container (max-width: 310px) {
+  #properties:is(.parameters, :not(.parameters)) .field:has(> .pair) {
+    grid-template-columns: minmax(0, 1fr);
+    height: auto;
+  }
+  #properties .field .pair:has(label) { flex-wrap: wrap; justify-content: start; }
+  #properties .field .pair :is(code,button:not(.color-chip)) {
+    overflow-wrap: anywhere; white-space: normal; max-width: 100%;
+  }
+}
