@@ -1,5 +1,5 @@
 import * as graph from './graph.mjs';
-import { channelFamilies, conversionOptions } from './conversions.mjs';
+import { channelFamilies, conversionOptions, planConversion } from './conversions.mjs';
 import { mathLabels } from './math-labels.mjs';
 
 const lang = () => document.documentElement.lang.startsWith('en') ? 'en' : 'zh';
@@ -61,7 +61,74 @@ export function switchChannel(g, id, kind, ports) {
 const dimensions = ['vec2', 'vec3', 'color'];
 const numeric = (type) => conversionOptions(type).filter(c => c.nodes.length === 1);
 export function canConvert(from, to) {
-  return conversionOptions(from, to).some(c => c.nodes.length === 1);
+  return conversionOptions(from, to).length > 0;
+}
+
+// Only an explicit declaration on this exact literal can authorize decoding.
+function combination(g, from, to, src, dst) {
+  if (!from || !to || from.node === to.node || g.alpha_mode !== 'straight') return;
+  if (src === 'float' && dst === 'color') return 'gray';
+  if (src === 'color' && dst === 'float' && from.port === 'value' &&
+      graph.node(g, from.node).operation.kind === 'color') return 'luminance';
+}
+
+function creationEntry(key) {
+  const [kind, operation, value_type] = key.split(':');
+  const base = graph.catalog.find(op => op.kind === kind && op.operation === operation);
+  if (!base || (value_type && !mathLabels[operation]?.[2].includes(value_type)))
+    throw Error(`Missing conversion template: ${key}`);
+  return { role:'palette', template:{ version:1, operation:value_type ? {...base, value_type} : base } };
+}
+
+// Called only by the interactive editor with a detached copy. An existing
+// wire remains untouched until the user has seen both exact endpoints.
+export function compose(draft, ports, {from, to, recipe}, confirm) {
+  const g = draft.graph, a = graph.node(g, from.node), b = graph.node(g, to.node);
+  const src = ports(a.operation).outputs.find(([k]) => k === from.port)?.[1];
+  const dst = ports(b.operation).inputs.find(([k]) => k === to.port)?.[1];
+  const occupied = g.connections.filter(c => c.to.node === to.node && c.to.port === to.port);
+  const old = occupied[0], ids = new Set([from.node, to.node, old?.from.node]);
+  const protectedNode = n => n.operation.kind === 'parameter' || n.operation.kind === 'wgsl' ||
+    Object.keys(n.input_defaults ?? {}).length || Object.keys(n).some(k =>
+      !['id','version','position','operation','display_name','collapsed','input_defaults'].includes(k));
+  if (!recipe || recipe !== combination(g,from,to,src,dst) || occupied.length > 1 ||
+      g.format !== 'baegraph' || g.public_parameters.length ||
+      Object.keys(g).some(k => !['format','format_version','name','english_name','id','working_space',
+        'alpha_mode','nodes','connections','public_parameters','images'].includes(k)) ||
+      g.nodes.some(n => ids.has(n.id) && protectedNode(n)) ||
+      draft.options.controls?.some(c => ids.has(c.node)) ||
+      (old && [old,old.from,old.to].some(o => Object.keys(o).length !== 2)))
+    throw Error(text('请先核对绑定、分组和端口','Check bindings, groups and ports first'));
+  const label = p => `${p.node} [${p.port}]`;
+  const luma = recipe === 'luminance';
+  const question = luma
+    ? text('我确认源为直色 sRGB。解码一次，忽略 A，插入 5 个节点计算相对亮度。',
+      'I confirm straight sRGB. Decode once, ignore alpha and add 5 luminance nodes.')
+    : text('插入 2 个节点，RGB 共用数值，A = 1。','Add 2 nodes with equal RGB and A = 1.');
+  if (!confirm(`${label(from)} → ${label(to)}\n${question}`)) return;
+  if (old && !confirm(`${text('替换已有连线？','Replace existing wire?')}\n${label(old.from)} → ${label(to)}`)) return;
+  const space = luma ? 'srgb' : undefined;
+  const spec = conversionOptions(src,dst,space).find(c => c.id === recipe);
+  const catalog = {
+    nodes: Object.fromEntries(spec.nodes.map(({key}) => [key, creationEntry(key)])),
+    document: {limits:{idPattern:'^[a-zA-Z0-9_.-]{1,128}$', finiteAbsMax:1e7}},
+  };
+  const used = new Set([...g.nodes.map(n => n.id), ...(draft.options.wgsl_ids ?? []).map(w => w.node)]);
+  const plan = planConversion(catalog, {
+    from:src, to:dst, space, choice:recipe, source:from, target:to,
+    position:[a.position[0], Math.max(...g.nodes.map(n => n.position[1])) + 420],
+    allocate(part) {
+      const base = `cv_${part}`;
+      let id = base, i = 0;
+      while (used.has(id)) id = `${base}_${++i}`;
+      used.add(id);
+      return id;
+    },
+  });
+  for (const n of plan.nodes) graph.create(g,n.operation,n.position,n.id);
+  if (old) g.connections.splice(g.connections.indexOf(old),1);
+  g.connections.push(...plan.connections);
+  return plan.output;
 }
 
 // Every row owns a complete edit. Folding and searching only change the view.
@@ -117,9 +184,16 @@ export function menuItems(app, wire, insert) {
         `转为数值 convert to scalar float ${c.zh} ${c.en} ${t}`, 'convert',
         text('转为数值','Convert to scalar'), c.input.port, c.output.port);
     }
-  } else if (src === 'float' && canConvert(src, dst)) {
+  } else if (src === 'float' && ['vec2','vec3'].includes(dst)) {
     add({ kind:'splat', value_type:dst }, `splat:${dst}`, `${text('扩展数值','Repeat scalar')} → ${dimension(dst)}`,
       'splat', '扩展向量 repeat scalar', 'splat', '', 'value', 'value');
+  }
+  const recipe = combination(app.current.graph, from, to, src, dst);
+  if (recipe) {
+    const name = recipe === 'gray' ? text('不透明灰度 · 2 个节点','Opaque gray · 2 nodes')
+      : text('确认直色 sRGB → 相对亮度 · 5 个节点','Confirm straight sRGB → luminance · 5 nodes');
+    rows.push([name, `convert:${recipe}`, () => insert({recipe,from,to}), 'convert',
+      {aliases:'组合 conversion ' + (recipe === 'gray' ? '灰度 grayscale' : '亮度 luminance')}]);
   }
   return rows;
 }

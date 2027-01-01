@@ -71,6 +71,13 @@ function add(position, anchor = $('add'), wire = {}) {
   const revision = app.status().revision;
   try {
     const items = menuItems(app, wire, (choice) => {
+      if (choice.recipe) {
+        try {
+          const pin = app.composeWire(choice, revision, message => window.confirm(message));
+          if (pin) view.reveal(pin.node, pin.port);
+        } catch (e) { notify(e.message); }
+        return;
+      }
       const result = action('insert_linked', { ...choice, revision, position: position ?? view.insertion() });
       if (result) view.reveal(result.id, choice.output);
     });

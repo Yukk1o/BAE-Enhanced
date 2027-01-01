@@ -1,5 +1,5 @@
 import * as graph from './graph.mjs';
-import { switchChannel } from './node-actions.mjs';
+import { compose, switchChannel } from './node-actions.mjs';
 import { pack } from './compiler.mjs';
 import { checkedCamera } from './camera.mjs';
 
@@ -235,6 +235,17 @@ export function editor(core, initial, changed) {
       return !!future.length;
     },
     status,
+    composeWire(choice, base, confirm) {
+      if (base !== revision) throw Error('节点图已更改 / Graph changed');
+      const draft = structuredClone(project);
+      const output = compose(draft, core.ports, choice, confirm);
+      if (!output) return;
+      const checked = inspectEdit(draft);
+      if (checked.problem) throw Error(checked.problem);
+      if (base !== revision) throw Error('节点图已更改 / Graph changed');
+      commit(draft, 'create', output.node, checked);
+      return output;
+    },
     apply,
     propose,
     plugin,
