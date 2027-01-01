@@ -39,6 +39,8 @@
 | 原版扩展面板 | `web/index.html`、`web/app.mjs`、`web/compiler.mjs`、`examples/graph_web.rs` 和 `tools/build-web.mjs`。开发网页用 Node.js、Cargo、`wasm32-unknown-unknown`，从根目录运行 `node tools/build-web.mjs` 生成 `_site` | 原版 `crates/bae-plugin/src/manifest.rs` 要求 API 1.1 的 `[[panel]]` 和包内 HTML。`contents.rs` 白名单缺 `.wasm`、`.baegraph`，`apps/bae/src/shell/cep_views/web.rs` 有资源及脚本策略。原版组须另定受支持的编译与图数据接口，不能直接打包 `_site`，不放宽权限 |
 | 完整桌面 | `crates/bae-model/src/effect/image_graph.rs`、`crates/bae-motion/src/node_graph.rs`、`crates/bae-motion/src/effect/{graph,node}.rs`、`crates/bae-ui-motion/src/node_graph.rs`、`crates/bae-effects/src/categories/generate/image_graph.rs`，配合 `bae-anim`、`bae-render`、`bae-host` 及同版 `bae-aex-runner` | 图编辑、命令、撤销、参数求值与 GPU 调度均为桌面集成能力。原版面板只可使用 `crates/bae-script/src/panel.rs` 允许的调用，事务入口为 `apps/bae/src/document/panels.rs` |
 
+第 16 版整幅邻域发光的接入顺序、旧图回退、探针生成和预算边界见[遮罩火花与邻域发光](../docs/spark-glow.md)。
+
 ## 交独立组
 
 - 使用仓库 `rust-toolchain.toml` 指定的 Rust 1.100，独立 `target` 和空 `BAE_HOME`。本次沿用节点集成线，另线 `enhanced/isolated-0.2.11` 的安装身份、独立配置和手动更新策略未移入。禁止覆盖已安装版本或共用正式配置。
