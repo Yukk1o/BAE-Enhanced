@@ -338,7 +338,7 @@ export function board(editor, select, notify, add, draft, pin, scope) {
   }
   function inlineControl(id, p) {
     if (p.type === 'color') {
-      const chip = colorButton(editor, draft, id, p.key, p.name || p.key, p.default, select);
+      const chip = colorButton(editor, draft, id, p.key, p.name || p.key, p.default, { select });
       chip.classList.add('inline-control');
       return chip;
     }
@@ -488,7 +488,7 @@ export function board(editor, select, notify, add, draft, pin, scope) {
       }
       if (k === 'gradient') gradientControls(box, n);
       if (k === 'color') {
-        const strip = colorButton(editor, draft, n.id, 'value', '纯色', op.value, select);
+        const strip = colorButton(editor, draft, n.id, 'value', '纯色', op.value, { select });
         strip.classList.add('strip');
         box.append(strip);
       }

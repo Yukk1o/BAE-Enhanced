@@ -25,14 +25,14 @@ export function cancelColor() {
   cancel?.();
 }
 
-export function colorButton(editor, draft, id, key, name, value, select) {
+export function colorButton(editor, draft, id, key, name, value, { select, commit } = {}) {
   const chip = document.createElement('button');
   chip.type = 'button';
   chip.className = 'color-chip';
   chip.title = name;
   chip.setAttribute('aria-label', name);
   chip.setAttribute('aria-haspopup', 'dialog');
-  const project = editor.current;
+  const graph = editor.current.graph;
   function paint(color) {
     chip.title = `${name} · ${hex(color).toUpperCase()} · ${+(color[3] * 100).toFixed(2)}%`;
     chip.style.setProperty('--ink', cssColor(color));
@@ -42,7 +42,7 @@ export function colorButton(editor, draft, id, key, name, value, select) {
   chip.onclick = () => {
     cancelColor();
     select?.(id);
-    if (!chip.isConnected || editor.current !== project) return;
+    if (!chip.isConnected || editor.current.graph !== graph) return;
     const revision = editor.status().revision;
     const dialog = document.createElement('dialog');
     dialog.className = 'color-editor';
@@ -64,7 +64,7 @@ export function colorButton(editor, draft, id, key, name, value, select) {
     const code = get('[type=text]'), ok = get('.primary');
     const rgba = value.slice();
     let model = hsv(rgba);
-    const valid = () => dialog.open && chip.isConnected && editor.current === project &&
+    const valid = () => dialog.open && chip.isConnected && editor.current.graph === graph &&
       editor.status().revision === revision;
     function close() {
       if (cancel !== close) return;
@@ -83,7 +83,10 @@ export function colorButton(editor, draft, id, key, name, value, select) {
       if (!valid() || ok.disabled) return close();
       if (rgba.every((n, i) => n === value[i])) return close();
       try {
-        editor.apply('node_set', { id, key, value: rgba.slice() });
+        if (commit) {
+          commit(rgba.slice());
+          value = rgba.slice();
+        } else editor.apply('node_set', { id, key, value: rgba.slice() });
         close();
       } catch (e) {
         code.setCustomValidity(e.message);

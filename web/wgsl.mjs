@@ -1,4 +1,5 @@
 import { el, typeMark } from './board.mjs';
+import { colorButton } from './node-color.mjs';
 import { extractControl, literalSelection } from './wgsl-edit.mjs';
 
 const functions =
@@ -276,6 +277,7 @@ export function watchDraft(body, app, node, draft, read) {
     { once: true },
   );
   update();
+  return update;
 }
 
 export function portsDialog(body, app, node, draft) {
@@ -289,7 +291,7 @@ export function portsDialog(body, app, node, draft) {
   footer.append(msg, apply);
   body.append(list, footer);
   const wires = app.current.graph.connections;
-  let codes = [];
+  let codes = [], colorDraft;
   function commit() {
     try {
       if (revision !== app.status().revision) throw Error('节点图已更改，请重新打开。');
@@ -384,11 +386,23 @@ export function portsDialog(body, app, node, draft) {
           ),
         );
       }
+    } else if (p.type === 'color') {
+      const preview = (edit) => {
+        colorDraft = edit && { port: p, value: edit.value };
+        updatePreview();
+      };
+      const chip = colorButton(app, preview, node.id, p.key, p.name || p.key, p.default, {
+        commit(value) {
+          p.default = value;
+          list.oninput();
+        },
+      });
+      values.append(field('默认颜色', chip));
     } else
       p.default.forEach((x, j) =>
         values.append(
           field(
-            (p.type === 'color' ? 'RGBA' : 'XYZ')[j],
+            'XYZ'[j],
             text(x, (v) => (p.default[j] = v), true),
           ),
         ),
@@ -493,5 +507,10 @@ export function portsDialog(body, app, node, draft) {
     }
   };
   render();
-  watchDraft(body, app, node, draft, () => ({ inputs, outputs }));
+  const updatePreview = watchDraft(body, app, node, draft, () => ({
+    inputs: colorDraft
+      ? inputs.map((p) => p === colorDraft.port ? { ...p, default: colorDraft.value } : p)
+      : inputs,
+    outputs,
+  }));
 }
