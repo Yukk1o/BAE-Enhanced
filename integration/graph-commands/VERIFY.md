@@ -1,4 +1,16 @@
-# 330.1 独立复验单
+# 336.1 独立复验单
+
+## 新增发现命令
+
+以下是待验条件。以相同的 `discovery/*.json` 请求调用原版 `plugin_local_tools_nodegraph_discover`、网页 `graph_discover` 和离线 `node tools/graph-commands.mjs discover <请求文件>`。`expected-facts.json` 只列关键预期，不作为请求发送。`keys` 对应 `nodes[].key`，`inputs/outputs` 对应该行 `matches` 两侧，`compiler` 对应 `compiler.status`，`numeric_id` 取 `binding`，错误查 `error`。
+
+1. 原版先从只读 `tools/list` 取真实工具和 Schema，确认旧两条与新增一条各出现一次。空白工程传 `all`，再传 `first`、`second`，按 `next_offset` 走到尾页。合并所有 `creatable:true` 页与 `sources.json` 的 `create` 依序比对，条件固定为无图 v16。检查名称和方向键与 283.1 一致，改动响应再查不得影响下一次。页外空数组不应将总数改成 0。
+2. `gradient` 查模板，再查 `existing`。已有渐变不能重复创建，但可依据字段执行 `examples/gradient.edit.json`。`mapping` 以同名、带点的 `tile.1` 和 `tile.2` 选线，保留四个可接输入和单个输出，核对占用来源。执行 `examples/mapping.edit.json`，对照同名期望文件，组、别名、动画附件及公开顺序保持，原线由两条新线替代。326.1 应拒绝该变换。
+3. `invert` 应指向 `color_math` 的反相变体。核对 `color` 输入输出不合并，按 `examples/single.edit.json` 接出一次反相。`split` 的四个浮点出口和 `two-inputs` 的前景、背景不可折叠成单口。`old`、`too-new`、`output`、`binding` 分别查旧图模板门槛、不可读取、仅可读出口和受保护专线。普通类型筛选不得返回专线。
+4. 所有 `empty-*` 预期成功空集。逐个 `reject-*` 核错误码和路径，区分宿主 Schema 前置拒绝与脚本返回。补测 `null`、负偏移、未知字段、两端方向交换、相同名称不同键、无关图的旧端点。无图时不要把缺文档的端点当作纯类型筛选。
+5. 记录新增入口前后工程状态、权限、退出码和真实返回层级。停用并重启后重新发现。回退 330.1 和原版 331 后只应恢复旧两条命令。未实测脚本引擎、原版打包加载、CLI 桥接、网页注册、命令限额、双端数据或宿主行为。
+
+## 330.1 兼容回归
 
 以下均为预期。保留原请求，使用独立副本。记录插件版本、脚本摘要、增强版提交、各端返回和宿主是否在入口前拒绝。先用同一份 JSON 调用离线 CLI 和原版脚本，再对照增强版网页 `graph_inspect/graph_edit`。网页响应需先解一次 JSON。对象按值、数组按序对比。`*.expected.json` 是由固定源图和目录构造的参考值，未运行命令取得。
 

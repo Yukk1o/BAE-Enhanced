@@ -394,10 +394,12 @@ function discoverNodes(data) {
   for (const d of definitions) {
     if (data.key && d.key !== data.key) continue;
     const inline = d.role === 'inline';
-    const readMin = d.key === 'gradient' ? Math.max(d.min, 2) : d.min;
-    const readable = version >= readMin && (!inline || version >= 2);
+    // The gradient's five required saved defaults and its binding nodes need a v2+ document.
+    const readMin = d.key === 'gradient' || inline ? Math.max(d.min, 2) : d.min;
+    const readable = version >= readMin;
     const reason = !readable ? 'version' : d.role !== 'palette' ? 'read_only' :
-      version < d.addMin ? 'template_version' : d.key === 'gradient' && hasGradient ? 'already_present' : null;
+      version < d.addMin ? 'template_version' : d.key === 'gradient' && hasGradient ? 'already_present' :
+      state && state.nodes.size >= 512 ? 'node_limit' : null;
     if (own(data, 'creatable') && data.creatable !== (reason === null)) continue;
     const ordinary = side => inline ? [] : d[side].map(p => ({ ...p, ...d.labels[side][p.key] }));
     const inputs = ordinary('inputs'), outputs = ordinary('outputs');
@@ -407,7 +409,7 @@ function discoverNodes(data) {
     const row = {
       key: d.key, name: d.labels.name, english_name: d.labels.english_name, role: d.role,
       operation: d.template.operation, readable, creatable: reason === null, reason,
-      min_version: inline ? Math.max(readMin, 2) : readMin,
+      min_version: readMin,
       add_min_version: d.role === 'palette' ? d.addMin : null,
       inputs, outputs, matches, fields: readable ? editableFields(d, version) : [],
       compiler: compilerShapes(d, version),

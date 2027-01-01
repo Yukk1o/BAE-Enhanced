@@ -10,7 +10,7 @@ import { definitions, gradientSpec } from '../../web/command-catalog.mjs';
 const [, , samples, out] = process.argv;
 if (!samples || !out) throw Error('Supply the 326.1 sample directory and a new output directory');
 const root = fileURLToPath(new URL('../../', import.meta.url));
-const base = 'f521f99108b37a1d645e553b00ba3999ca54eefe';
+const base = '8c327719724c32c3521c4397039123dc3bec92a2';
 const git = (...args) => execFileSync('git', args, { cwd: root });
 const source = file => readFileSync(join(root, file), 'utf8').replace(/\r\n/g, '\n');
 const save = (file, data) => writeFileSync(join(out, file), data, { flag: 'wx' });
@@ -22,7 +22,7 @@ function sample(file) {
   return JSON.parse(bytes);
 }
 mkdirSync(out);
-for (const dir of ['web', 'tools', 'examples']) mkdirSync(join(out, dir));
+for (const dir of ['web', 'tools', 'examples', 'discovery']) mkdirSync(join(out, dir));
 const runtime = ['web/command-catalog.mjs', 'web/graph-commands.mjs', 'web/command-schemas.mjs', 'tools/graph-commands.mjs'];
 for (const file of runtime) copyFileSync(join(root, file), join(out, file));
 for (const file of ['README.md', 'VERIFY.md']) save(file, source(`integration/graph-commands/${file}`));
@@ -109,8 +109,76 @@ const orphan = structuredClone(gradient);
 orphan.groups[0].outputs[0].node = 'missing';
 bad('group', orphan, [set], 'E_PORT', 'document.groups[0].outputs[0]');
 saveExample('errors', errors);
+
+// Fixed input requests and partial expectations for the independent group.
+// These are selected by hand, without importing the command implementation.
+const expected = {};
+function discovery(name, request, facts) {
+  json(`discovery/${name}.json`, request);
+  expected[name] = facts;
+}
+discovery('all', {}, { first: 'uv', next_offset: 16 });
+discovery('first', { creatable: true, limit: 1 }, { keys: ['uv'], next_offset: 1 });
+discovery('second', { creatable: true, limit: 1, offset: 1 }, { keys: ['image'], next_offset: 2 });
+discovery('gradient', { key: 'gradient', input_type: 'vec2', output_type: 'color', creatable: true },
+  { keys: ['gradient'], inputs: ['coordinate'], outputs: ['color'], editable: 'falloff' });
+discovery('existing', { document: gradient, key: 'gradient' },
+  { keys: ['gradient'], creatable: false, reason: 'already_present' });
+discovery('mapping', { document: gradient, key: 'uv_mapping', creatable: true,
+  from: toPort('tile.1', 'value'), to: toPort('tile.2', 'coordinate') },
+  { keys: ['uv_mapping'], inputs: ['coordinate', 'translation', 'scale', 'pivot'], outputs: ['value'],
+    occupied_by: toPort('tile.1', 'value'), compiler: 'unavailable' });
+const mappingOps = [
+  { op: 'disconnect', from: toPort('tile.1', 'value'), to: toPort('tile.2', 'coordinate') },
+  { op: 'add', key: 'uv_mapping', id: 'map.1', position: [1, 60] },
+  { op: 'set', node: 'map.1', key: 'rotation', value: 15 },
+  { op: 'connect', from: toPort('tile.1', 'value'), to: toPort('map.1', 'coordinate') },
+  { op: 'connect', from: toPort('map.1', 'value'), to: toPort('tile.2', 'coordinate') },
+];
+saveExample('mapping.edit', { document: gradient, ops: mappingOps });
+const mapped = structuredClone(gradient);
+mapped.graph.nodes.push({
+  id: 'map.1', version: 1, position: [1, 60], operation: { kind: 'uv_mapping' },
+  input_defaults: {
+    translation: { type: 'vec2', value: [0, 0] }, rotation: { type: 'float', value: 15 },
+    scale: { type: 'vec2', value: [1, 1] }, pivot: { type: 'vec2', value: [0.5, 0.5] },
+  },
+});
+mapped.graph.connections = [
+  ...gradient.graph.connections.filter(w => w.to.port !== 'coordinate'),
+  { from: toPort('tile.1', 'value'), to: toPort('map.1', 'coordinate') },
+  { from: toPort('map.1', 'value'), to: toPort('tile.2', 'coordinate') },
+];
+saveExample('mapping.edit.expected', { ok: true, document: mapped });
+discovery('invert', { document: pass, key: 'color_math', creatable: true,
+  from: toPort('tile.3'), to: toPort('tile.5') },
+  { keys: ['color_math'], inputs: ['color'], outputs: ['color'], occupied_by: toPort('tile.3'), compiler: 'conditional' });
+discovery('split', { key: 'split_color', output_type: 'float' },
+  { keys: ['split_color'], outputs: ['r', 'g', 'b', 'a'] });
+discovery('two-inputs', { key: 'layer_over', input_type: 'color' },
+  { keys: ['layer_over'], inputs: ['foreground', 'background'], compiler: 'unavailable' });
+discovery('old', { key: 'uv_mapping', format_version: 1 },
+  { keys: ['uv_mapping'], readable: true, creatable: false, reason: 'template_version' });
+discovery('too-new', { key: 'layer_over', format_version: 14 },
+  { keys: ['layer_over'], readable: false, creatable: false, reason: 'version' });
+discovery('output', { key: 'color_output' }, { keys: ['color_output'], reason: 'read_only', creatable: false });
+discovery('binding', { key: 'parameter:a' }, { keys: ['parameter:a'], inputs: [], outputs: [], numeric_id: 1 });
+discovery('empty-binding', { key: 'parameter:a', output_type: 'color' }, { keys: [] });
+discovery('empty-key', { key: 'unknown.1' }, { keys: [] });
+discovery('empty-type', { input_type: 'image', output_type: 'float' }, { keys: [] });
+discovery('reject-binding', { document: gradient, from: toPort('tile.4', 'value') }, { code: 'E_BINDING', path: 'from.port' });
+discovery('reject-field', { document: gradient, to: toPort('tile.2', 'falloff') }, { code: 'E_BINDING', path: 'to.port' });
+discovery('reject-direction', { document: invert, from: toPort('tile.5') }, { code: 'E_PORT', path: 'from.port' });
+discovery('reject-id', { document: invert, from: toPort('tile', 'value') }, { code: 'E_NODE', path: 'from.node' });
+discovery('reject-conflict', { document: invert, from: toPort('tile.4'), input_type: 'float' }, { code: 'E_TYPE', path: 'input_type' });
+discovery('reject-source', { from: toPort('tile.1') }, { code: 'E_REQUIRED', path: 'document' });
+discovery('reject-version', { document: invert, format_version: 2 }, { code: 'E_VERSION', path: 'format_version' });
+discovery('reject-type', { output_type: 'Color' }, { code: 'E_TYPE', path: 'output_type' });
+discovery('reject-extra', { name: '颜色' }, { code: 'E_UNKNOWN', path: '$.name' });
+discovery('reject-limit', { limit: 0 }, { code: 'E_SCHEMA', path: 'limit' });
+json('discovery/expected-facts.json', expected);
 json('sources.json', {
-  version: '330.1', base, commit: git('rev-parse', 'HEAD').toString().trim(),
+  version: '336.1', base, commit: git('rev-parse', 'HEAD').toString().trim(),
   branch: git('branch', '--show-current').toString().trim(),
   upstream: 'FELIXDAD/BetterEffects@10e92330e6c6365972e9906b158fe8d5909d07f4',
   catalog283: '2424a306f1dd128b893535e86ae06c61cdae30747e0793414ce03f4e5584a608',
