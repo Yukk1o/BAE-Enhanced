@@ -274,6 +274,13 @@ pub fn export(bytes: &[u8], options: &Options) -> Result<Source, String> {
     if program
         .steps
         .iter()
+        .any(|s| matches!(s.operation, crate::Operation::NeighborhoodGlow {}))
+    {
+        return Err("Neighborhood Glow needs multiple desktop passes. Stock plugin export is unsupported. Save the editable .baegraph.".into());
+    }
+    if program
+        .steps
+        .iter()
         .any(|step| matches!(step.operation, crate::Operation::LayerOver {}))
     {
         return Err("Layer Over requires BAE Enhanced. Save the editable .baegraph instead of exporting a stock plugin.".into());

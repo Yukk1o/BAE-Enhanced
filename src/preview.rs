@@ -83,6 +83,13 @@ fn build_preview(
         None
     };
     let (program, _) = build_at(&doc, monitor.map(|_| root))?;
+    if program
+        .steps
+        .iter()
+        .any(|s| matches!(s.operation, Operation::NeighborhoodGlow {}))
+    {
+        return Err("Neighborhood Glow needs full-resolution desktop rendering. Apply the graph to a layer or monitor the source before glow.".into());
+    }
     let mut shader = String::from(concat!(
         include_str!("math.wgsl"),
         include_str!("preview.wgsl")

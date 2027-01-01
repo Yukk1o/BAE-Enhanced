@@ -9,6 +9,7 @@ use std::sync::Arc;
 /// gradient/invert shader. Constants occupy uniform slots starting at 6.
 pub struct Compiled {
     pub plan: Plan,
+    pub glow: Option<crate::glow::Glow>,
     pub body: Option<Arc<str>>,
     pub constants: Vec<[f32; 4]>,
     pub controls: Vec<crate::WgslParam>,
@@ -19,6 +20,7 @@ impl Compiled {
         let program = crate::program(data)?;
         let mut shader = Self {
             plan: program.plan,
+            glow: crate::glow::settings(&program).ok()?,
             body: None,
             constants: Vec::new(),
             controls: Vec::new(),
@@ -27,7 +29,15 @@ impl Compiled {
             return Some(shader);
         }
         let mut body = String::new();
-        evaluate(&program, &mut body, &mut shader.constants, None)?;
+        lower(
+            &program,
+            &mut body,
+            Target::Desktop {
+                constants: &mut shader.constants,
+                monitor: None,
+                glow: shader.glow.as_mut(),
+            },
+        )?;
         shader.controls = program.controls;
         shader.body = Some(body.into());
         Some(shader)
@@ -40,7 +50,15 @@ pub(crate) fn evaluate(
     constants: &mut Vec<[f32; 4]>,
     monitor: Option<(usize, Type)>,
 ) -> Option<()> {
-    lower(program, body, Target::Desktop { constants, monitor })
+    lower(
+        program,
+        body,
+        Target::Desktop {
+            constants,
+            monitor,
+            glow: None,
+        },
+    )
 }
 
 pub(crate) const COORDS: &str = "let graph_pos = p-vec2f(u.layer.xy);\nlet graph_uv = graph_pos/max(vec2f(u.layer.zw-u.layer.xy),vec2f(1.0));\n";
@@ -49,6 +67,7 @@ pub(crate) enum Target<'a> {
     Desktop {
         constants: &'a mut Vec<[f32; 4]>,
         monitor: Option<(usize, Type)>,
+        glow: Option<&'a mut crate::glow::Glow>,
     },
     Plugin(&'a std::collections::HashMap<usize, String>),
 }
@@ -65,6 +84,7 @@ pub(crate) fn lower(
     let mut names: Vec<Vec<String>> = Vec::new();
     let mut statements = Vec::with_capacity(program.steps.len());
     let mut paths = std::collections::BTreeSet::new();
+    let mut cut = None;
     for (i, step) in program.steps.iter().enumerate() {
         statements.push(String::new());
         let body = statements.last_mut()?;
@@ -127,6 +147,25 @@ pub(crate) fn lower(
             // Color wires are straight. Only graph_output premultiplies the final pixel.
             Op::ApplyMask {} => format!("vec4f({a}.rgb,{a}.a*saturate({b}*{c}))"),
             Op::LayerOver {} => format!("graph_layer_over({a},{b})"),
+            Op::NeighborhoodGlow {} => {
+                let Target::Desktop {
+                    glow: Some(settings),
+                    ..
+                } = &target
+                else {
+                    return None;
+                };
+                if settings.gain == 0. {
+                    // Leave the original sharp path intact, with no texture round trip.
+                    "vec4f(0.0)".into()
+                } else {
+                    cut = Some((i, step.args[0]));
+                    let tint = args.next()?;
+                    format!(
+                        "vec4f({tint}.rgb,saturate({c}*textureLoad(map_a,vec2i(graph_pos),0).r))"
+                    )
+                }
+            }
             Op::Camera {} => {
                 names.push(
                     crate::camera::OUTPUTS
@@ -280,7 +319,9 @@ let visible{i} = select(0.0,1.0,front{i} && all(uv{i} >= vec2f(0.0)) && all(uv{i
         for &end in &paths {
             crate::instances::path_renderer(program, body, end);
         }
-        write!(body, "\nfn evaluate(p:vec2f)->vec4f {{\n{COORDS}{sample}").ok()?;
+        let start = body.len();
+        let header = "\nfn evaluate(p:vec2f)->vec4f {\n";
+        write!(body, "{header}{COORDS}{sample}").ok()?;
         if program
             .steps
             .iter()
@@ -291,6 +332,49 @@ let visible{i} = select(0.0,1.0,front{i} && all(uv{i} >= vec2f(0.0)) && all(uv{i
         }
         if program.plan.camera {
             body.push_str(include_str!("camera.wgsl"));
+        }
+        if let Some((at, (source, row))) = cut {
+            let Target::Desktop {
+                glow: Some(settings),
+                ..
+            } = &mut target
+            else {
+                return None;
+            };
+            // Same slot layout, time, camera and path functions as the final pass.
+            let mut first = body[..start].to_owned();
+            first.push_str(include_str!("glow_input.wgsl"));
+            first.push_str(&body[start + header.len()..]);
+            for line in &statements[..at] {
+                first.push_str(line);
+            }
+            let color = &names[source][row];
+            writeln!(first, "let linear_a = saturate({color}.a);\nreturn vec4f(graph_linear({color}.rgb)*linear_a,linear_a);\n}}").ok()?;
+            settings.materialize = first.into();
+
+            // Only replace a shared mask consumed by over/glow. Other consumers
+            // may need the original straight RGB even at zero coverage.
+            if matches!(program.steps[source].operation, Op::ApplyMask {})
+                && program.steps.iter().all(|s| {
+                    !s.args.contains(&(source, row))
+                        || matches!(s.operation, Op::LayerOver {} | Op::NeighborhoodGlow {})
+                })
+            {
+                statements[source] = format!(
+                    "let sharp = textureLoad(map_b,vec2i(graph_pos)+vec2i(0,1),0);\nlet {color} = vec4f(graph_srgb(sharp.rgb/select(1.0,sharp.a,sharp.a>0.0)),sharp.a);\n"
+                );
+                let mut live = vec![false; statements.len()];
+                *live.last_mut()? = true;
+                for i in (0..statements.len()).rev() {
+                    if !live[i] {
+                        statements[i].clear();
+                    } else if i != source {
+                        for &(parent, _) in &program.steps[i].args {
+                            live[parent] = true;
+                        }
+                    }
+                }
+            }
         }
     }
     for statement in &statements {

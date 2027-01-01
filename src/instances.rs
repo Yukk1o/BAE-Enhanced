@@ -135,7 +135,12 @@ pub(crate) fn dependencies(program: &Program) -> Result<Vec<bool>, String> {
                 needed[step.args[1].0] = true;
                 needed[step.args[2].0] = true;
             }
-            Op::Image { .. } | Op::SampleImage { .. } | Op::InstanceRender {} if needed[i] => {
+            Op::Image { .. }
+            | Op::SampleImage { .. }
+            | Op::InstanceRender {}
+            | Op::NeighborhoodGlow {}
+                if needed[i] =>
+            {
                 return Err("Instance inputs cannot sample images or rendered instances".into());
             }
             _ => {}

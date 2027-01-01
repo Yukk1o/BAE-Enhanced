@@ -14,6 +14,7 @@ pub use controls::WgslParam;
 mod curve;
 pub mod emission;
 mod expression;
+pub mod glow;
 mod instances;
 mod mask;
 pub mod plugin;
@@ -40,7 +41,8 @@ pub const PULSE_PORTS: &[u8] = include_bytes!("../examples/pulse-ports.baegraph"
 pub const PRISM_DIAL: &[u8] = include_bytes!("../examples/prism-dial.baegraph");
 pub const CAMERA_TARGET: &[u8] = include_bytes!("../examples/camera-target.baegraph");
 pub const CAMERA_GRID: &[u8] = include_bytes!("../examples/camera-grid.baegraph");
-pub const FORMAT_VERSION: u32 = 15;
+pub const FORMAT_VERSION: u32 = 16;
+pub const SPARK_GLOW: &[u8] = include_bytes!("../examples/spark-glow.baegraph");
 pub const LAYER_OVER: &[u8] = include_bytes!("../examples/layer-over.baegraph");
 pub const MASK_OVER: &[u8] = include_bytes!("../examples/mask-over.baegraph");
 pub const INSTANCE_MASK: &[u8] = include_bytes!("../examples/instance-mask.baegraph");
@@ -344,7 +346,7 @@ fn build_at(doc: &Document, sink: Option<usize>) -> Result<(Program, Vec<Option<
     for node in &doc.nodes {
         if matches!(
             node.operation,
-            Operation::ApplyMask {} | Operation::LayerOver {}
+            Operation::ApplyMask {} | Operation::LayerOver {} | Operation::NeighborhoodGlow {}
         ) {
             mask::check_inputs(doc, node)?;
         }
@@ -399,6 +401,7 @@ fn build_at(doc: &Document, sink: Option<usize>) -> Result<(Program, Vec<Option<
             program.emissions.insert(i, schedule);
         }
     }
+    glow::settings(&program)?;
     instances::dependencies(&program)?;
     Ok((program, order))
 }
@@ -453,6 +456,10 @@ fn sort(doc: &Document, sink: Option<usize>) -> Option<(Program, Vec<Option<usiz
             return None;
         }
         match op {
+            Op::NeighborhoodGlow {} => {
+                plan.general = true;
+                plan.resamples = true;
+            }
             Op::Camera {} => {
                 plan.camera = true;
                 plan.general = true;
@@ -633,6 +640,7 @@ fn sort(doc: &Document, sink: Option<usize>) -> Option<(Program, Vec<Option<usiz
                 }
                 let port = signatures[i].0[row].0;
                 let default = match op {
+                    Op::NeighborhoodGlow {} => glow::default_input(port)?,
                     Op::ApplyMask {} if port == "strength" => Op::Float { value: 1. },
                     Op::ParticleEmit {}
                     | Op::InstanceScale {}
