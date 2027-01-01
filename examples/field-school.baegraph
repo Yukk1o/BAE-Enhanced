@@ -1,0 +1,755 @@
+{
+  "format": "baegraph",
+  "format_version": 9,
+  "id": "field_school",
+  "name": "闭合路径与三场实例",
+  "english_name": "Field School",
+  "working_space": "srgb",
+  "alpha_mode": "straight",
+  "nodes": [
+    {
+      "id": "route",
+      "version": 1,
+      "operation": {
+        "kind": "wgsl",
+        "inputs": [
+          {
+            "key": "copies",
+            "name": "数量",
+            "english_name": "Copies",
+            "type": "float",
+            "default": 16,
+            "range": [
+              1,
+              28
+            ]
+          },
+          {
+            "key": "offset",
+            "name": "偏移（圈）",
+            "english_name": "Offset (turns)",
+            "type": "float",
+            "default": 0,
+            "range": [
+              -1,
+              1
+            ]
+          },
+          {
+            "key": "speed",
+            "name": "速度（圈/秒）",
+            "english_name": "Speed (turns/s)",
+            "type": "float",
+            "default": 0.25,
+            "range": [
+              -1,
+              1
+            ]
+          },
+          {
+            "key": "radius_scale",
+            "name": "路径倍率",
+            "english_name": "Path scale",
+            "type": "float",
+            "default": 1,
+            "range": [
+              0,
+              1.5
+            ]
+          }
+        ],
+        "outputs": [
+          {
+            "key": "copies",
+            "type": "float",
+            "expression": "copies"
+          },
+          {
+            "key": "offset",
+            "type": "float",
+            "expression": "offset"
+          },
+          {
+            "key": "speed",
+            "type": "float",
+            "expression": "speed"
+          },
+          {
+            "key": "radius_scale",
+            "type": "float",
+            "expression": "radius_scale"
+          }
+        ]
+      },
+      "position": [
+        0,
+        0
+      ],
+      "display_name": "航线参数"
+    },
+    {
+      "id": "path",
+      "version": 1,
+      "operation": {
+        "kind": "instance_path"
+      },
+      "position": [
+        280,
+        0
+      ]
+    },
+    {
+      "id": "coords",
+      "version": 1,
+      "operation": {
+        "kind": "uv"
+      },
+      "position": [
+        0,
+        370
+      ]
+    },
+    {
+      "id": "size",
+      "version": 1,
+      "operation": {
+        "kind": "resolution"
+      },
+      "position": [
+        0,
+        510
+      ]
+    },
+    {
+      "id": "radial",
+      "version": 1,
+      "operation": {
+        "kind": "wgsl",
+        "inputs": [
+          {
+            "key": "point",
+            "type": "vec2"
+          },
+          {
+            "key": "size",
+            "type": "vec2"
+          },
+          {
+            "key": "focus",
+            "name": "中心",
+            "english_name": "Focus",
+            "type": "vec2",
+            "default": [
+              0.76,
+              0.32
+            ]
+          },
+          {
+            "key": "radius",
+            "name": "半径（像素）",
+            "english_name": "Radius (px)",
+            "type": "float",
+            "default": 640,
+            "range": [
+              1,
+              1400
+            ]
+          }
+        ],
+        "outputs": [
+          {
+            "key": "weight",
+            "type": "float",
+            "expression": "1.0 - smoothstep(0.0, max(radius, 0.00001), length((point - focus) * size))"
+          }
+        ]
+      },
+      "position": [
+        260,
+        370
+      ],
+      "display_name": "圆形场"
+    },
+    {
+      "id": "field",
+      "version": 1,
+      "operation": {
+        "kind": "as_field"
+      },
+      "position": [
+        535,
+        370
+      ]
+    },
+    {
+      "id": "settings",
+      "version": 1,
+      "operation": {
+        "kind": "wgsl",
+        "inputs": [
+          {
+            "key": "factor",
+            "name": "缩放倍数",
+            "english_name": "Scale factor",
+            "type": "float",
+            "range": [
+              0,
+              1.75
+            ],
+            "default": 1.46
+          },
+          {
+            "key": "tint",
+            "name": "目标色",
+            "english_name": "Tint",
+            "type": "color",
+            "default": [
+              1,
+              0.13,
+              0.42,
+              1
+            ]
+          },
+          {
+            "key": "degrees",
+            "type": "float",
+            "name": "角度（度）",
+            "english_name": "Angle (degrees)",
+            "range": [
+              -180,
+              180
+            ],
+            "default": 32
+          },
+          {
+            "key": "opacity",
+            "type": "float",
+            "name": "目标不透明度",
+            "english_name": "Target opacity",
+            "range": [
+              0,
+              1
+            ],
+            "default": 0.3
+          }
+        ],
+        "outputs": [
+          {
+            "key": "amount",
+            "type": "float",
+            "expression": "factor"
+          },
+          {
+            "key": "ink",
+            "type": "color",
+            "expression": "tint"
+          },
+          {
+            "key": "angle",
+            "type": "float",
+            "expression": "degrees"
+          },
+          {
+            "key": "alpha",
+            "type": "float",
+            "expression": "opacity"
+          }
+        ]
+      },
+      "position": [
+        740,
+        570
+      ],
+      "display_name": "影响器参数"
+    },
+    {
+      "id": "jitter",
+      "version": 1,
+      "operation": {
+        "kind": "wgsl",
+        "inputs": [
+          {
+            "key": "scale",
+            "name": "噪声尺度",
+            "english_name": "Noise scale",
+            "type": "float",
+            "default": 3.5,
+            "range": [
+              0,
+              16
+            ]
+          },
+          {
+            "key": "seed",
+            "name": "噪声种子",
+            "english_name": "Noise seed",
+            "type": "float",
+            "default": 7,
+            "range": [
+              0,
+              100
+            ]
+          },
+          {
+            "key": "speed",
+            "name": "噪声速度",
+            "english_name": "Noise speed",
+            "type": "float",
+            "default": 0,
+            "range": [
+              -2,
+              2
+            ]
+          }
+        ],
+        "outputs": [
+          {
+            "key": "scale",
+            "type": "float",
+            "expression": "scale"
+          },
+          {
+            "key": "seed",
+            "type": "float",
+            "expression": "seed"
+          },
+          {
+            "key": "speed",
+            "type": "float",
+            "expression": "speed"
+          }
+        ]
+      },
+      "position": [
+        910,
+        -475
+      ],
+      "display_name": "噪声参数"
+    },
+    {
+      "id": "timing",
+      "version": 1,
+      "operation": {
+        "kind": "wgsl",
+        "inputs": [
+          {
+            "key": "frequency",
+            "name": "频率（赫兹）",
+            "english_name": "Frequency (Hz)",
+            "type": "float",
+            "default": 0.5,
+            "range": [
+              0,
+              4
+            ]
+          },
+          {
+            "key": "delay",
+            "name": "逐个延迟（秒）",
+            "english_name": "Delay (s)",
+            "type": "float",
+            "default": 0.125,
+            "range": [
+              -1,
+              1
+            ]
+          },
+          {
+            "key": "phase",
+            "name": "相位（度）",
+            "english_name": "Phase (degrees)",
+            "type": "float",
+            "default": 0,
+            "range": [
+              -360,
+              360
+            ]
+          }
+        ],
+        "outputs": [
+          {
+            "key": "frequency",
+            "type": "float",
+            "expression": "frequency"
+          },
+          {
+            "key": "delay",
+            "type": "float",
+            "expression": "delay"
+          },
+          {
+            "key": "phase",
+            "type": "float",
+            "expression": "phase"
+          }
+        ]
+      },
+      "position": [
+        1420,
+        -475
+      ],
+      "display_name": "波浪参数"
+    },
+    {
+      "id": "noise",
+      "version": 1,
+      "operation": {
+        "kind": "instance_noise"
+      },
+      "position": [
+        1160,
+        -475
+      ]
+    },
+    {
+      "id": "pulse",
+      "version": 1,
+      "operation": {
+        "kind": "instance_wave"
+      },
+      "position": [
+        1670,
+        -475
+      ]
+    },
+    {
+      "id": "scale",
+      "version": 1,
+      "operation": {
+        "kind": "instance_scale"
+      },
+      "position": [
+        600,
+        10
+      ]
+    },
+    {
+      "id": "tint",
+      "version": 1,
+      "operation": {
+        "kind": "instance_tint"
+      },
+      "position": [
+        870,
+        10
+      ]
+    },
+    {
+      "id": "rotate",
+      "version": 1,
+      "operation": {
+        "kind": "instance_rotate"
+      },
+      "position": [
+        1140,
+        10
+      ]
+    },
+    {
+      "id": "opacity",
+      "version": 1,
+      "operation": {
+        "kind": "instance_opacity"
+      },
+      "position": [
+        1410,
+        10
+      ]
+    },
+    {
+      "id": "draw",
+      "version": 1,
+      "operation": {
+        "kind": "instance_render"
+      },
+      "position": [
+        1700,
+        10
+      ]
+    },
+    {
+      "id": "output",
+      "version": 1,
+      "operation": {
+        "kind": "color_output"
+      },
+      "position": [
+        1950,
+        10
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "from": {
+        "node": "route",
+        "port": "copies"
+      },
+      "to": {
+        "node": "path",
+        "port": "copies"
+      }
+    },
+    {
+      "from": {
+        "node": "route",
+        "port": "offset"
+      },
+      "to": {
+        "node": "path",
+        "port": "offset"
+      }
+    },
+    {
+      "from": {
+        "node": "route",
+        "port": "speed"
+      },
+      "to": {
+        "node": "path",
+        "port": "speed"
+      }
+    },
+    {
+      "from": {
+        "node": "route",
+        "port": "radius_scale"
+      },
+      "to": {
+        "node": "path",
+        "port": "radius_scale"
+      }
+    },
+    {
+      "from": {
+        "node": "coords",
+        "port": "value"
+      },
+      "to": {
+        "node": "radial",
+        "port": "point"
+      }
+    },
+    {
+      "from": {
+        "node": "size",
+        "port": "value"
+      },
+      "to": {
+        "node": "radial",
+        "port": "size"
+      }
+    },
+    {
+      "from": {
+        "node": "radial",
+        "port": "weight"
+      },
+      "to": {
+        "node": "field",
+        "port": "weight"
+      }
+    },
+    {
+      "from": {
+        "node": "jitter",
+        "port": "scale"
+      },
+      "to": {
+        "node": "noise",
+        "port": "scale"
+      }
+    },
+    {
+      "from": {
+        "node": "jitter",
+        "port": "seed"
+      },
+      "to": {
+        "node": "noise",
+        "port": "seed"
+      }
+    },
+    {
+      "from": {
+        "node": "jitter",
+        "port": "speed"
+      },
+      "to": {
+        "node": "noise",
+        "port": "speed"
+      }
+    },
+    {
+      "from": {
+        "node": "timing",
+        "port": "frequency"
+      },
+      "to": {
+        "node": "pulse",
+        "port": "frequency"
+      }
+    },
+    {
+      "from": {
+        "node": "timing",
+        "port": "delay"
+      },
+      "to": {
+        "node": "pulse",
+        "port": "delay"
+      }
+    },
+    {
+      "from": {
+        "node": "timing",
+        "port": "phase"
+      },
+      "to": {
+        "node": "pulse",
+        "port": "phase"
+      }
+    },
+    {
+      "from": {
+        "node": "path",
+        "port": "instances"
+      },
+      "to": {
+        "node": "scale",
+        "port": "instances"
+      }
+    },
+    {
+      "from": {
+        "node": "field",
+        "port": "field"
+      },
+      "to": {
+        "node": "scale",
+        "port": "field"
+      }
+    },
+    {
+      "from": {
+        "node": "settings",
+        "port": "amount"
+      },
+      "to": {
+        "node": "scale",
+        "port": "factor"
+      }
+    },
+    {
+      "from": {
+        "node": "scale",
+        "port": "instances"
+      },
+      "to": {
+        "node": "tint",
+        "port": "instances"
+      }
+    },
+    {
+      "from": {
+        "node": "field",
+        "port": "field"
+      },
+      "to": {
+        "node": "tint",
+        "port": "field"
+      }
+    },
+    {
+      "from": {
+        "node": "settings",
+        "port": "ink"
+      },
+      "to": {
+        "node": "tint",
+        "port": "tint"
+      }
+    },
+    {
+      "from": {
+        "node": "tint",
+        "port": "instances"
+      },
+      "to": {
+        "node": "rotate",
+        "port": "instances"
+      }
+    },
+    {
+      "from": {
+        "node": "noise",
+        "port": "field"
+      },
+      "to": {
+        "node": "rotate",
+        "port": "field"
+      }
+    },
+    {
+      "from": {
+        "node": "settings",
+        "port": "angle"
+      },
+      "to": {
+        "node": "rotate",
+        "port": "degrees"
+      }
+    },
+    {
+      "from": {
+        "node": "rotate",
+        "port": "instances"
+      },
+      "to": {
+        "node": "opacity",
+        "port": "instances"
+      }
+    },
+    {
+      "from": {
+        "node": "pulse",
+        "port": "field"
+      },
+      "to": {
+        "node": "opacity",
+        "port": "field"
+      }
+    },
+    {
+      "from": {
+        "node": "settings",
+        "port": "alpha"
+      },
+      "to": {
+        "node": "opacity",
+        "port": "opacity"
+      }
+    },
+    {
+      "from": {
+        "node": "opacity",
+        "port": "instances"
+      },
+      "to": {
+        "node": "draw",
+        "port": "instances"
+      }
+    },
+    {
+      "from": {
+        "node": "draw",
+        "port": "color"
+      },
+      "to": {
+        "node": "output",
+        "port": "color"
+      }
+    }
+  ],
+  "public_parameters": []
+}

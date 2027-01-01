@@ -12,6 +12,9 @@ pub enum Type {
     Mat4,
     Color,
     Image,
+    Field,
+    Instances,
+    Shape,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
@@ -69,6 +72,25 @@ pub enum Operation {
     Resolution {},
     Camera {},
     ProjectPoint {},
+    AsField {},
+    InstanceGrid {},
+    InstancePath {},
+    InstanceCurve {},
+    ShapedCurve {},
+    ShapeArrow {},
+    ShapeDot {},
+    ShapeDiamond {},
+    ShapeList {
+        count: u8,
+    },
+    SlotChoice {},
+    InstanceNoise {},
+    InstanceWave {},
+    InstanceScale {},
+    InstanceTint {},
+    InstanceRotate {},
+    InstanceOpacity {},
+    InstanceRender {},
     Float {
         value: f32,
     },
@@ -117,6 +139,20 @@ impl Operation {
     /// Lowest file version that understands this operation and its ports.
     pub fn minimum_version(&self) -> u32 {
         match self {
+            Self::ShapedCurve {}
+            | Self::ShapeArrow {}
+            | Self::ShapeDot {}
+            | Self::ShapeDiamond {}
+            | Self::ShapeList { .. }
+            | Self::SlotChoice {} => 11,
+            Self::InstanceCurve {} => 10,
+            Self::InstancePath {} | Self::InstanceNoise {} | Self::InstanceWave {} => 9,
+            Self::InstanceRotate {} | Self::InstanceOpacity {} => 8,
+            Self::AsField {}
+            | Self::InstanceGrid {}
+            | Self::InstanceScale {}
+            | Self::InstanceTint {}
+            | Self::InstanceRender {} => 7,
             Self::Camera {} | Self::ProjectPoint {} => 6,
             Self::Wgsl {
                 inputs, outputs, ..
@@ -155,7 +191,79 @@ impl Operation {
         let xy = || vec![("x", Float), ("y", Float)];
         let xyz = || vec![("x", Float), ("y", Float), ("z", Float)];
         let color = || vec![("color", Color)];
+        let objects = || vec![("instances", Instances)];
         Some(match self {
+            Self::AsField {} => (vec![("weight", Float)], vec![("field", Field)]),
+            Self::InstanceGrid {} => (vec![], objects()),
+            Self::InstancePath {} => (
+                vec![
+                    ("copies", Float),
+                    ("offset", Float),
+                    ("speed", Float),
+                    ("radius_scale", Float),
+                ],
+                objects(),
+            ),
+            Self::ShapeArrow {} | Self::ShapeDot {} | Self::ShapeDiamond {} => {
+                (vec![], vec![("shape", Shape)])
+            }
+            Self::ShapeList {
+                count: count @ 2..=3,
+            } => {
+                let mut inputs = vec![("a", Shape), ("b", Shape)];
+                if *count == 3 {
+                    inputs.push(("c", Shape));
+                }
+                inputs.push(("index", Float));
+                (inputs, vec![("shape", Shape)])
+            }
+            Self::SlotChoice {} => (vec![("seed", Float)], vec![("index", Float)]),
+            Self::InstanceCurve {} | Self::ShapedCurve {} => {
+                let mut inputs = vec![
+                    ("copies", Float),
+                    ("offset", Float),
+                    ("speed", Float),
+                    ("radius_scale", Float),
+                    ("height", Float),
+                    ("delay_frames", Float),
+                ];
+                if matches!(self, Self::ShapedCurve {}) {
+                    inputs.push(("shape", Shape));
+                }
+                (inputs, objects())
+            }
+            Self::InstanceNoise {} => (
+                vec![("scale", Float), ("seed", Float), ("speed", Float)],
+                vec![("field", Field)],
+            ),
+            Self::InstanceWave {} => (
+                vec![("frequency", Float), ("delay", Float), ("phase", Float)],
+                vec![("field", Field)],
+            ),
+            Self::InstanceScale {} => (
+                vec![
+                    ("instances", Instances),
+                    ("field", Field),
+                    ("factor", Float),
+                ],
+                objects(),
+            ),
+            Self::InstanceTint {} => (
+                vec![("instances", Instances), ("field", Field), ("tint", Color)],
+                objects(),
+            ),
+            Self::InstanceRotate {} | Self::InstanceOpacity {} => {
+                let key = if matches!(self, Self::InstanceRotate {}) {
+                    "degrees"
+                } else {
+                    "opacity"
+                };
+                (
+                    vec![("instances", Instances), ("field", Field), (key, Float)],
+                    objects(),
+                )
+            }
+            Self::InstanceRender {} => (objects(), color()),
             Self::Wgsl {
                 inputs,
                 outputs,

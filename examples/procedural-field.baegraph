@@ -1,0 +1,399 @@
+{
+  "format": "baegraph",
+  "format_version": 5,
+  "id": "wave_field",
+  "name": "波纹点阵",
+  "english_name": "Wave Field",
+  "working_space": "srgb",
+  "alpha_mode": "straight",
+  "nodes": [
+    {
+      "id": "size",
+      "version": 1,
+      "operation": {
+        "kind": "resolution"
+      },
+      "position": [
+        0,
+        20
+      ]
+    },
+    {
+      "id": "grid",
+      "version": 1,
+      "operation": {
+        "kind": "wgsl",
+        "inputs": [
+          {
+            "key": "size",
+            "type": "vec2"
+          },
+          {
+            "key": "columns",
+            "name": "列数",
+            "english_name": "Columns",
+            "type": "float",
+            "default": 32,
+            "range": [
+              1,
+              256
+            ]
+          }
+        ],
+        "outputs": [
+          {
+            "key": "local",
+            "type": "vec2",
+            "expression": "round((fract(((uv - 0.5) * size / max(size.x, 1.0) * clamp(round(columns), 1.0, 256.0)) + 0.5) - 0.5) * 4096.0) / 4096.0"
+          },
+          {
+            "key": "cell",
+            "type": "vec2",
+            "expression": "floor(((uv - 0.5) * size / max(size.x, 1.0) * clamp(round(columns), 1.0, 256.0)) + 0.5)"
+          },
+          {
+            "key": "distance",
+            "type": "float",
+            "expression": "length(floor(((uv - 0.5) * size / max(size.x, 1.0) * clamp(round(columns), 1.0, 256.0)) + 0.5))"
+          }
+        ]
+      },
+      "position": [
+        228,
+        20
+      ],
+      "display_name": "网格坐标"
+    },
+    {
+      "id": "random",
+      "version": 1,
+      "operation": {
+        "kind": "wgsl",
+        "inputs": [
+          {
+            "key": "cell",
+            "type": "vec2"
+          },
+          {
+            "key": "seed",
+            "name": "种子",
+            "english_name": "Seed",
+            "type": "float",
+            "default": 7,
+            "range": [
+              0,
+              4095
+            ]
+          }
+        ],
+        "outputs": [
+          {
+            "key": "value",
+            "type": "float",
+            "expression": "fract(fract((dot(round(cell), vec2f(127.0, 311.0)) + round(seed) * 73.0) / 4096.0) * (fract((dot(round(cell), vec2f(127.0, 311.0)) + round(seed) * 73.0) / 4096.0) * 4096.0 + 0.5))"
+          }
+        ]
+      },
+      "position": [
+        455,
+        290
+      ],
+      "display_name": "逐格随机"
+    },
+    {
+      "id": "wave",
+      "version": 1,
+      "operation": {
+        "kind": "wgsl",
+        "inputs": [
+          {
+            "key": "distance",
+            "type": "float"
+          },
+          {
+            "key": "offset",
+            "type": "float",
+            "default": 0,
+            "expose": false
+          },
+          {
+            "key": "rate",
+            "name": "频率",
+            "english_name": "Frequency",
+            "type": "float",
+            "default": 0.36,
+            "range": [
+              -4,
+              4
+            ]
+          },
+          {
+            "key": "period",
+            "name": "波长",
+            "english_name": "Wavelength",
+            "type": "float",
+            "default": 10,
+            "range": [
+              1,
+              80
+            ]
+          },
+          {
+            "key": "jitter",
+            "name": "错相",
+            "english_name": "Phase scatter",
+            "type": "float",
+            "default": 0.19,
+            "range": [
+              0,
+              1
+            ]
+          }
+        ],
+        "outputs": [
+          {
+            "key": "level",
+            "type": "float",
+            "expression": "round((0.5 + 0.5 * cos(6.2831853 * (time * rate - distance / max(period, 1.0) + offset * jitter))) * 4096.0) / 4096.0"
+          }
+        ]
+      },
+      "position": [
+        690,
+        245
+      ],
+      "display_name": "径向波动"
+    },
+    {
+      "id": "ring",
+      "version": 1,
+      "operation": {
+        "kind": "wgsl",
+        "inputs": [
+          {
+            "key": "local",
+            "type": "vec2"
+          },
+          {
+            "key": "level",
+            "type": "float"
+          },
+          {
+            "key": "peak",
+            "name": "最大半径",
+            "english_name": "Peak radius",
+            "type": "float",
+            "default": 0.39,
+            "range": [
+              0,
+              0.48
+            ]
+          },
+          {
+            "key": "width",
+            "name": "环宽",
+            "english_name": "Band width",
+            "type": "float",
+            "default": 0.14,
+            "range": [
+              0.01,
+              0.5
+            ]
+          },
+          {
+            "key": "softness",
+            "name": "羽化",
+            "english_name": "Feather",
+            "type": "float",
+            "default": 0.037,
+            "range": [
+              0.001,
+              0.25
+            ]
+          }
+        ],
+        "outputs": [
+          {
+            "key": "mask",
+            "type": "float",
+            "expression": "1.0 - smoothstep(width * 0.5, width * 0.5 + max(softness, 0.001), abs(length(local) - round((clamp(peak, 0.0, 0.48) * (0.15 + 0.85 * saturate(level))) * 4096.0) / 4096.0))"
+          }
+        ]
+      },
+      "position": [
+        925,
+        15
+      ],
+      "display_name": "圆环遮罩"
+    },
+    {
+      "id": "palette",
+      "version": 1,
+      "operation": {
+        "kind": "wgsl",
+        "inputs": [
+          {
+            "key": "mask",
+            "type": "float"
+          },
+          {
+            "key": "level",
+            "type": "float"
+          },
+          {
+            "key": "ink",
+            "name": "底色",
+            "english_name": "Background",
+            "type": "color",
+            "default": [
+              0.028,
+              0.049,
+              0.12,
+              1
+            ]
+          },
+          {
+            "key": "low",
+            "name": "低值颜色",
+            "english_name": "Low color",
+            "type": "color",
+            "default": [
+              0.16,
+              0.78,
+              0.96,
+              1
+            ]
+          },
+          {
+            "key": "high",
+            "name": "高值颜色",
+            "english_name": "High color",
+            "type": "color",
+            "default": [
+              1,
+              0.41,
+              0.22,
+              1
+            ]
+          }
+        ],
+        "outputs": [
+          {
+            "key": "color",
+            "type": "color",
+            "expression": "mix(ink, mix(low, high, saturate(level)), saturate(mask))"
+          }
+        ]
+      },
+      "position": [
+        1160,
+        130
+      ],
+      "display_name": "双色映射"
+    },
+    {
+      "id": "output",
+      "version": 1,
+      "operation": {
+        "kind": "color_output"
+      },
+      "position": [
+        1395,
+        130
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "from": {
+        "node": "size",
+        "port": "value"
+      },
+      "to": {
+        "node": "grid",
+        "port": "size"
+      }
+    },
+    {
+      "from": {
+        "node": "grid",
+        "port": "cell"
+      },
+      "to": {
+        "node": "random",
+        "port": "cell"
+      }
+    },
+    {
+      "from": {
+        "node": "grid",
+        "port": "distance"
+      },
+      "to": {
+        "node": "wave",
+        "port": "distance"
+      }
+    },
+    {
+      "from": {
+        "node": "random",
+        "port": "value"
+      },
+      "to": {
+        "node": "wave",
+        "port": "offset"
+      }
+    },
+    {
+      "from": {
+        "node": "grid",
+        "port": "local"
+      },
+      "to": {
+        "node": "ring",
+        "port": "local"
+      }
+    },
+    {
+      "from": {
+        "node": "wave",
+        "port": "level"
+      },
+      "to": {
+        "node": "ring",
+        "port": "level"
+      }
+    },
+    {
+      "from": {
+        "node": "ring",
+        "port": "mask"
+      },
+      "to": {
+        "node": "palette",
+        "port": "mask"
+      }
+    },
+    {
+      "from": {
+        "node": "wave",
+        "port": "level"
+      },
+      "to": {
+        "node": "palette",
+        "port": "level"
+      }
+    },
+    {
+      "from": {
+        "node": "palette",
+        "port": "color"
+      },
+      "to": {
+        "node": "output",
+        "port": "color"
+      }
+    }
+  ],
+  "public_parameters": []
+}

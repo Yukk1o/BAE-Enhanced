@@ -1,0 +1,63 @@
+{
+  "id": "local.fx.local.fields",
+  "effect_id": "graph",
+  "version": "0.1.0",
+  "controls": [],
+  "wgsl_ids": [
+    {
+      "node": "linear",
+      "port": "end",
+      "id": 101
+    },
+    {
+      "node": "linear",
+      "port": "start",
+      "id": 102
+    },
+    {
+      "node": "local_tint",
+      "port": "source",
+      "id": 103
+    },
+    {
+      "node": "local_tint",
+      "port": "strength",
+      "id": 104
+    },
+    {
+      "node": "local_tint",
+      "port": "tint",
+      "id": 105
+    },
+    {
+      "node": "radial",
+      "port": "focus",
+      "id": 106
+    },
+    {
+      "node": "radial",
+      "port": "radius",
+      "id": 107
+    },
+    {
+      "node": "remap",
+      "port": "high",
+      "id": 108
+    },
+    {
+      "node": "remap",
+      "port": "low",
+      "id": 109
+    },
+    {
+      "node": "remap",
+      "port": "out_high",
+      "id": 110
+    },
+    {
+      "node": "remap",
+      "port": "out_low",
+      "id": 111
+    }
+  ]
+}

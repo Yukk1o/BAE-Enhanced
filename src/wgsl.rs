@@ -40,11 +40,10 @@ pub(crate) fn evaluate(
     constants: &mut Vec<[f32; 4]>,
     monitor: Option<(usize, Type)>,
 ) -> Option<()> {
-    body.push_str(
-        "\nfn evaluate(p:vec2f)->vec4f {\nlet graph_pos = p-vec2f(u.layer.xy);\nlet graph_uv = graph_pos/max(vec2f(u.layer.zw-u.layer.xy),vec2f(1.0));\n",
-    );
     lower(program, body, Target::Desktop { constants, monitor })
 }
+
+pub(crate) const COORDS: &str = "let graph_pos = p-vec2f(u.layer.xy);\nlet graph_uv = graph_pos/max(vec2f(u.layer.zw-u.layer.xy),vec2f(1.0));\n";
 
 pub(crate) enum Target<'a> {
     Desktop {
@@ -60,14 +59,15 @@ pub(crate) fn lower(
     mut target: Target<'_>,
 ) -> Option<()> {
     let plugin = matches!(target, Target::Plugin(_));
-    if program.plan.camera {
-        if plugin {
-            return None;
-        }
-        body.push_str(include_str!("camera.wgsl"));
+    if program.plan.camera && plugin {
+        return None;
     }
     let mut names: Vec<Vec<String>> = Vec::new();
+    let mut statements = Vec::with_capacity(program.steps.len());
+    let mut paths = std::collections::BTreeSet::new();
     for (i, step) in program.steps.iter().enumerate() {
+        statements.push(String::new());
+        let body = statements.last_mut()?;
         let mut args = step
             .args
             .iter()
@@ -75,6 +75,48 @@ pub(crate) fn lower(
         let [a, b, c] = std::array::from_fn(|_| args.next().unwrap_or(""));
         let op = &step.operation;
         let expression = match op {
+            Op::AsField {} => format!("saturate({a})"),
+            Op::InstanceNoise {} => format!("object_noise(graph_uv,{a},{b},{c})"),
+            Op::InstanceWave {} => format!("object_wave(graph_index,{a},{b},{c})"),
+            Op::InstancePath {} => format!("path_layout({a},{b},{c},{})", args.next()?),
+            Op::ShapeArrow {} => "0u".into(),
+            Op::ShapeDot {} => "1u".into(),
+            Op::ShapeDiamond {} => "2u".into(),
+            Op::SlotChoice {} => format!("slot_choice(graph_index,{a})"),
+            Op::ShapeList { count: 2 } => format!("select({a},{b},shape_index({c},2u)==1u)"),
+            Op::ShapeList { count: 3 } => format!(
+                "array<u32,3>({a},{b},{c})[shape_index({},3u)]",
+                args.next()?
+            ),
+            Op::ShapeList { .. } => return None,
+            Op::InstanceCurve {} | Op::ShapedCurve {} => format!(
+                "curve_layout({a},{b},{c},{},{},{})",
+                args.next()?,
+                args.next()?,
+                args.next()?
+            ),
+            Op::InstanceRender {}
+                if crate::instances::path_source(program, step.args[0].0).is_some() =>
+            {
+                let end = step.args[0].0;
+                paths.insert(end);
+                format!("path_render_{end}({a},graph_pos)")
+            }
+            // Preserve the layout here. Path transforms run once per ordinal inside the renderer.
+            Op::InstanceScale {}
+            | Op::InstanceTint {}
+            | Op::InstanceRotate {}
+            | Op::InstanceOpacity {}
+                if crate::instances::path_source(program, i).is_some() =>
+            {
+                a.into()
+            }
+            Op::InstanceGrid {} => "object_grid(graph_pos)".into(),
+            Op::InstanceScale {} => format!("object_scale({a},samples.s{i},samples.k{i})"),
+            Op::InstanceTint {} => format!("object_tint({a},samples.s{i},samples.k{i})"),
+            Op::InstanceRotate {} => format!("object_rotate({a},samples.s{i},samples.k{i})"),
+            Op::InstanceOpacity {} => format!("object_opacity({a},samples.s{i},samples.k{i})"),
+            Op::InstanceRender {} => format!("object_draw({a},graph_pos)"),
             Op::Camera {} => {
                 names.push(
                     crate::camera::OUTPUTS
@@ -198,12 +240,47 @@ let visible{i} = select(0.0,1.0,front{i} && all(uv{i} >= vec2f(0.0)) && all(uv{i
             },
             Op::ColorOutput {} => {
                 writeln!(body, "return graph_output({a});\n}}").ok()?;
-                return Some(());
+                continue;
             }
             Op::Parameter { .. } => return None,
         };
         writeln!(body, "let v{i} = {expression};").ok()?;
         names.push(vec![format!("v{i}")]);
+    }
+    if !plugin {
+        let sample = crate::instances::emit(program, body, &statements, &names)?;
+        let last = program.steps.len().checked_sub(1)?;
+        if matches!(
+            target,
+            Target::Desktop {
+                monitor: Some((_, Type::Instances)),
+                ..
+            }
+        ) && crate::instances::path_source(program, last).is_some()
+        {
+            paths.insert(last);
+        }
+        for &end in &paths {
+            crate::instances::path_renderer(program, body, end);
+        }
+        write!(body, "\nfn evaluate(p:vec2f)->vec4f {{\n{COORDS}{sample}").ok()?;
+        if program
+            .steps
+            .iter()
+            .any(|s| matches!(s.operation, Op::InstanceWave {} | Op::SlotChoice {}))
+        {
+            // A standalone field monitor shows the first sixteen ordinal samples.
+            body.push_str("let graph_index = min(15u,u32(graph_uv.x*16.0));\n");
+        }
+        if program.plan.camera {
+            body.push_str(include_str!("camera.wgsl"));
+        }
+    }
+    for statement in &statements {
+        body.push_str(statement);
+    }
+    if matches!(program.steps.last()?.operation, Op::ColorOutput {}) {
+        return Some(());
     }
     // The last instruction of the checked upstream slice is its sole sink.
     let Target::Desktop {
@@ -215,7 +292,12 @@ let visible{i} = select(0.0,1.0,front{i} && all(uv{i} >= vec2f(0.0)) && all(uv{i
     };
     let value = names.last()?.get(row)?;
     let color = match ty {
-        Type::Float => format!("vec4f(vec3f({value}),1.0)"),
+        Type::Float | Type::Field => format!("vec4f(vec3f({value}),1.0)"),
+        Type::Instances if paths.contains(&(names.len() - 1)) => {
+            format!("path_render_{}({value},graph_pos)", names.len() - 1)
+        }
+        Type::Instances => format!("object_draw({value},graph_pos)"),
+        Type::Shape => format!("shape_preview({value},graph_uv)"),
         Type::Vec2 => format!("vec4f({value},0.0,1.0)"),
         Type::Vec3 => format!("vec4f({value},1.0)"),
         Type::Mat4 => {

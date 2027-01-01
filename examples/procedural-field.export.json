@@ -1,0 +1,63 @@
+{
+  "id": "local.fx.wave.field",
+  "effect_id": "graph",
+  "version": "0.1.0",
+  "controls": [],
+  "wgsl_ids": [
+    {
+      "node": "grid",
+      "port": "columns",
+      "id": 101
+    },
+    {
+      "node": "palette",
+      "port": "high",
+      "id": 102
+    },
+    {
+      "node": "palette",
+      "port": "ink",
+      "id": 103
+    },
+    {
+      "node": "palette",
+      "port": "low",
+      "id": 104
+    },
+    {
+      "node": "random",
+      "port": "seed",
+      "id": 105
+    },
+    {
+      "node": "ring",
+      "port": "peak",
+      "id": 106
+    },
+    {
+      "node": "ring",
+      "port": "softness",
+      "id": 107
+    },
+    {
+      "node": "ring",
+      "port": "width",
+      "id": 108
+    },
+    {
+      "node": "wave",
+      "port": "jitter",
+      "id": 109
+    },
+    {
+      "node": "wave",
+      "port": "period",
+      "id": 110
+    },
+    {
+      "node": "wave",
+      "port": "rate",
+      "id": 111
+    }
+  ]
+}

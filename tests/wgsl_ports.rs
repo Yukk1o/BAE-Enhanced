@@ -271,3 +271,59 @@ fn a_pinned_plugin_id_is_independent_of_the_native_number() {
         );
     }
 }
+
+#[test]
+fn legacy_plugin_numbers_are_not_inferred_from_a_new_export() {
+    let tint = include_bytes!("../examples/effect-tint.baegraph");
+    let current = export(tint, &Options::default()).unwrap();
+    assert_eq!(current.match_name, "local.fx.effect.filter/graph");
+    let mut legacy = Options {
+        id: Some("local.baegraph.fx".into()),
+        ..Default::default()
+    };
+    assert!(export(tint, &legacy).unwrap_err().contains("Legacy WGSL"));
+    legacy.wgsl_ids = current.profile.wgsl_ids;
+    legacy.wgsl_ids[0].id = 501;
+    legacy.wgsl_ids[1].id = 701;
+    let saved = serde_json::to_vec(&legacy).unwrap();
+    let explicit = export(tint, &legacy).unwrap();
+    assert_eq!(explicit.match_name, "local.baegraph.fx/graph");
+    assert_eq!(ids(&explicit)["gain"], 501);
+    assert_eq!(ids(&explicit)["tint"], 701);
+    assert_eq!(serde_json::to_vec(&legacy).unwrap(), saved);
+    legacy.wgsl_ids.pop();
+    assert!(export(tint, &legacy).unwrap_err().contains("Legacy WGSL"));
+}
+
+#[test]
+fn cli_requires_identity_before_exporting_an_unmapped_wgsl_profile() {
+    use std::{fs, process::Command};
+    let root = std::env::temp_dir().join(format!("bae-legacy-map-{}", std::process::id()));
+    fs::create_dir(&root).unwrap();
+    let input = root.join("old.json");
+    let output = root.join("new.json");
+    let original = br#"{"controls":[],"version":"1.0.0"}"#;
+    fs::write(&input, original).unwrap();
+    let mut command = Command::new(env!("CARGO_BIN_EXE_bae-graph"));
+    command
+        .args(["profile", "examples/effect-tint.baegraph", "--profile"])
+        .arg(&input)
+        .arg("-o")
+        .arg(&output);
+    let rejected = command.output().unwrap();
+    assert!(!rejected.status.success() && !output.exists());
+    assert!(String::from_utf8_lossy(&rejected.stderr).contains("--id"));
+    assert!(
+        command
+            .args(["--id", "com.example.tint"])
+            .output()
+            .unwrap()
+            .status
+            .success()
+    );
+    let profile: Options = serde_json::from_slice(&fs::read(&output).unwrap()).unwrap();
+    assert_eq!(profile.id.as_deref(), Some("com.example.tint"));
+    assert_eq!(profile.version.as_deref(), Some("1.0.0"));
+    assert_eq!(fs::read(&input).unwrap(), original);
+    fs::remove_dir_all(root).unwrap();
+}

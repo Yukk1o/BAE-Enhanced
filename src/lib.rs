@@ -11,7 +11,9 @@ mod custom;
 pub use custom::{PortValue, WgslControl, WgslInput, WgslOutput};
 mod controls;
 pub use controls::WgslParam;
+mod curve;
 mod expression;
+mod instances;
 pub mod plugin;
 mod ports;
 mod preview;
@@ -36,7 +38,12 @@ pub const PULSE_PORTS: &[u8] = include_bytes!("../examples/pulse-ports.baegraph"
 pub const PRISM_DIAL: &[u8] = include_bytes!("../examples/prism-dial.baegraph");
 pub const CAMERA_TARGET: &[u8] = include_bytes!("../examples/camera-target.baegraph");
 pub const CAMERA_GRID: &[u8] = include_bytes!("../examples/camera-grid.baegraph");
-pub const FORMAT_VERSION: u32 = 6;
+pub const FORMAT_VERSION: u32 = 11;
+pub const FIELD_SHAPES: &[u8] = include_bytes!("../examples/field-shapes.baegraph");
+pub const FIELD_CURVE: &[u8] = include_bytes!("../examples/field-curve.baegraph");
+pub const FIELD_SCHOOL: &[u8] = include_bytes!("../examples/field-school.baegraph");
+pub const INSTANCE_TRANSFORM: &[u8] = include_bytes!("../examples/instance-transform.baegraph");
+pub const INSTANCE_FIELD: &[u8] = include_bytes!("../examples/instance-field.baegraph");
 
 /// Gradient in normalized layer coordinates and straight sRGB.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -324,9 +331,35 @@ fn parse(bytes: &[u8]) -> Option<Document> {
 // Node indices can differ from instruction indices due to folded controls
 // and synthetic constants for unconnected mapping and WGSL inputs.
 fn build_at(doc: &Document, sink: Option<usize>) -> Result<(Program, Vec<Option<usize>>), String> {
+    for node in &doc.nodes {
+        if let Operation::ShapeList { count } = node.operation
+            && !(2..=3).contains(&count)
+        {
+            return Err(format!(
+                "InvalidValue at {}.count: expected 2 or 3 shapes",
+                node.id
+            ));
+        }
+        if matches!(
+            node.operation,
+            Operation::ShapedCurve {} | Operation::ShapeList { .. }
+        ) {
+            for (port, ty) in node.operation.ports().unwrap().0 {
+                if (ty == Type::Shape || port == "index")
+                    && !doc
+                        .connections
+                        .iter()
+                        .any(|w| w.to.node == node.id && w.to.port == port)
+                {
+                    return Err(format!("MissingInput at {}.{port}", node.id));
+                }
+            }
+        }
+    }
     let (mut program, order) = sort(doc, sink)
         .ok_or("invalid graph format, missing inputs, invalid connections, types or parameters")?;
     program.controls = controls::collect(doc, &program, &order)?;
+    instances::dependencies(&program)?;
     Ok((program, order))
 }
 
@@ -411,7 +444,16 @@ fn sort(doc: &Document, sink: Option<usize>) -> Option<(Program, Vec<Option<usiz
             Op::Uv {} | Op::Image { .. } | Op::SampleImage { .. } | Op::Parameter { .. } => {}
             _ => {
                 plan.general = true;
-                plan.timed |= matches!(op, Op::Time {} | Op::FrameIndex {});
+                plan.timed |= matches!(
+                    op,
+                    Op::Time {}
+                        | Op::FrameIndex {}
+                        | Op::InstancePath {}
+                        | Op::InstanceCurve {}
+                        | Op::ShapedCurve {}
+                        | Op::InstanceWave {}
+                        | Op::InstanceNoise {}
+                );
             }
         }
         if let Some((values, _)) = op.constant() {
@@ -493,10 +535,26 @@ fn sort(doc: &Document, sink: Option<usize>) -> Option<(Program, Vec<Option<usiz
         plan.published |= 1 << field as u32;
     }
     if !bindings.is_empty()
-        || outgoing
-            .iter()
-            .enumerate()
-            .any(|(i, edges)| i != output && edges.is_empty())
+        || outgoing.iter().enumerate().any(|(i, edges)| {
+            // A disconnected field remains editable, with its original animation.
+            let detached_field = doc.format_version >= 9
+                && matches!(
+                    doc.nodes[i].operation,
+                    Operation::AsField {}
+                        | Operation::InstanceNoise {}
+                        | Operation::InstanceWave {}
+                );
+            let spare_shape = doc.format_version >= 11
+                && matches!(
+                    doc.nodes[i].operation,
+                    Operation::ShapeArrow {}
+                        | Operation::ShapeDot {}
+                        | Operation::ShapeDiamond {}
+                        | Operation::SlotChoice {}
+                        | Operation::ShapeList { .. }
+                );
+            i != output && edges.is_empty() && !detached_field && !spare_shape
+        })
     {
         return None;
     }
@@ -509,6 +567,11 @@ fn sort(doc: &Document, sink: Option<usize>) -> Option<(Program, Vec<Option<usiz
     let mut steps = Vec::with_capacity(n);
     let mut visited = 0;
     while let Some(i) = ready.pop_front() {
+        if i == output && !ready.is_empty() {
+            // Detached fields may sort after the color branch. Emit the return last.
+            ready.push_back(i);
+            continue;
+        }
         visited += 1;
         let op = &doc.nodes[i].operation;
         // Parameter edges have been folded into the gradient's uniform slots.
@@ -529,6 +592,44 @@ fn sort(doc: &Document, sink: Option<usize>) -> Option<(Program, Vec<Option<usiz
                 }
                 let port = signatures[i].0[row].0;
                 let default = match op {
+                    Op::InstanceScale {}
+                    | Op::InstanceTint {}
+                    | Op::InstanceRotate {}
+                    | Op::InstanceOpacity {}
+                        if port == "field" =>
+                    {
+                        // No driver means an identity transform, not a dangling instance chain.
+                        let zero = steps.len();
+                        steps.push(Step {
+                            operation: Op::Float { value: 0. },
+                            args: vec![],
+                        });
+                        constants += 1;
+                        steps.push(Step {
+                            operation: Op::AsField {},
+                            args: vec![(zero, 0)],
+                        });
+                        return Some((zero + 1, 0));
+                    }
+                    Op::InstancePath {} => Op::Float {
+                        value: [16., 0., 0.25, 1.][row],
+                    },
+                    Op::SlotChoice {} => Op::Float { value: 5. },
+                    Op::InstanceCurve {} | Op::ShapedCurve {} if row < 6 => Op::Float {
+                        value: [16., 0., 0.25, 1., 25., 0.][row],
+                    },
+                    Op::InstanceNoise {} => Op::Float {
+                        value: [3.5, 7., 0.][row],
+                    },
+                    Op::InstanceWave {} => Op::Float {
+                        value: [0.5, 0.125, 0.][row],
+                    },
+                    Op::InstanceScale {} if port == "factor" => Op::Float { value: 1.46 },
+                    Op::InstanceRotate {} if port == "degrees" => Op::Float { value: 32. },
+                    Op::InstanceOpacity {} if port == "opacity" => Op::Float { value: 0.3 },
+                    Op::InstanceTint {} if port == "tint" => Op::Color {
+                        value: [1., 0.13, 0.42, 1.],
+                    },
                     Op::Wgsl { inputs, .. } => inputs.get(row)?.constant()?,
                     Op::UvMapping {} => doc.nodes[i]
                         .input_defaults

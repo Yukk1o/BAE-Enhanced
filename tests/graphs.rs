@@ -12,6 +12,8 @@ fn all_templates_have_resolved_inputs_in_dependency_order() {
         TIME_MIX,
         UV_MAPPING,
         WAVE,
+        include_bytes!("../examples/procedural-field.baegraph"),
+        include_bytes!("../examples/local-fields.baegraph"),
     ] {
         let program = program(data).unwrap();
         assert!(matches!(

@@ -57,6 +57,9 @@ fn width(ty: Type) -> Result<usize, String> {
         Type::Color => Ok(4),
         Type::Mat4 => Ok(expression::MAT4),
         Type::Image => Err("WGSL expects sampled color, not an image handle".into()),
+        Type::Field | Type::Instances | Type::Shape => {
+            Err("Field, Shape and Instances require native nodes".into())
+        }
     }
 }
 pub(super) fn valid_key(key: &str) -> bool {

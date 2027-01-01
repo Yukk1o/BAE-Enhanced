@@ -1,0 +1,424 @@
+{
+  "format": "baegraph",
+  "format_version": 5,
+  "id": "local_fields",
+  "name": "局部场",
+  "english_name": "Local Fields",
+  "working_space": "srgb",
+  "alpha_mode": "straight",
+  "nodes": [
+    {
+      "id": "coords",
+      "version": 1,
+      "operation": {
+        "kind": "uv"
+      },
+      "position": [
+        0,
+        38
+      ]
+    },
+    {
+      "id": "size",
+      "version": 1,
+      "operation": {
+        "kind": "resolution"
+      },
+      "position": [
+        0,
+        220
+      ]
+    },
+    {
+      "id": "radial",
+      "version": 1,
+      "operation": {
+        "kind": "wgsl",
+        "inputs": [
+          {
+            "key": "point",
+            "type": "vec2"
+          },
+          {
+            "key": "size",
+            "type": "vec2"
+          },
+          {
+            "key": "focus",
+            "name": "中心",
+            "english_name": "Focus",
+            "type": "vec2",
+            "default": [
+              0.57,
+              0.45
+            ]
+          },
+          {
+            "key": "radius",
+            "name": "半径（像素）",
+            "english_name": "Radius (px)",
+            "type": "float",
+            "default": 330,
+            "range": [
+              0,
+              4096
+            ]
+          }
+        ],
+        "outputs": [
+          {
+            "key": "weight",
+            "type": "float",
+            "expression": "1.0 - smoothstep(0.0, max(radius, 0.00001), length((point - focus) * size))"
+          }
+        ]
+      },
+      "position": [
+        235,
+        0
+      ],
+      "display_name": "圆形场"
+    },
+    {
+      "id": "linear",
+      "version": 1,
+      "operation": {
+        "kind": "wgsl",
+        "inputs": [
+          {
+            "key": "point",
+            "type": "vec2"
+          },
+          {
+            "key": "size",
+            "type": "vec2"
+          },
+          {
+            "key": "start",
+            "name": "起点",
+            "english_name": "Start",
+            "type": "vec2",
+            "default": [
+              0.27,
+              0.72
+            ]
+          },
+          {
+            "key": "end",
+            "name": "终点",
+            "english_name": "End",
+            "type": "vec2",
+            "default": [
+              0.68,
+              0.29
+            ]
+          }
+        ],
+        "outputs": [
+          {
+            "key": "weight",
+            "type": "float",
+            "expression": "saturate(dot((point - start) * size, ((end - start) * size)) / max(dot(((end - start) * size), ((end - start) * size)), 0.00000001))"
+          }
+        ]
+      },
+      "position": [
+        235,
+        313
+      ],
+      "display_name": "线性场"
+    },
+    {
+      "id": "field_mix",
+      "version": 1,
+      "operation": {
+        "kind": "wgsl",
+        "inputs": [
+          {
+            "key": "a",
+            "type": "float"
+          },
+          {
+            "key": "b",
+            "type": "float"
+          }
+        ],
+        "outputs": [
+          {
+            "key": "multiply",
+            "type": "float",
+            "expression": "saturate(a * b)"
+          },
+          {
+            "key": "union",
+            "type": "float",
+            "expression": "saturate(max(a, b))"
+          },
+          {
+            "key": "subtract",
+            "type": "float",
+            "expression": "saturate(a - b)"
+          },
+          {
+            "key": "add",
+            "type": "float",
+            "expression": "saturate(a + b)"
+          },
+          {
+            "key": "minimum",
+            "type": "float",
+            "expression": "saturate(min(a, b))"
+          }
+        ]
+      },
+      "position": [
+        477,
+        105
+      ],
+      "display_name": "混合场"
+    },
+    {
+      "id": "remap",
+      "version": 1,
+      "operation": {
+        "kind": "wgsl",
+        "inputs": [
+          {
+            "key": "field",
+            "type": "float"
+          },
+          {
+            "key": "low",
+            "name": "输入下限",
+            "english_name": "Input low",
+            "type": "float",
+            "default": 0.025,
+            "range": [
+              0,
+              1
+            ]
+          },
+          {
+            "key": "high",
+            "name": "输入上限",
+            "english_name": "Input high",
+            "type": "float",
+            "default": 0.76,
+            "range": [
+              0,
+              1
+            ]
+          },
+          {
+            "key": "out_low",
+            "name": "输出起点",
+            "english_name": "Output start",
+            "type": "float",
+            "default": 0,
+            "range": [
+              0,
+              1
+            ]
+          },
+          {
+            "key": "out_high",
+            "name": "输出终点",
+            "english_name": "Output end",
+            "type": "float",
+            "default": 1,
+            "range": [
+              0,
+              1
+            ]
+          }
+        ],
+        "outputs": [
+          {
+            "key": "smooth",
+            "type": "float",
+            "expression": "saturate(mix(out_low, out_high, smoothstep(0.0, 1.0, saturate((field - low) * (2.0 * step(low, high) - 1.0) / max(abs(high - low), 0.000001)))))"
+          },
+          {
+            "key": "linear",
+            "type": "float",
+            "expression": "saturate(mix(out_low, out_high, saturate((field - low) * (2.0 * step(low, high) - 1.0) / max(abs(high - low), 0.000001))))"
+          }
+        ]
+      },
+      "position": [
+        719,
+        80
+      ],
+      "display_name": "场重映射"
+    },
+    {
+      "id": "local_tint",
+      "version": 1,
+      "operation": {
+        "kind": "wgsl",
+        "inputs": [
+          {
+            "key": "field",
+            "type": "float"
+          },
+          {
+            "key": "source",
+            "name": "原色",
+            "english_name": "Source",
+            "type": "color",
+            "default": [
+              0.065,
+              0.19,
+              0.36,
+              1
+            ]
+          },
+          {
+            "key": "tint",
+            "name": "目标色",
+            "english_name": "Tint",
+            "type": "color",
+            "default": [
+              1,
+              0.36,
+              0.16,
+              1
+            ]
+          },
+          {
+            "key": "strength",
+            "name": "强度",
+            "english_name": "Strength",
+            "type": "float",
+            "default": 1,
+            "range": [
+              0,
+              1
+            ]
+          }
+        ],
+        "outputs": [
+          {
+            "key": "color",
+            "type": "color",
+            "expression": "vec4f(mix(source.rgb, tint.rgb, saturate(field * strength * tint.a)), source.a)"
+          },
+          {
+            "key": "matte",
+            "type": "color",
+            "expression": "vec4f(vec3f(saturate(field)), 1.0)"
+          }
+        ]
+      },
+      "position": [
+        960,
+        80
+      ],
+      "display_name": "局部着色"
+    },
+    {
+      "id": "output",
+      "version": 1,
+      "operation": {
+        "kind": "color_output"
+      },
+      "position": [
+        1204,
+        100
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "from": {
+        "node": "coords",
+        "port": "value"
+      },
+      "to": {
+        "node": "radial",
+        "port": "point"
+      }
+    },
+    {
+      "from": {
+        "node": "size",
+        "port": "value"
+      },
+      "to": {
+        "node": "radial",
+        "port": "size"
+      }
+    },
+    {
+      "from": {
+        "node": "coords",
+        "port": "value"
+      },
+      "to": {
+        "node": "linear",
+        "port": "point"
+      }
+    },
+    {
+      "from": {
+        "node": "size",
+        "port": "value"
+      },
+      "to": {
+        "node": "linear",
+        "port": "size"
+      }
+    },
+    {
+      "from": {
+        "node": "radial",
+        "port": "weight"
+      },
+      "to": {
+        "node": "field_mix",
+        "port": "a"
+      }
+    },
+    {
+      "from": {
+        "node": "linear",
+        "port": "weight"
+      },
+      "to": {
+        "node": "field_mix",
+        "port": "b"
+      }
+    },
+    {
+      "from": {
+        "node": "field_mix",
+        "port": "multiply"
+      },
+      "to": {
+        "node": "remap",
+        "port": "field"
+      }
+    },
+    {
+      "from": {
+        "node": "remap",
+        "port": "smooth"
+      },
+      "to": {
+        "node": "local_tint",
+        "port": "field"
+      }
+    },
+    {
+      "from": {
+        "node": "local_tint",
+        "port": "color"
+      },
+      "to": {
+        "node": "output",
+        "port": "color"
+      }
+    }
+  ],
+  "public_parameters": []
+}

@@ -114,7 +114,9 @@ pub(crate) fn literal([x, y, z, w]: [f32; 4], ty: Type) -> String {
         Type::Vec2 => format!("vec2f({x:?},{y:?})"),
         Type::Vec3 => format!("vec3f({x:?},{y:?},{z:?})"),
         Type::Color => format!("vec4f({x:?},{y:?},{z:?},{w:?})"),
-        Type::Image | Type::Mat4 => unreachable!("connection-only types have no literal"),
+        Type::Image | Type::Mat4 | Type::Field | Type::Instances | Type::Shape => {
+            unreachable!("connection-only types have no literal")
+        }
     }
 }
 
@@ -269,10 +271,33 @@ pub fn export(bytes: &[u8], options: &Options) -> Result<Source, String> {
     // Validate native identities independently. A pinned plugin port can use
     // a different ID from the source graph. Check plugin collisions below.
     let (program, order) = build_at(&doc, None)?;
+    if program
+        .steps
+        .iter()
+        .any(|step| step.operation.minimum_version() >= 7)
+    {
+        return Err("Field and Instances require BAE Enhanced. Save the editable .baegraph instead of exporting a stock plugin.".into());
+    }
     if program.plan.camera {
         return Err("Live composition camera data requires BAE Enhanced. Stock BAE WGSL plugins cannot read the camera. Save this graph as .baegraph.".into());
     }
     let disk_ids = parameter_ids(&doc, options, program.plan.gradient.is_some())?;
+    // The legacy exporter stored native numbers directly. Never republish
+    // a different control layout under that identity by accident.
+    if options
+        .id
+        .as_deref()
+        .is_some_and(|id| id.starts_with("local.baegraph.") || id.starts_with("local.baegraph-x.g"))
+        && program.controls.iter().any(|p| {
+            disk_ids[&(p.node.clone(), p.input.key.clone())] != p.id
+                && !options
+                    .wgsl_ids
+                    .iter()
+                    .any(|b| b.node == p.node && b.port == p.input.key)
+        })
+    {
+        return Err("Legacy WGSL profile needs explicit wgsl_ids for renumbered ports. Keep the old profile and verify its controls or publish under a new --id".into());
+    }
     let (id, effect, version) = identifiers(&doc.id, options, !disk_ids.is_empty())?;
     let en = quoted(if doc.english_name.is_empty() {
         &doc.name
@@ -434,7 +459,9 @@ fn graph_sample(p:vec2f)->vec4f {
                 "type = \"point3d\"\ndefault = {:?}\nrelative = false",
                 &v[..3]
             ),
-            Type::Image | Type::Mat4 => return Err("invalid connection-only control".into()),
+            Type::Image | Type::Mat4 | Type::Field | Type::Instances | Type::Shape => {
+                return Err("invalid connection-only control".into());
+            }
         };
         let (en, zh) = parameter.names();
         let arg = source.param(id, en, zh, &fields)?;

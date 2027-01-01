@@ -107,14 +107,21 @@ fn run() -> Result<()> {
         }
     }
     let output = output.ok_or(HELP)?;
-    let mut options: Options = if let Some(path) = profile {
-        serde_json::from_slice(&read(&path)?)?
+    let mut options: Options = if let Some(path) = &profile {
+        serde_json::from_slice(&read(path)?)?
     } else {
         Options::default()
     };
     options.id = id.or(options.id);
     options.version = version.or(options.version);
     let source = export(&read(&graph)?, &options)?;
+    if profile.is_some()
+        && options.id.is_none()
+        && options.wgsl_ids.is_empty()
+        && !source.wgsl_controls.is_empty()
+    {
+        return Err("This WGSL profile has no plugin identity or port map. Keep the original and choose a new --id, or provide the verified profile".into());
+    }
     if cmd == "profile" {
         let mut body = serde_json::to_vec_pretty(&source.profile)?;
         body.push(b'\n');
