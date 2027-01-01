@@ -8,6 +8,7 @@ import { insertionPoint } from '../_site/board.mjs';
 import { tools } from '../_site/tools.mjs';
 import { cameraTests } from './web-camera.mjs';
 import { selectionTests } from './web-selection.mjs';
+import { proceduralTests } from './web-procedural.mjs';
 
 const core = await compiler(await readFile('_site/graph.wasm'));
 assert.deepEqual(insertionPoint([0, 0], []), [-90, -30]);
@@ -258,3 +259,4 @@ assert.doesNotMatch(app.preview().shader, /params\.p/);
 console.log('Web graph, Wasm, exports and tool operations OK');
 await cameraTests(app, call);
 await selectionTests(core);
+await proceduralTests(core);

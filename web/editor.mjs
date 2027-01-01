@@ -16,17 +16,22 @@ export function editor(core, initial, changed) {
   // Adding the first public WGSL port changes the compiler's default
   // namespace. Keep an existing effect address stable when editing in place.
   function inspectEdit(next) {
-    const checked = inspect(next);
-    if (
-      source?.matchName &&
-      !next.options.id &&
-      checked.source?.matchName &&
-      checked.source.matchName !== source.matchName
-    ) {
-      next.options = { ...next.options, id: source.matchName.split('/')[0] };
-      return inspect(next);
+    // A live edit can allocate IDs for *new* controls. Loading a legacy
+    // profile still goes through inspect() and must supply its own mapping.
+    const id = next.options.id ?? source?.matchName?.split('/')[0];
+    const legacy = id?.startsWith('local.baegraph.') || id?.startsWith('local.baegraph-x.g');
+    // Previously validated IDs, including retired ports, stay reserved while
+    // the compiler assigns unused numbers to additions. Never infer on load.
+    const checked = inspect(legacy ? { ...next, options: { ...next.options, id: undefined } } : next);
+    if (!id || checked.source?.nativeOnly) return checked;
+    if (checked.problem) {
+      if (legacy) next.options.id = id;
+      return checked;
     }
-    return checked;
+    if (!legacy && (next.options.id || checked.source.matchName.split('/')[0] === id))
+      return checked;
+    next.options = { ...next.options, id, wgsl_ids: checked.source.wgslIds };
+    return inspect(next);
   }
   function commit(next, mode = 'edit', label = '', prepared) {
     const cameraOnly = project && next.graph === project.graph && next.options === project.options;
@@ -154,7 +159,8 @@ export function editor(core, initial, changed) {
       : action === 'node_create'
         ? 'create'
         : 'edit';
-    commit(draft, mode, selected, action === 'wgsl_set' ? inspectEdit(draft) : undefined);
+    const editsPorts = ['wgsl_set', 'node_create', 'node_connect', 'paste'].includes(action);
+    commit(draft, mode, selected, editsPorts ? inspectEdit(draft) : undefined);
     return { id: selected, pasted, ...status() };
   }
   function status() {

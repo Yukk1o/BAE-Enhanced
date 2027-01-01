@@ -1,4 +1,9 @@
+import { procedural, fields as fieldPresets, presetOf } from './procedural.mjs';
+export { presetOf };
+
 export const templates = {
+  'procedural-field': '波纹点阵 · 程序化',
+  'local-fields': '局部场 · 圆形与线性',
   'tidal-light': '流光环',
   dusk: '暮光渐变',
   'prism-dial': '棱镜旋钮 · WGSL',
@@ -82,15 +87,15 @@ const defaults = {
   end: [1, 0.5],
   falloff: 1,
 };
-export const title = (op) =>
-  op.kind === 'wgsl' && op.outputs?.length
-    ? 'WGSL 自定义端口'
-    : op.kind === 'wgsl' && op.input
-      ? 'WGSL 滤镜'
-      : op.kind === 'color_math' && op.operation === 'multiply'
-        ? '颜色正片叠底'
-        : labels[op.operation || op.kind];
+export function title(op) {
+  if (op.kind === 'wgsl' && op.outputs?.length) return presetOf(op)?.name ?? 'WGSL 自定义端口';
+  if (op.kind === 'wgsl' && op.input) return 'WGSL 滤镜';
+  if (op.kind === 'color_math' && op.operation === 'multiply') return '颜色正片叠底';
+  return labels[op.operation || op.kind];
+}
 export const catalog = [
+  ...procedural.map((p) => p.operation),
+  ...fieldPresets.map((p) => p.operation),
   {
     kind: 'wgsl',
     inputs: [
@@ -191,7 +196,9 @@ export function updateVersion(g, op) {
   else if (['uv_mapping', 'gradient'].includes(op.kind))
     g.format_version = Math.max(2, g.format_version);
 }
-export function create(g, operation, position, id = unique(g, operation.kind)) {
+export function create(g, operation, position, id) {
+  const preset = presetOf(operation);
+  if (id === undefined) id = unique(g, preset?.id ?? operation.kind);
   if (operation.kind === 'parameter') throw Error('请通过 parameter_publish 公开参数');
   if (
     typeof id !== 'string' ||
@@ -205,6 +212,7 @@ export function create(g, operation, position, id = unique(g, operation.kind)) {
   )
     throw Error('当前仅支持一个渐变和一个颜色输出');
   const n = { id, version: 1, operation: structuredClone(operation), position };
+  if (preset) n.display_name = preset.name;
   updateVersion(g, operation);
   if (operation.kind === 'gradient')
     n.input_defaults = Object.fromEntries(
@@ -408,7 +416,7 @@ export async function loadTemplate(key) {
     return r.json();
   };
   const graph = await fetchJson((key === 'dusk' ? 'compact-gradient' : key) + '.baegraph');
-  const options = ['time-mix', 'prism-dial', 'pulse-ports'].includes(key)
+  const options = ['time-mix', 'prism-dial', 'pulse-ports', 'procedural-field', 'local-fields'].includes(key)
     ? await fetchJson(key + '.export.json')
     : {};
   if (key === 'dusk') {

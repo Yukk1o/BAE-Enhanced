@@ -69,7 +69,7 @@ function add(position, anchor = $('add')) {
     '节点',
     graph.catalog.map((op) => [
       graph.title(op),
-      op.operation || op.kind,
+      graph.presetOf(op)?.id || op.operation || op.kind,
       () => {
         const result = action('node_create', {
           operation: op,
@@ -77,7 +77,7 @@ function add(position, anchor = $('add')) {
         });
         if (result) view.reveal(result.id);
       },
-      op.kind,
+      graph.presetOf(op)?.group ?? op.kind,
     ]),
     anchor,
   );

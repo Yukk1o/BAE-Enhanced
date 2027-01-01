@@ -438,6 +438,8 @@ export function inspect(app, selected, action, draft, camera) {
 }
 const categories = {
   输入源: ['uv', 'image', 'position', 'resolution', 'time', 'frame_index', 'camera'],
+  程序化: ['procedural'],
+  场: ['field'],
   自定义: ['wgsl'],
   颜色处理: [
     'sample_image',
@@ -463,6 +465,8 @@ const categories = {
 };
 function group(kind, key) {
   if (kind) return Object.keys(categories).find((k) => categories[k].includes(kind)) || '其他';
+  if (key === 'procedural-field') return '程序化';
+  if (key === 'local-fields') return '场';
   if (key.startsWith('camera-')) return '摄影机 · 增强版';
   if (['tidal-light', 'aurora', 'pulse-ports', 'prism-dial'].includes(key)) return 'WGSL';
   return '基础';
@@ -477,7 +481,7 @@ export function picker(title, items, anchor) {
   input.value = '';
   input.placeholder = '搜索' + title + '…';
   const groups = new Map(
-    (title === '节点' ? Object.keys(categories) : ['WGSL', '基础', '摄影机 · 增强版']).map((k) => [
+    (title === '节点' ? Object.keys(categories) : ['程序化', '场', 'WGSL', '基础', '摄影机 · 增强版']).map((k) => [
       k,
       [],
     ]),
@@ -508,7 +512,7 @@ export function picker(title, items, anchor) {
           fn();
         });
         b.innerHTML = kind
-          ? nodeIcon(kind)
+          ? nodeIcon(['procedural', 'field'].includes(kind) ? 'wgsl' : kind)
           : icon(label === 'WGSL' ? 'wgsl' : key.startsWith('camera-') ? 'camera' : 'graph');
         b.append(el('span', '', name.split(' · ')[0]));
         b.title = key;

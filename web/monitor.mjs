@@ -4,6 +4,7 @@ import { prepareFrames, renderer } from './preview.mjs';
 import { animated, duration } from './camera.mjs';
 import { cameraControls, sampleCamera } from './camera-controls.mjs';
 import { fill } from './fields.mjs';
+import { objectPreview } from './field-preview.mjs';
 
 export function monitor(app, notify) {
   const canvas = $('preview'),
@@ -29,6 +30,8 @@ export function monitor(app, notify) {
     elapsed;
   let failure = '正在初始化 WebGPU…';
   const camera = cameraControls(app, stop, paint, notify);
+  const objects = $('object-preview');
+  let drawObjects;
   function timeline() {
     const length = duration(app.current.camera);
     seek.max = length;
@@ -83,9 +86,14 @@ export function monitor(app, notify) {
     if (finalFrame && $('mini')) gpu.draw(finalFrame, seconds, 4, $('mini'), lens);
     if (!current) return;
     gpu.draw(current, seconds, divisor, canvas, lens);
+    if (current.objects) {
+      drawObjects ??= objectPreview();
+      drawObjects(canvas, objects);
+    }
+    objects.hidden = !current.objects;
     if ($('draft-preview')) gpu.draw(current, seconds, 4, $('draft-preview'), lens);
     hasFrame = true;
-    $('resolution').textContent = `${canvas.width} × ${canvas.height}`;
+    $('resolution').textContent = current.objects ? '50 个实例 · 仅预览' : `${canvas.width} × ${canvas.height}`;
   }
   function tick(now) {
     if (!playing) return;
@@ -110,6 +118,8 @@ export function monitor(app, notify) {
   function options(reset = false) {
     const previous = reset ? '' : output.value;
     output.replaceChildren(new Option('最终输出', ''), new Option('跟随选择', 'follow'));
+    const samples = document.createElement('optgroup');
+    samples.label = '实例预览 · 仅监视器';
     for (const n of visible(app.current.graph)) {
       for (const [key, type] of ports(n)) {
         const caption =
@@ -117,8 +127,14 @@ export function monitor(app, notify) {
         const option = new Option(`${caption} · ${key}  (${n.id})`, JSON.stringify([n.id, key]));
         option.title = `${n.id}.${key} · ${type}`;
         output.add(option);
+        if (type === 'float') {
+          const sample = new Option(`实例 · ${caption} · ${key} (${n.id})`, 'objects:' + option.value);
+          sample.title = '在 50 个对象中心采样，改变大小、颜色、朝向和透明度。不会写入导出图。';
+          samples.append(sample);
+        }
       }
     }
+    if (samples.children.length) output.add(samples);
     output.value = previous;
     if (output.selectedIndex < 0) output.selectedIndex = 0;
   }
@@ -129,7 +145,7 @@ export function monitor(app, notify) {
       const key = n && ports(n)[0]?.[0];
       return key ? [selected, key] : [];
     }
-    return output.value ? JSON.parse(output.value) : [];
+    return output.value ? JSON.parse(output.value.replace(/^objects:/, '')) : [];
   }
   // Coalesce a burst of slider events or keystrokes. A completed older shader
   // must never overwrite a newer draft, even if that newer draft failed.
@@ -163,7 +179,7 @@ export function monitor(app, notify) {
         paint();
         return;
       }
-      current = branch.value;
+      current = { ...branch.value, objects: !edit && output.value.startsWith('objects:') };
       transport();
       paint();
       const note = [];
@@ -183,7 +199,7 @@ export function monitor(app, notify) {
       const pair = [btn.closest('.node').dataset.id, btn.dataset.port];
       btn.classList.toggle(
         'pinned',
-        output.value === JSON.stringify(pair) && !panel.classList.contains('folded'),
+        output.value.replace(/^objects:/, '') === JSON.stringify(pair) && !panel.classList.contains('folded'),
       );
     }
   }
@@ -209,6 +225,7 @@ export function monitor(app, notify) {
     if (mode === 'load') {
       stop();
       hasFrame = false;
+      objects.hidden = true;
       current = undefined;
       finalFrame = undefined;
       hint('正在编译预览…');
