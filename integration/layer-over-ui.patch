@@ -1,0 +1,99 @@
+diff --git a/crates/bae-ui-motion/src/node_graph.rs b/crates/bae-ui-motion/src/node_graph.rs
+--- a/crates/bae-ui-motion/src/node_graph.rs
++++ b/crates/bae-ui-motion/src/node_graph.rs
+@@ -329,6 +329,13 @@
+     ("Color Output", "颜色输出"),
+     ("Coordinate", "坐标"),
+     ("Apply Mask", "应用遮罩"),
++    ("Layer Over", "图层叠加"),
++    ("Two translucent colors", "半透明双色叠加"),
++    ("Masked instances over a color", "遮罩实例叠加底色"),
++    ("Foreground color", "前景色"),
++    ("Background color", "背景色"),
++    ("Connect the foreground color", "请连接前景色"),
++    ("Connect the background color", "请连接背景色"),
+     ("Instances with a pixel mask", "实例与独立遮罩"),
+     ("Pixel coverage", "像素覆盖率"),
+     ("Mask strength", "遮罩强度"),
+@@ -582,6 +589,9 @@
+         "scale" => tr("Scale"),
+         "pivot" => tr("UV Pivot"),
+         "apply_mask" => tr("Apply Mask"),
++        "layer_over" => tr("Layer Over"),
++        "foreground" => tr("Foreground color"),
++        "background" => tr("Background color"),
+         "mask" => tr("Pixel coverage"),
+         "strength" => tr("Mask strength"),
+         "blend" => tr("Blend"),
+diff --git a/crates/bae-ui-motion/src/node_graph/chrome.rs b/crates/bae-ui-motion/src/node_graph/chrome.rs
+--- a/crates/bae-ui-motion/src/node_graph/chrome.rs
++++ b/crates/bae-ui-motion/src/node_graph/chrome.rs
+@@ -411,6 +411,8 @@
+                     image_graph::INSTANCE_TRANSFORM,
+                 ),
+                 ("Instances with a pixel mask", image_graph::INSTANCE_MASK),
++                ("Two translucent colors", image_graph::LAYER_OVER),
++                ("Masked instances over a color", image_graph::MASK_OVER),
+                 ("Field Shapes", image_graph::FIELD_SHAPES),
+                 ("Flight after emission stops", image_graph::PARTICLE_FLIGHT),
+                 ("Open segment layout", image_graph::OPEN_SEGMENT),
+@@ -602,7 +604,7 @@
+ 
+     pub(super) fn missing_shape(&self) -> Option<&'static str> {
+         for (node, n) in self.graph.nodes.iter().enumerate() {
+-            if !matches!(n.operation.kind.as_str(), "shape_list" | "shaped_curve" | "particle_emit" | "instance_segment" | "apply_mask") {
++            if !matches!(n.operation.kind.as_str(), "shape_list" | "shaped_curve" | "particle_emit" | "instance_segment" | "apply_mask" | "layer_over") {
+                 continue;
+             }
+             for (row, port) in n.inputs.iter().enumerate() {
+@@ -612,6 +614,8 @@
+                 return Some(tr(match port.as_str() {
+                     "color" if n.operation.kind == "apply_mask" => "Connect the source color",
+                     "mask" => "Connect independent pixel coverage",
++                    "foreground" => "Connect the foreground color",
++                    "background" => "Connect the background color",
+                     "a" => "Connect shape A",
+                     "b" => "Connect shape B",
+                     "c" => "Connect shape C",
+@@ -635,7 +639,9 @@
+         } else if let Some(reason) = self.missing_shape() {
+             Some(reason)
+         } else if self.graph.plan.is_none()
+-            && self.graph.nodes.iter().any(|n| n.operation.kind == "apply_mask")
++            && self.graph.nodes.iter().any(|n| {
++                matches!(n.operation.kind.as_str(), "apply_mask" | "layer_over")
++            })
+         {
+             Some(tr("Check the final output preview for input errors"))
+         } else if self.graph.plan.is_none()
+diff --git a/crates/bae-ui-motion/src/node_graph/palette.rs b/crates/bae-ui-motion/src/node_graph/palette.rs
+--- a/crates/bae-ui-motion/src/node_graph/palette.rs
++++ b/crates/bae-ui-motion/src/node_graph/palette.rs
+@@ -131,6 +131,7 @@
+         ("uv_mapping", "UV Mapping"),
+         ("gradient", "Gradient"),
+         ("apply_mask", "Apply Mask"),
++        ("layer_over", "Layer Over"),
+         ("color_math:mix", "Mix Colors"),
+         ("color_math:multiply", "Multiply Colors"),
+         ("color_math:screen", "Screen Colors"),
+@@ -212,6 +213,7 @@
+         | Op::InstanceOpacity {}
+         | Op::InstanceRender {}
+         | Op::ApplyMask {}
++        | Op::LayerOver {}
+         | Op::ColorMath { .. }
+         | Op::SampleImage { .. }
+         | Op::Splat { .. }
+diff --git a/crates/bae-ui-motion/src/node_graph/palette/purpose.rs b/crates/bae-ui-motion/src/node_graph/palette/purpose.rs
+--- a/crates/bae-ui-motion/src/node_graph/palette/purpose.rs
++++ b/crates/bae-ui-motion/src/node_graph/palette/purpose.rs
+@@ -22,7 +22,7 @@
+             "position" | "uv" | "uv_mapping" => &[IMAGE, CAMERA],
+             "camera" => &[CAMERA, LAYERS],
+             "project_point" => &[CAMERA, GENERAL],
+-            "split_color" | "combine_color" | "color" | "apply_mask" => &[GENERAL, IMAGE],
++            "split_color" | "combine_color" | "color" | "apply_mask" | "layer_over" => &[GENERAL, IMAGE],
+             "toggle" | "wgsl" | "wgsl:filter" | "gradient" => &[IMAGE],
+             s if s.starts_with("procedural:") => &[PROCEDURAL, IMAGE],
+             s if s.starts_with("field:") => &[FIELDS, IMAGE],
