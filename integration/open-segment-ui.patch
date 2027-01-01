@@ -1,0 +1,111 @@
+diff --git a/crates/bae-ui-motion/src/node_graph.rs b/crates/bae-ui-motion/src/node_graph.rs
+--- a/crates/bae-ui-motion/src/node_graph.rs
++++ b/crates/bae-ui-motion/src/node_graph.rs
+@@ -80,7 +80,16 @@
+     ("Field Shapes", "多原型波形路径"),
+     ("Flight after emission stops", "停发后继续飞行"),
+     ("Emit Particles", "粒子发射"),
+-    ("Connect a deformed path layout", "请连接波形路径实例"),
++    ("Open segment layout", "开放线段布局"),
++    ("Flight from a moving segment", "线段发射与停发"),
++    ("Segment start (px)", "起点（像素）"),
++    ("Segment end (px)", "终点（像素）"),
++    ("Offset along segment", "沿程偏移（比例）"),
++    ("Direction (negative reverses)", "方向（负数反向）"),
++    ("Connect the segment start", "请连接线段起点"),
++    ("Connect the segment end", "请连接线段终点"),
++    ("Connect the segment count", "请连接线段数量"),
++    ("Connect a deformed path or open segment", "请连接波形路径或开放线段布局"),
+     ("Connect an arrow shape", "请连接箭头原型"),
+     ("Check emission inputs in the final output preview", "请在最终输出预览中查看发射输入错误"),
+     ("Birth layout", "出生布局"),
+@@ -609,6 +618,7 @@
+         "opacity" => tr("Target opacity"),
+         "field" => tr("Spatial Field"),
+         "instances" => tr("Instances"),
++        "instance_segment" => tr("Open segment layout"),
+         "particle_emit" => tr("Emit Particles"),
+         "layout" => tr("Birth layout"),
+         "birth_field" => tr("Birth field"),
+diff --git a/crates/bae-ui-motion/src/node_graph/canvas.rs b/crates/bae-ui-motion/src/node_graph/canvas.rs
+--- a/crates/bae-ui-motion/src/node_graph/canvas.rs
++++ b/crates/bae-ui-motion/src/node_graph/canvas.rs
+@@ -989,6 +989,14 @@
+                     }
+                     let port_label = if node.operation.kind == "wgsl" {
+                         port.as_str()
++                    } else if node.operation.kind == "instance_segment" {
++                        match port.as_str() {
++                            "start" => tr("Segment start (px)"),
++                            "end" => tr("Segment end (px)"),
++                            "offset" => tr("Offset along segment"),
++                            "direction" => tr("Direction (negative reverses)"),
++                            _ => label(port),
++                        }
+                     } else if node.operation.kind == "particle_emit" && port == "speed" {
+                         tr("Launch speed (px/s)")
+                     } else if port == "coordinate" && palette::pixel_sample(node) {
+diff --git a/crates/bae-ui-motion/src/node_graph/chrome.rs b/crates/bae-ui-motion/src/node_graph/chrome.rs
+--- a/crates/bae-ui-motion/src/node_graph/chrome.rs
++++ b/crates/bae-ui-motion/src/node_graph/chrome.rs
+@@ -412,6 +412,8 @@
+                 ),
+                 ("Field Shapes", image_graph::FIELD_SHAPES),
+                 ("Flight after emission stops", image_graph::PARTICLE_FLIGHT),
++                ("Open segment layout", image_graph::OPEN_SEGMENT),
++                ("Flight from a moving segment", image_graph::SEGMENT_FLIGHT),
+                 ("Field Curve", image_graph::FIELD_CURVE),
+                 ("Field School", image_graph::FIELD_SCHOOL),
+                 ("Prism Dial", image_graph::PRISM_DIAL),
+@@ -599,7 +601,7 @@
+ 
+     pub(super) fn missing_shape(&self) -> Option<&'static str> {
+         for (node, n) in self.graph.nodes.iter().enumerate() {
+-            if !matches!(n.operation.kind.as_str(), "shape_list" | "shaped_curve" | "particle_emit") {
++            if !matches!(n.operation.kind.as_str(), "shape_list" | "shaped_curve" | "particle_emit" | "instance_segment") {
+                 continue;
+             }
+             for (row, port) in n.inputs.iter().enumerate() {
+@@ -611,7 +613,10 @@
+                     "b" => "Connect shape B",
+                     "c" => "Connect shape C",
+                     "index" => "Connect shape index",
+-                    "layout" => "Connect a deformed path layout",
++                    "start" => "Connect the segment start",
++                    "end" => "Connect the segment end",
++                    "copies" => "Connect the segment count",
++                    "layout" => "Connect a deformed path or open segment",
+                     "shape" if n.operation.kind == "particle_emit" => "Connect an arrow shape",
+                     "shape" => "Connect path shape",
+                     _ => continue,
+diff --git a/crates/bae-ui-motion/src/node_graph/palette.rs b/crates/bae-ui-motion/src/node_graph/palette.rs
+--- a/crates/bae-ui-motion/src/node_graph/palette.rs
++++ b/crates/bae-ui-motion/src/node_graph/palette.rs
+@@ -84,6 +84,7 @@
+         ("slot_choice", "Slot Choice"),
+         ("shaped_curve", "Path with Shapes"),
+         ("instance_curve", "Deformed Path Instances"),
++        ("instance_segment", "Open segment layout"),
+         ("particle_emit", "Emit Particles"),
+         ("instance_path", "Ellipse Instances"),
+         ("instance_noise", "Instance Noise"),
+@@ -199,6 +200,7 @@
+         | Op::SlotChoice {}
+         | Op::ShapedCurve {}
+         | Op::InstanceCurve {}
++        | Op::InstanceSegment {}
+         | Op::ParticleEmit {}
+         | Op::InstancePath {}
+         | Op::InstanceNoise {}
+diff --git a/crates/bae-ui-motion/src/node_graph/palette/purpose.rs b/crates/bae-ui-motion/src/node_graph/palette/purpose.rs
+--- a/crates/bae-ui-motion/src/node_graph/palette/purpose.rs
++++ b/crates/bae-ui-motion/src/node_graph/palette/purpose.rs
+@@ -28,7 +28,7 @@
+             s if s.starts_with("field:") => &[FIELDS, IMAGE],
+             "shape_arrow" | "shape_dot" | "shape_diamond" | "shape_list:2" | "shape_list:3"
+             | "slot_choice" | "shaped_curve" => &[INSTANCES, IMAGE],
+-            "instance_curve" | "instance_path" | "instance_noise" | "instance_wave" => &[INSTANCES, IMAGE],
++            "instance_segment" | "instance_curve" | "instance_path" | "instance_noise" | "instance_wave" => &[INSTANCES, IMAGE],
+             "as_field" | "instance_grid" | "instance_scale" | "instance_tint"
+             | "instance_rotate" | "instance_opacity" | "instance_render" => &[INSTANCES, IMAGE],
+             s if s.starts_with("math:") => &[MATH],
