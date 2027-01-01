@@ -1,4 +1,4 @@
-import { definitions, gradientSpec } from './command-catalog.mjs';
+import { definitions, gradientSpec, portTypes } from './command-catalog.mjs';
 
 // This file also runs in the isolated script engine. Only JSON data crosses the boundary.
 const own = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
@@ -300,9 +300,17 @@ function applyBatch(state, ops) {
   graph.connections = [...edges.values()];
 }
 
-function runCommand(request, editing) {
+function guarded(request, action) {
   try {
-    const data = snapshot(request);
+    return action(snapshot(request));
+  } catch (err) {
+    return { ok: false, error: err instanceof CommandError ? err.detail :
+      { code: 'E_JSON', path: '$', message: 'Invalid JSON input or unsupported runtime' } };
+  }
+}
+
+function runCommand(request, editing) {
+  return guarded(request, data => {
     shape(data, '$', editing ? ['document', 'ops'] : ['document']);
     const state = validate(data.document);
     if (!editing) {
@@ -315,11 +323,109 @@ function runCommand(request, editing) {
     applyBatch(state, data.ops);
     validate(data.document);
     return { ok: true, document: data.document };
-  } catch (err) {
-    return { ok: false, error: err instanceof CommandError ? err.detail :
-      { code: 'E_JSON', path: '$', message: 'Invalid JSON input or unsupported runtime' } };
-  }
+  });
 }
 
 export function inspect(request) { return runCommand(request, false); }
 export function edit(request) { return runCommand(request, true); }
+
+// Only the shapes recognized by integration/panel-api/panel.js::identify.
+// Membership in a shape does not certify an arbitrary graph or the default template.
+function compilerShapes(def, version) {
+  const shapes = [];
+  if (version >= 2 && (def.role === 'inline' || ['uv', 'gradient', 'color_output'].includes(def.key)))
+    shapes.push('published_linear_gradient');
+  if (['image', 'uv', 'sample_image', 'color_math', 'color_output'].includes(def.key))
+    shapes.push('input_invert');
+  return { status: shapes.length ? 'conditional' : 'unavailable', shapes };
+}
+
+function editableFields(def, version) {
+  const op = def.template.operation, fields = [];
+  if (widths.has(def.key)) fields.push({ key: 'value', type: def.key, default: op.value });
+  if (def.key === 'gradient')
+    fields.push({ key: 'mode', type: 'enum', choices: gradientSpec.modes, default: op.mode });
+  if (version >= 2) {
+    for (const [key, input] of Object.entries(def.template.input_defaults || {})) {
+      const field = { key, type: input.type, default: input.value };
+      if (def.key === 'gradient') field.public_id_if_bound = gradientSpec.bindings[key].id;
+      fields.push(field);
+    }
+  }
+  return fields;
+}
+
+function queryType(data, state, endpoint, side, filter) {
+  const type = data[filter];
+  if (own(data, filter)) check(portTypes.includes(type), filter, 'Unknown port type', 'E_TYPE');
+  if (!own(data, endpoint)) return type;
+  check(state, 'document', 'An explicit document is required for an endpoint', 'E_REQUIRED');
+  const p = data[endpoint];
+  shape(p, endpoint, ['node', 'port']);
+  const entry = state.nodes.get(p.node);
+  check(entry, endpoint + '.node', 'Unknown node ID', 'E_NODE');
+  check(entry.def.role !== 'inline' && !(side === 'inputs' && entry.def.key === 'gradient' &&
+    typeof p.port === 'string' && own(gradientSpec.bindings, p.port)), endpoint + '.port',
+    'Protected public binding', 'E_BINDING');
+  const port = entry.def[side].find(q => q.key === p.port);
+  check(port, endpoint + '.port', 'Unknown port in this direction', 'E_PORT');
+  check(!type || type === port.type, filter, 'Type conflicts with endpoint', 'E_TYPE');
+  return port.type;
+}
+
+function discoverNodes(data) {
+  shape(data, '$', [], ['key', 'input_type', 'output_type', 'format_version', 'creatable',
+    'document', 'from', 'to', 'offset', 'limit']);
+  if (own(data, 'key')) check(typeof data.key === 'string' && /^[a-zA-Z0-9_.:-]{1,128}$/.test(data.key),
+    'key', 'Expected one exact catalogue key');
+  if (own(data, 'creatable')) check(typeof data.creatable === 'boolean', 'creatable', 'Expected boolean');
+  const state = own(data, 'document') ? validate(data.document) : null;
+  const version = own(data, 'format_version') ? data.format_version : state ? state.graph.format_version : 16;
+  check(Number.isInteger(version) && version >= 1 && version <= 16 &&
+    (!state || state.graph.format_version === version), 'format_version', 'Invalid or conflicting graph version', 'E_VERSION');
+  const offset = own(data, 'offset') ? data.offset : 0;
+  const limit = own(data, 'limit') ? data.limit : 16;
+  check(Number.isSafeInteger(offset) && offset >= 0, 'offset', 'Expected non-negative integer');
+  check(Number.isInteger(limit) && limit >= 1 && limit <= 32, 'limit', 'Expected 1–32');
+  const input = queryType(data, state, 'from', 'outputs', 'input_type');
+  const output = queryType(data, state, 'to', 'inputs', 'output_type');
+  const hasGradient = state && state.graph.nodes.some(n => n.operation.kind === 'gradient');
+  const rows = [];
+  for (const d of definitions) {
+    if (data.key && d.key !== data.key) continue;
+    const inline = d.role === 'inline';
+    const readMin = d.key === 'gradient' ? Math.max(d.min, 2) : d.min;
+    const readable = version >= readMin && (!inline || version >= 2);
+    const reason = !readable ? 'version' : d.role !== 'palette' ? 'read_only' :
+      version < d.addMin ? 'template_version' : d.key === 'gradient' && hasGradient ? 'already_present' : null;
+    if (own(data, 'creatable') && data.creatable !== (reason === null)) continue;
+    const ordinary = side => inline ? [] : d[side].map(p => ({ ...p, ...d.labels[side][p.key] }));
+    const inputs = ordinary('inputs'), outputs = ordinary('outputs');
+    const matching = (ports, type) => ports.filter(p => !type || p.type === type).map(p => p.key);
+    const matches = { inputs: matching(inputs, input), outputs: matching(outputs, output) };
+    if ((input && !matches.inputs.length) || (output && !matches.outputs.length)) continue;
+    const row = {
+      key: d.key, name: d.labels.name, english_name: d.labels.english_name, role: d.role,
+      operation: d.template.operation, readable, creatable: reason === null, reason,
+      min_version: inline ? Math.max(readMin, 2) : readMin,
+      add_min_version: d.role === 'palette' ? d.addMin : null,
+      inputs, outputs, matches, fields: readable ? editableFields(d, version) : [],
+      compiler: compilerShapes(d, version),
+    };
+    if (inline) {
+      const key = d.template.operation.parameter;
+      row.binding = { source: 'value', target: key, numeric_id: gradientSpec.bindings[key].id,
+        type: gradientSpec.bindings[key].type };
+    }
+    rows.push(row);
+  }
+  const end = offset + limit;
+  return clone({
+    ok: true, format_version: version, port_types: portTypes, total: rows.length,
+    next_offset: end < rows.length ? end : null, nodes: rows.slice(offset, end),
+    ...(data.from ? { from: data.from } : {}),
+    ...(data.to ? { to: data.to, occupied_by: state.edges.get(address(data.to))?.from || null } : {}),
+  });
+}
+
+export function discover(request) { return guarded(request, discoverNodes); }

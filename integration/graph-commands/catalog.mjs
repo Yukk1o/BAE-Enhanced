@@ -14,11 +14,16 @@ const kinds = new Set([
   'split_vec2', 'combine_vec2', 'split_vec3', 'combine_vec3',
 ]);
 const ports = list => list.map(({ key, type, required, default: d }) => ({ key, type, required, default: d }));
+const label = ({ name, english_name }) => ({ name, english_name });
+const portLabels = list => Object.fromEntries(list.map(p => [p.key, label(p)]));
 const rows = Object.values(nodes).filter(n => kinds.has(n.kind) && !n.dynamic).map(n => ({
   key: n.key, role: n.role, min: n.minimum_version, addMin: n.template_minimum,
   template: n.template, inputs: ports(n.inputs), outputs: ports(n.outputs),
+  // Keep presentation metadata outside the 330.1 inspect port records.
+  labels: { ...label(n), inputs: portLabels(n.inputs), outputs: portLabels(n.outputs) },
 }));
 writeFileSync(new URL('../../web/command-catalog.mjs', import.meta.url),
   `// 283.1 ${sha} | integration/graph-commands/catalog.mjs\n` +
   `export const gradientSpec = ${JSON.stringify(document.gradient)};\n` +
-  `export const definitions = [\n${rows.map(n => `  ${JSON.stringify(n)},`).join('\n')}\n];\n`);
+  `export const definitions = [\n${rows.map(n => `  ${JSON.stringify(n)},`).join('\n')}\n];\n` +
+  `export const portTypes = [...new Set(definitions.flatMap(d => [...d.inputs, ...d.outputs].map(p => p.type)))];\n`);

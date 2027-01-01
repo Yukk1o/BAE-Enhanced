@@ -1,7 +1,7 @@
 import { catalog, templates, loadTemplate, fields, title } from './graph.mjs';
 import { modes } from './camera.mjs';
 import { selection } from './selection.mjs';
-import { inspect, edit } from './graph-commands.mjs';
+import { inspect, edit, discover } from './graph-commands.mjs';
 import { schemas } from './command-schemas.mjs';
 const axis = {
   type: 'array',
@@ -286,6 +286,7 @@ export function tools(editor, preview, download, scope = selection(editor, previ
   for (const [name, run, description] of [
     ['inspect', inspect, 'Inspect an explicit graph or workspace. Returns typed nodes, public parameters and wires.'],
     ['edit', edit, 'Edit a supplied graph or workspace copy atomically. Returns a new document without applying it.'],
+    ['discover', discover, 'List node creation keys, fields and compatible ports without opening a project. Use creatable=true for add candidates, and next_offset to page.'],
   ]) {
     list.push({
       name: `graph_${name}`, description, inputSchema: structuredClone(schemas[name]),
