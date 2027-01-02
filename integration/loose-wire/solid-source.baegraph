@@ -1,0 +1,27 @@
+{
+  "format": "baegraph",
+  "format_version": 1,
+  "id": "loose-wire-solid-source",
+  "name": "纯色拖线起点",
+  "english_name": "Solid Color Wire Source",
+  "working_space": "srgb",
+  "alpha_mode": "straight",
+  "nodes": [
+    {
+      "id": "source",
+      "version": 1,
+      "position": [48, 120],
+      "operation": {"kind": "color", "value": [0.2, 0.5, 0.8, 1]}
+    },
+    {
+      "id": "output",
+      "version": 1,
+      "position": [300, 120],
+      "operation": {"kind": "color_output"}
+    }
+  ],
+  "connections": [
+    {"from": {"node": "source", "port": "value"}, "to": {"node": "output", "port": "color"}}
+  ],
+  "public_parameters": []
+}
