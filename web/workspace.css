@@ -889,7 +889,9 @@ body:has(#multi[aria-pressed='true']) #board {
   flex: none;
   min-width: 0;
   min-height: 24px;
-  padding-inline: .45em;
+  padding-inline: .5em;
+  border: 1px solid #626d7a;
+  border-radius: 4px;
   color: var(--accent);
 }
 #property-settings[data-active] { background: var(--field); }
@@ -909,6 +911,32 @@ body:has(#multi[aria-pressed='true']) #board {
 }
 .node .caption {
   text-overflow: ellipsis;
+}
+.node:has(.card-number input:focus) { z-index: 2; }
+.node .inline-control.card-number {
+  position: relative;
+  display: block;
+  padding: 0;
+  border: 0;
+}
+.card-number .bai-number-input {
+  display: block;
+  width: 100%;
+  height: 100%;
+  padding: 0 4px;
+  border-radius: 3px;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+.card-number .bai-number-input:not(:focus) { cursor: ew-resize; }
+.card-number .bai-number-input:focus {
+  --card-number-width: min(max(100%, 24ch, var(--bai-ch)), var(--card-number-room));
+  position: absolute;
+  top: 0;
+  left: clamp(var(--card-number-left), calc(100% - var(--card-number-width)),
+    calc(var(--card-number-right) - var(--card-number-width)));
+  width: var(--card-number-width);
+  text-align: start;
 }
 .node .inline-control[type='number'] {
   font-family: 'Segoe UI Variable Text', 'Segoe UI', sans-serif;

@@ -5,6 +5,18 @@ export function fill(input) {
     input.style.setProperty('--fill', (100 * (input.valueAsNumber - input.min)) / extent + '%');
 }
 
+export function wgslValueError(port, detail) {
+  if (detail && !detail.includes('invalid WGSL default, range or control metadata')) return detail;
+  const en = document.documentElement.lang.startsWith('en');
+  const label = (en ? port.english_name || port.name : port.name || port.english_name) || port.key;
+  const limit = 1e7;
+  const bounds = port.range ?? (port.type === 'float' ? [-limit, limit] : undefined);
+  const range = bounds && `${Math.max(bounds[0], -limit)}…${Math.min(bounds[1], limit)}`;
+  return en
+    ? `Invalid value for ${label}${range ? ` · Range ${range}` : ''}`
+    : `「${label}」的数值不符合端口要求${range ? ` · 范围 ${range}` : ''}`;
+}
+
 export function dragNumbers(root, onCancel) {
   root.addEventListener('pointerdown', (e) => {
     const field = e.target;

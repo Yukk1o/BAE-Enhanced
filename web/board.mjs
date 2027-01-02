@@ -1,5 +1,6 @@
 import { visible, title } from './graph.mjs';
 import { columns, gestures } from './canvas.mjs';
+import { wgslValueError } from './fields.mjs';
 import { canConvert, channelSelect, family } from './node-actions.mjs';
 import { colorButton } from './node-color.mjs';
 import { describe, conflict } from './port-hints.mjs';
@@ -168,12 +169,23 @@ export function board(editor, select, notify, add, draft, pin, scope) {
     ends = new Map();
   const hints = new WeakMap();
   const loc = (id, p, d) => [id, p, d].join(':');
+  function positionNumber(field = document.activeElement?.closest('.card-number')) {
+    if (!field || !nodes.contains(field)) return;
+    const board = root.getBoundingClientRect();
+    const slot = field.getBoundingClientRect();
+    const left = (board.left + 2 - slot.left) / z;
+    const right = (board.right - 2 - slot.left) / z;
+    field.style.setProperty('--card-number-left', `${left}px`);
+    field.style.setProperty('--card-number-right', `${right}px`);
+    field.style.setProperty('--card-number-room', `${Math.max(0, right - left)}px`);
+  }
   function update() {
     world.style.transform = `translate(${x}px,${y}px) scale(${z})`;
     root.style.backgroundPosition = `${x}px ${y}px`;
     const dot = 24 * z * 2 ** Math.max(0, Math.ceil(Math.log2(0.65 / z)));
     root.style.backgroundSize = `${dot}px ${dot}px`;
     $('scale').textContent = Math.round(z * 100) + '%';
+    positionNumber();
   }
   function fit() {
     autoFit = true;
@@ -397,6 +409,43 @@ export function board(editor, select, notify, add, draft, pin, scope) {
     };
     return btn;
   }
+  function cardNumber(id, port) {
+    const { key } = port;
+    const en = document.documentElement.lang.startsWith('en');
+    const label = (en ? port.english_name || port.name : port.name || port.english_name) || key;
+    let revision;
+    const current = () => revision === editor.status().revision;
+    const { element, input } = globalThis.BaeInspectorV1.number({
+      value: port.default,
+      label: `${label} · ${id}.${key}`,
+      onPreview(value) {
+        if (current()) draft({ id, key, value });
+      },
+      onCommit(value) {
+        if (!current()) return false;
+        try {
+          editor.apply('node_set', { id, key, value });
+        } catch (error) {
+          notify(wgslValueError(port, error.message), error.message);
+          return false;
+        }
+      },
+      onCancel({ reason }) {
+        draft();
+        if (reason === 'invalid') notify(wgslValueError(port));
+      },
+    });
+    element.classList.add('inline-control', 'card-number');
+    input.title = `${label} · ${port.default}`;
+    input.addEventListener('pointerdown', () => {
+      if (document.activeElement !== input) revision = editor.status().revision;
+    });
+    input.addEventListener('focus', () => {
+      revision = editor.status().revision;
+      positionNumber(element);
+    });
+    return element;
+  }
   function inlineControl(id, p) {
     if (p.type === 'color') {
       const chip = colorButton(editor, draft, id, p.key, p.name || p.key, p.default, { select });
@@ -547,7 +596,10 @@ export function board(editor, select, notify, add, draft, pin, scope) {
       }
       for (const [def, p] of fields) {
         const row = el('div', 'row inline-row');
-        row.append(port(n.id, def, 'in', true), inlineControl(n.id, p));
+        const field = p.type === 'float' && !['checkbox', 'popup'].includes(p.control)
+          ? cardNumber(n.id, p)
+          : inlineControl(n.id, p);
+        row.append(port(n.id, def, 'in', true), field);
         box.append(row);
       }
       if (k === 'gradient') gradientControls(box, n);
@@ -634,6 +686,7 @@ export function board(editor, select, notify, add, draft, pin, scope) {
   $('fit').onclick = fit;
   new ResizeObserver(() => {
     if (autoFit) fit();
+    else positionNumber();
     wires();
   }).observe(root);
   function bounds(ids = positions.keys()) {

@@ -8,7 +8,7 @@ import { inspect, button, dialog, connection, picker } from './panels.mjs';
 import { menuItems, wireTypes } from './node-actions.mjs';
 import { selection } from './selection.mjs';
 import { showReview, sidePanel } from './review.mjs';
-import { dragNumbers } from './fields.mjs';
+import { dragNumbers, wgslValueError } from './fields.mjs';
 import { cancelColor } from './node-color.mjs';
 let app,
   scope,
@@ -35,14 +35,9 @@ function action(name, args) {
     screen.draft();
     inspect(app, selected, action, screen.draft, screen.camera);
     const detail = e.message;
-    if (name === 'node_set' && detail.includes('invalid WGSL default, range or control metadata')) {
-      const node = app.current.graph.nodes.find(node => node.id === args.id);
-      const port = node?.operation.inputs?.find(p => p.key === args.key);
-      const range = port?.range?.join('…');
-      const en = document.documentElement.lang.startsWith('en');
-      notify(en ? `Invalid value for ${args.key}${range ? ` · Range ${range}` : ''}`
-        : `「${port?.name || args.key}」的数值不符合端口要求${range ? ` · 范围 ${range}` : ''}`, detail);
-    } else notify(detail);
+    const port = name === 'node_set' && app.current.graph.nodes
+      .find(node => node.id === args.id)?.operation.inputs?.find(p => p.key === args.key);
+    notify(port ? wgslValueError(port, detail) : detail, detail);
   }
 }
 function choose(ids) {

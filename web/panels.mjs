@@ -60,6 +60,7 @@ export function inspect(app, selected, action, draft, camera) {
     p.dataset.settings = String(!settings);
     draft();
     inspect(app, selected, action, draft, camera);
+    p.closest('.inspector').scrollTop = 0;
     setup.focus({preventScroll:true});
   };
   if (!n) {
@@ -94,6 +95,15 @@ export function inspect(app, selected, action, draft, camera) {
     coordinate:local('坐标','Coordinate'), translation:local('平移','Offset'),
     rotation:local('旋转','Rotation'), scale:local('缩放','Scale'), pivot:local('中心','Pivot'),
   };
+  function coordinateField() {
+    const port = app.ports(op).inputs.find(([key]) => key === 'coordinate');
+    if (!port) return;
+    const [key, type] = port;
+    const wire = incoming(key);
+    const bound = g.connections.some(({to}) => to.node === n.id && to.port === key);
+    p.append(wire ? linkedField(key, mappingNames.coordinate, type, wire)
+      : passive(key, mappingNames.coordinate, type, bound ? 'readonly' : 'waiting'));
+  }
   function valueField(key, name, value, publish = false) {
     const type = publish?.type || (op.kind === 'uv_mapping' ?
       (key === 'rotation' ? 'float' : 'vec2') : undefined);
@@ -194,7 +204,7 @@ export function inspect(app, selected, action, draft, camera) {
       check.type = 'checkbox';
       if (op.kind === 'wgsl') {
         check.checked = publish.expose !== false;
-        check.setAttribute('aria-label', '公开 ' + key);
+        check.setAttribute('aria-label', local('公开 ', 'Expose ') + name);
         check.onchange = () =>
           action('wgsl_set', {
             id: n.id,
@@ -206,8 +216,8 @@ export function inspect(app, selected, action, draft, camera) {
         check.onchange = () => action('parameter_publish', { key, enabled: check.checked });
       }
       const label = el('label');
-      label.append(check, '公开');
-      label.title = '在 BAE 效果控件中显示';
+      label.append(check, local('公开', 'Expose'));
+      label.title = local('在 BAE 效果控件中显示', 'Show in BAE effect controls');
       controls.push(label);
     }
     p.append(inspector.field({key,label:name,controls,lang:language(),mark:type && typeMark(type),
@@ -217,24 +227,30 @@ export function inspect(app, selected, action, draft, camera) {
     const inputs = op.inputs ?? [],
       outputs = op.outputs;
     p.classList.add('parameters');
+    const rows = inputs.map(input => ({input, wire:incoming(input.key)}));
+    const editable = ({input, wire}) => input.default != null && !wire;
+    function appendInput({input, wire}) {
+      const {key, type} = input;
+      const label = (language() === 'en' ? input.english_name || input.name : input.name || input.english_name) || key;
+      if (wire) p.append(linkedField(key, label, type, wire));
+      else if (input.default == null) p.append(passive(key, label, type, 'waiting'));
+      else valueField(key, label, input.default, input);
+    }
     if (settings) {
+      rows.filter(editable).forEach(appendInput);
       const head = el('div', 'property-heading');
       head.append(
-        el('strong', '', '输入端口'),
-        button('编辑端口', () => portsDialog(dialog('编辑 WGSL 端口'), app, n, draft)),
+        el('strong', '', local('输入端口', 'Input ports')),
+        button(local('编辑端口', 'Edit ports'), () =>
+          portsDialog(dialog(local('编辑 WGSL 端口', 'Edit WGSL ports')), app, n, draft)),
       );
       p.append(head);
-    }
-    for (const input of inputs) {
-      const key = input.key,
-        label = (language() === 'en' ? input.english_name || input.name : input.name || input.english_name) || key;
-      const c = incoming(key);
-      if (c || input.default == null) {
-        p.append(c ? linkedField(key, label, input.type, c) : passive(key,label,input.type,'waiting'));
-      } else valueField(key, label, input.default, input);
-    }
-    if (settings)
-      p.append(el('span', 'subtle', '公开的参数会显示在 BAE 效果控件中。接线后，参数由连线控制。'));
+      rows.filter(row => !editable(row)).forEach(appendInput);
+      p.append(el('span', 'subtle', local(
+        '公开的参数会显示在 BAE 效果控件中。接线后，参数由连线控制。',
+        'Exposed parameters appear in BAE effect controls. Connected inputs follow their source.',
+      )));
+    } else rows.forEach(appendInput);
     function edit(definition, index = 0) {
       let params = inputs;
       const body = dialog(definition ? '编辑端口' : (n.display_name || 'WGSL') + ' · 输出表达式'),
@@ -419,16 +435,15 @@ export function inspect(app, selected, action, draft, camera) {
         gradientMode(op.mode, (v) => send('mode', v)),
       ),
     );
-    for (const [key, [name]] of Object.entries(graph.fields))
-      valueField(key, name, n.input_defaults[key].value, true);
+    coordinateField();
+    for (const [key, [name, englishName]] of Object.entries(graph.fields))
+      valueField(key, local(name, englishName), n.input_defaults[key].value, true);
     p.append(el('span', 'subtle', '勾选「公开」后，可以在 BAE 效果控件中调节该参数。'));
   }
   if (Object.hasOwn(op, 'value'))
     valueField('value', op.kind === 'color' ? '颜色' : '数值', op.value);
   if (op.kind === 'uv_mapping') {
-    const coordinate = incoming('coordinate');
-    p.append(coordinate ? linkedField('coordinate', mappingNames.coordinate, 'vec2', coordinate)
-      : passive('coordinate', mappingNames.coordinate, 'vec2', 'waiting'));
+    coordinateField();
     for (const [key, v] of Object.entries(graph.mapping)) {
       valueField(
         key,
