@@ -293,7 +293,12 @@ export function board(editor, select, notify, add, draft, pin, scope) {
       }
       target?.classList.remove('port-target');
       target = endpoint(e);
-      if (target?.dataset.type === btn.dataset.type) target.classList.add('port-target');
+      if (target) {
+        const [source, input] = dir === 'out' ? [btn, target] : [target, btn];
+        if (source.dataset.type === input.dataset.type ||
+            canConvert(source.dataset.type, input.dataset.type))
+          target.classList.add('port-target');
+      }
       const rect = world.getBoundingClientRect();
       const a = point(btn),
         b = target ? point(target) : [(e.clientX - rect.left) / z, (e.clientY - rect.top) / z];

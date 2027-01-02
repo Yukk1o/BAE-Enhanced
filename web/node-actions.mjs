@@ -126,8 +126,9 @@ export function compose(draft, ports, {from, to, recipe}, confirm) {
     },
   });
   for (const n of plan.nodes) graph.create(g,n.operation,n.position,n.id);
-  if (old) g.connections.splice(g.connections.indexOf(old),1);
-  g.connections.push(...plan.connections);
+  const edges = plan.connections;
+  if (old) g.connections[g.connections.indexOf(old)] = edges.pop();
+  g.connections.push(...edges);
   return plan.output;
 }
 
