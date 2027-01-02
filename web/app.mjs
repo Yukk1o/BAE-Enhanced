@@ -90,8 +90,14 @@ function add(position, anchor = $('add'), wire = {}) {
     const types = wireTypes(app, wire);
     const loose = !!wire.from !== !!wire.to;
     const endpoint = loose && (wire.from ?? wire.to);
-    const occupied = loose && wire.to && app.current.graph.connections.some(({to}) =>
+    const {graph: g, options} = app.current;
+    const target = wire.to && graph.node(g, wire.to.node);
+    const inputOccupied = wire.to && g.connections.some(({to}) =>
       to.node === wire.to.node && to.port === wire.to.port);
+    const occupied = loose && inputOccupied;
+    const protectedInput = inputOccupied || (target?.operation.kind === 'wgsl' &&
+      target.operation.inputs?.some(p => p.key === wire.to.port && p.expose !== false && p.default != null)) ||
+      (target && options.controls?.some(c => c.node === target.id));
     const context = endpoint ? {
       label: `${wire.from ? local('从输出','From output') : local('接入输入','To input')} · ${endpoint.node}.${endpoint.port} · ${types.src ?? types.dst}`,
       placeholder:local('搜索兼容节点','Search compatible nodes'),
@@ -109,7 +115,7 @@ function add(position, anchor = $('add'), wire = {}) {
       const result = action('insert_linked', { ...choice, revision, position: position ?? view.insertion() });
       if (result) view.reveal(result.id, choice.output);
     }, types);
-    picker('节点', items, anchor, context);
+    picker('节点', items, anchor, context, !protectedInput);
   } catch (e) { notify(e.message); }
 }
 function refresh(mode, id) {

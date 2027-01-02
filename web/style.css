@@ -850,6 +850,24 @@ dialog::backdrop {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+#picker.node-picker .list button:has(> .picker-match-caption) { padding-block: 4px; }
+#picker.node-picker .list button:has(> .picker-match-caption) > svg { flex: none; }
+#picker.node-picker .list .picker-match-caption {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+#picker.node-picker .list .picker-match-summary {
+  display: flex;
+  align-items: baseline;
+  gap: .45em;
+  color: #c2c6cf;
+  font-size: .88em;
+}
+#picker.node-picker .list .picker-match-names { min-width: 0; }
+#picker.node-picker .list .picker-match-summary small { flex: none; }
 .picker-category {
   display: flex;
   align-items: center;

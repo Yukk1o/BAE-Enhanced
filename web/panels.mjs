@@ -526,7 +526,7 @@ function group(kind, key) {
   return '基础';
 }
 
-export function picker(title, items, anchor, context) {
+export function picker(title, items, anchor, context, showMatchNames = true) {
   const d = $('picker'),
     input = d.querySelector('input'),
     list = d.querySelector('.list'),
@@ -660,8 +660,18 @@ export function picker(title, items, anchor, context) {
         b.innerHTML = kind
           ? nodeIcon(['procedural', 'field'].includes(kind) ? 'wgsl' : kind)
           : icon(label === 'WGSL' ? 'wgsl' : key.startsWith('camera-') ? 'camera' : 'graph');
-        b.append(el('span', '', title + (rows.length > 1 ? '  ›' : '')));
+        const caption = el('span', '', title + (rows.length > 1 ? '  ›' : ''));
+        b.append(caption);
         b.title = rows.length > 1 ? title : `${name} · ${key}`;
+        if (nodes && showMatchNames && query && !detail && rows.length > 1) {
+          const names = rows.map(([name]) => name);
+          const summary = el('span', 'picker-match-summary');
+          summary.append(el('span', 'picker-match-names', names.slice(0, 2).join(local('、', ', '))));
+          if (names.length > 2) summary.append(el('small', '', `+${names.length - 2}`));
+          caption.classList.add('picker-match-caption');
+          caption.append(summary);
+          b.title = [title, ...names].join('\n');
+        }
         b.onpointermove = () => hover(b, false);
         b.onfocus = () => hover(b, false);
         list.append(b);
