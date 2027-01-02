@@ -758,19 +758,79 @@ dialog::backdrop {
   overflow-y: auto;
   overscroll-behavior: contain;
 }
-/* The example picker shares this dialog and keeps its content-sized list. */
+/* The canvas menu is positioned in the content band by picker(). */
 #picker.node-picker[open] {
-  display: flex;
-  flex-direction: column;
-  max-height: 94dvh;
-  overflow: auto;
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  max-width: none;
+  max-height: none;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  overflow: clip;
 }
-#picker.node-picker :is(.dialogtitle, .menu-search) {
-  flex: none;
+#picker.node-picker::backdrop {
+  background: transparent;
+}
+#picker.node-picker .dialogtitle {
+  display: none;
+}
+#picker.node-picker .picker-controls {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 4px;
+  padding: 5px;
+}
+#picker.node-picker .menu-search {
+  margin: 0;
+  grid-column: 1;
+  grid-row: 1;
+  min-width: 0;
+}
+#picker.node-picker .picker-close {
+  grid-column: 2;
+  grid-row: 1;
+  padding-inline: 4px;
+}
+#picker.node-picker .picker-purpose {
+  grid-column: 1 / -1;
+  min-width: 0;
+}
+#picker.node-picker .picker-body {
+  display: grid;
+  min-height: 0;
+  grid-template-columns: minmax(0, 1fr);
+  overflow: clip;
+}
+#picker.node-picker .picker-body:has(.picker-rail:not([hidden])) {
+  grid-template-columns: minmax(10em, 43%) minmax(0, 1fr);
+}
+#picker.node-picker .picker-rail:not([hidden]) {
+  display: grid;
+  grid-auto-rows: max-content;
+  align-content: start;
+  padding: 0 4px;
+  border-right: 1px solid var(--line);
+  overflow: clip;
+}
+#picker.node-picker .picker-rail button {
+  justify-content: space-between;
+  min-height: 24px;
+  gap: 4px;
+  padding-inline: 5px;
+  white-space: nowrap;
+}
+#picker.node-picker .picker-rail button[aria-pressed='true'] {
+  background: #484848;
+  color: #fff;
+}
+#picker.node-picker .picker-rail small {
+  color: #b5b8bf;
+  font-variant-numeric: tabular-nums;
 }
 #picker.node-picker .list {
-  height: max(44px, 94dvh - 124px);
-  min-height: 44px;
+  height: auto;
+  min-height: 0;
   max-height: none;
   align-content: start;
   grid-template-columns: minmax(0, 1fr);
@@ -813,10 +873,6 @@ dialog::backdrop {
   color: #bbb;
 }
 @media (pointer: fine) and (min-width: 640px) {
-  #picker.node-picker .list {
-    height: min(490px, 65dvh);
-    min-height: 24px;
-  }
   #picker {
     margin: 0;
     right: auto;
@@ -832,7 +888,7 @@ dialog::backdrop {
   }
 }
 @media (pointer: coarse), (max-width: 639px) {
-  #picker {
+  #picker:not(.node-picker) {
     inset: 0 !important;
     margin: auto;
     width: min(94vw, 360px);
@@ -851,6 +907,29 @@ dialog::backdrop {
   #picker::backdrop {
     background: #0005;
   }
+}
+#picker.node-picker.picker-compact .picker-controls {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+  padding: 2px 4px;
+}
+#picker.node-picker.picker-compact :is(.menu-search, .picker-close, .picker-purpose) {
+  grid-area: auto;
+}
+#picker.node-picker.picker-compact :is(.picker-controls input, .picker-controls select, .picker-controls button) {
+  height: 22px;
+  min-height: 0;
+}
+#picker.node-picker.picker-compact .list {
+  padding-bottom: 0;
+}
+#picker.node-picker.picker-compact .picker-category {
+  display: none;
+}
+#picker.node-picker.picker-compact .list button {
+  min-height: 21px;
+}
+#picker.node-picker .list p {
+  margin: 2px 0;
 }
 #toast {
   position: fixed;

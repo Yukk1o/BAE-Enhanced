@@ -4,6 +4,7 @@ import { fill } from './fields.mjs';
 import { $, el, typeMark, icon, nodeIcon, gradientMode } from './board.mjs';
 import { colorButton } from './node-color.mjs';
 import { describe } from './port-hints.mjs';
+import { paletteBounds, purposeLabel, purposes } from './picker-purpose.mjs';
 export function button(text, fn) {
   const b = el('button', '', text);
   b.onclick = fn;
@@ -483,12 +484,39 @@ export function picker(title, items, anchor) {
   const d = $('picker'),
     input = d.querySelector('input'),
     list = d.querySelector('.list'),
+    rail = d.querySelector('.picker-rail'),
+    selector = d.querySelector('.picker-purpose'),
+    close = d.querySelector('.picker-close'),
     nodes = title === '节点';
+  const en = document.documentElement.lang.startsWith('en');
+  const local = (zh, english) => en ? english : zh;
+  const origin = anchor instanceof HTMLElement ? anchor : $('board');
   d.classList.toggle('node-picker', nodes);
-  d.querySelector('strong').textContent = title;
-  d.setAttribute('aria-label', '选择' + title);
+  d.querySelector('strong').textContent = nodes ? local('添加节点', 'Add node') : title;
+  d.setAttribute('aria-label', nodes ? local('添加节点', 'Add node') : '选择' + title);
   input.value = '';
-  input.placeholder = '搜索' + title + '…';
+  input.placeholder = nodes ? local('搜索节点、用途或类别', 'Search nodes or purposes') : '搜索' + title + '…';
+  input.setAttribute('aria-label', input.placeholder);
+  selector.setAttribute('aria-label', local('节点用途', 'Node purpose'));
+  close.setAttribute('aria-label', local('关闭', 'Close'));
+  close.onclick = () => d.close();
+  close.hidden = !nodes;
+  selector.hidden = true;
+  rail.hidden = true;
+  let purpose = 'all';
+  const accepts = (row, id) => id === 'all' || row[4]?.purposes?.includes(id);
+  const slots = Object.keys(purposes).filter(id => id === 'all' || items.some(row => accepts(row, id)));
+  const countKeys = rows => new Set(rows.map(row => row[4]?.familyId ?? row)).size;
+  function filter(id, focus) {
+    purpose = id;
+    detail = null;
+    draw();
+    if (focus) input.focus({ preventScroll:true });
+  }
+  selector.replaceChildren(...(nodes ? slots.map(id => new Option(purposeLabel(id,en), id)) : []));
+  selector.onchange = () => filter(selector.value, false);
+  const choices = new Map(nodes ? slots.map(id => [id, button('', () => filter(id, true))]) : []);
+  rail.replaceChildren(...choices.values());
   const groups = new Map(
     (nodes ? Object.keys(categories) : ['程序化', '场', 'WGSL', '基础', '摄影机 · 增强版']).map((k) => [
       k,
@@ -500,7 +528,7 @@ export function picker(title, items, anchor) {
     if (!groups.has(category)) groups.set(category, []);
     groups.get(category).push(item);
   }
-  let active, detail, previous;
+  let active, detail, previous, chosen = false;
   const hover = (b, scroll) => {
     active?.classList.remove('current');
     active = b;
@@ -525,21 +553,44 @@ export function picker(title, items, anchor) {
     const query = input.value.trim().toLowerCase();
     const exact = row => [row[1], row[4]?.legacy].some(s => s?.toLowerCase() === query);
     const direct = nodes && !detail && query && items.some(exact);
+    const matchesQuery = (row, label) => {
+      if (direct) return exact(row);
+      const [name, key, , , meta] = row;
+      const aliases = (meta?.purposes ?? []).flatMap(id => purposes[id]);
+      const terms = [name, key, label, meta?.aliases, ...aliases].join(' ').toLowerCase();
+      return query.split(/\s+/).every(word => terms.includes(word));
+    };
+    if (nodes) {
+      const filtered = items.filter(row => matchesQuery(row, group(row[3], row[1])));
+      for (const [id, b] of choices) {
+        const label = purposeLabel(id,en), count = countKeys(filtered.filter(row => accepts(row,id)));
+        const text = label + ' (' + count + ')';
+        b.replaceChildren(el('span', '', label), el('small', '', String(count)));
+        b.title = text;
+        b.setAttribute('aria-pressed', String(id === purpose));
+        const option = [...selector.options].find(option => option.value === id);
+        option.textContent = text;
+      }
+      selector.value = purpose;
+      selector.title = selector.selectedOptions[0]?.textContent ?? '';
+    }
     for (const [label, entries] of groups) {
       if (detail && detail.label !== label) continue;
       const matches = new Map();
       for (const row of detail ? detail.rows : entries) {
-        if (direct && !exact(row)) continue;
-        const [name, key, , , meta] = row;
-        const terms = [name, key, label, meta?.aliases].join(' ').toLowerCase();
-        if (!detail && !query.split(/\s+/).every(w => terms.includes(w))) continue;
+        const meta = row[4];
+        if (!detail && (!accepts(row,purpose) || !matchesQuery(row,label))) continue;
         const id = detail ? row : meta?.familyId ?? row;
         if (!matches.has(id)) matches.set(id, []);
         matches.get(id).push(row);
       }
       if (!matches.size) continue;
-      if (detail) list.append(button('‹ 返回 / Back', back));
-      list.append(el('div', 'picker-category', detail?.title ?? label));
+      if (detail) list.append(button(local('‹ 返回', '‹ Back'), back));
+      const headings = {
+        输入源:'Inputs', 程序化:'Procedural', 场:'Fields', 自定义:'Custom',
+        颜色处理:'Color', 空间与向量:'Space & vectors', 数值运算:'Math', 其他:'Other',
+      };
+      list.append(el('div', 'picker-category', detail?.title ?? (en && nodes ? headings[label] ?? label : label)));
       for (const rows of matches.values()) {
         const [name, key, fn, kind, meta] = rows[0];
         const title = rows.length > 1 ? meta.label : name;
@@ -551,6 +602,7 @@ export function picker(title, items, anchor) {
             input.focus({preventScroll:true});
             return;
           }
+          chosen = true;
           d.close();
           fn();
         });
@@ -564,7 +616,7 @@ export function picker(title, items, anchor) {
         list.append(b);
       }
     }
-    if (!list.children.length) list.append(el('p', 'subtle', '没有匹配项'));
+    if (!list.children.length) list.append(el('p', 'subtle', local('没有匹配项', 'No matching nodes')));
     list.scrollTop = 0;
     hover(detail ? null : list.querySelector('button'), false);
   }
@@ -593,15 +645,39 @@ export function picker(title, items, anchor) {
   };
   input.oninput();
   d.showModal();
-  const place = () => {
+  if (nodes) {
+    const board = $('board'), toolbar = document.querySelector('body > header'),
+      footer = document.querySelector('body > footer');
+    const place = () => {
+      if (!d.open) return;
+      const rect = anchor.getBoundingClientRect?.() ?? anchor;
+      const bounds = paletteBounds(rect, board.getBoundingClientRect(),
+        toolbar.getBoundingClientRect(), footer.getBoundingClientRect(),
+        { width: innerWidth, height: innerHeight, coarse: matchMedia('(pointer: coarse)').matches });
+      if (!bounds) return d.close();
+      const focus = (bounds.wide && document.activeElement === selector) ||
+        (!bounds.wide && rail.contains(document.activeElement));
+      d.classList.toggle('picker-compact', bounds.compact);
+      for (const key of ['left', 'top', 'width', 'height']) d.style[key] = bounds[key] + 'px';
+      rail.hidden = !bounds.wide;
+      selector.hidden = bounds.wide;
+      if (focus) input.focus({ preventScroll:true });
+    };
+    const observer = new ResizeObserver(place);
+    for (const region of [board, toolbar, footer]) observer.observe(region);
+    window.addEventListener('resize', place);
+    d.addEventListener('close', () => {
+      observer.disconnect();
+      window.removeEventListener('resize', place);
+      d.classList.remove('picker-compact');
+      for (const key of ['width','height']) d.style[key] = '';
+      if (!chosen) (origin.isConnected ? origin : board).focus({ preventScroll:true });
+    }, { once:true });
+    place();
+  } else {
     const rect = anchor.getBoundingClientRect?.() ?? anchor;
     d.style.left = Math.max(6, Math.min(rect.left, innerWidth - d.offsetWidth - 6)) + 'px';
     d.style.top = Math.max(6, Math.min(rect.bottom + 2, innerHeight - d.offsetHeight - 6)) + 'px';
-  };
-  place();
-  if (nodes) {
-    window.addEventListener('resize', place);
-    d.addEventListener('close', () => window.removeEventListener('resize', place), { once: true });
   }
   input.focus({ preventScroll: true });
 }

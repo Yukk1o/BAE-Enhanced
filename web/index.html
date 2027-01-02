@@ -192,10 +192,17 @@
       <div class="dialogtitle">
         <strong></strong><button data-i="close" aria-label="关闭"></button>
       </div>
-      <label class="menu-search"
-        ><b data-i="search"></b><input type="search" aria-label="搜索"
-      /></label>
-      <div class="list"></div>
+      <div class="picker-controls">
+        <label class="menu-search"
+          ><b data-i="search"></b><input type="search" aria-label="搜索"
+        /></label>
+        <select class="picker-purpose" hidden></select>
+        <button class="picker-close" data-i="close" aria-label="关闭" hidden></button>
+      </div>
+      <div class="picker-body">
+        <div class="picker-rail" hidden></div>
+        <div class="list"></div>
+      </div>
     </dialog>
     <dialog id="info">
       <div class="dialogtitle">

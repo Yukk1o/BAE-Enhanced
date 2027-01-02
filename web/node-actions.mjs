@@ -1,6 +1,7 @@
 import * as graph from './graph.mjs';
 import { channelFamilies, conversionOptions, planConversion } from './conversions.mjs';
 import { mathLabels } from './math-labels.mjs';
+import { nodePurposes } from './picker-purpose.mjs';
 
 const lang = () => document.documentElement.lang.startsWith('en') ? 'en' : 'zh';
 const text = (zh, en) => lang() === 'zh' ? zh : en;
@@ -142,7 +143,8 @@ export function menuItems(app, wire, insert) {
   function add(op, key, name, group, aliases, familyId, label, input, output) {
     const category = familyId === 'split' || familyId === 'combine' ? 'channels' : group;
     rows.push([name, key, () => insert({ operation: op, from, to, input, output }),
-      category, { aliases, familyId, label }]);
+      category, { aliases, familyId, label,
+        purposes: nodePurposes(op.kind, group, category === 'convert') }]);
   }
   if (!from || !to) {
     for (const base of graph.catalog) {
@@ -194,7 +196,8 @@ export function menuItems(app, wire, insert) {
     const name = recipe === 'gray' ? text('不透明灰度 · 2 个节点','Opaque gray · 2 nodes')
       : text('确认直色 sRGB → 相对亮度 · 5 个节点','Confirm straight sRGB → luminance · 5 nodes');
     rows.push([name, `convert:${recipe}`, () => insert({recipe,from,to}), 'convert',
-      {aliases:'组合 conversion ' + (recipe === 'gray' ? '灰度 grayscale' : '亮度 luminance')}]);
+      {aliases:'组合 conversion ' + (recipe === 'gray' ? '灰度 grayscale' : '亮度 luminance'),
+        purposes:['general']}]);
   }
   return rows;
 }
