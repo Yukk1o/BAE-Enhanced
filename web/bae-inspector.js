@@ -1,4 +1,4 @@
-/* BAE shared inspector 1.0.0 · SPDX-License-Identifier: Apache-2.0 */
+/* BAE shared inspector 1.1.0 · SPDX-License-Identifier: Apache-2.0 */
 (() => {
   'use strict';
   const element = (tag, css, text) => {
@@ -116,20 +116,42 @@
   }
 
   function bindDrawer({root, canvas, drawer, preview, inspector, previewButton, paramsButton,
-    defaultPane = 'params', previewContent = preview, onPreviewVisibility}) {
+    defaultPane = 'params', previewContent = preview, onPreviewVisibility, narrowControls}) {
+    const {tabs, collapseButton, wideFoldButton, onNarrowPreview} = narrowControls ?? {};
     const markers = [[root,'bai-layout'], [canvas,'bai-canvas'], [drawer,'bai-drawer'],
       [preview,'bai-preview'], [inspector,'bai-inspector']];
-    for (const [node, css] of markers) node.classList.add(css);
+    if (narrowControls) {
+      markers.push([drawer,'bai-compact-controls'], [tabs,'bai-tabs'],
+        [collapseButton,'bai-collapse'], [wideFoldButton,'bai-wide-fold']);
+    }
+    for (const [node, css] of markers) node?.classList.add(css);
     const abort = new AbortController();
+    const options = {signal:abort.signal};
     const narrow = matchMedia('(max-width: 639px)');
+    let compact = false;
+    let narrowPreview = false;
+    let lastFocus;
     let last;
+
+    function collapsed() { return drawer.hidden || compact; }
+    function paneButton() {
+      return drawer.dataset.baiPane === 'preview' ? previewButton : paramsButton;
+    }
     function state() {
       const box = previewContent.getBoundingClientRect();
-      const visible = !document.hidden && previewContent.isConnected && !drawer.hidden &&
+      const visible = !document.hidden && previewContent.isConnected && !collapsed() &&
         box.width > 0 && box.height > 0 && getComputedStyle(previewContent).visibility === 'visible';
-      return {visible, pane:drawer.dataset.baiPane, collapsed:drawer.hidden, narrow:narrow.matches};
+      return {visible, pane:drawer.dataset.baiPane, collapsed:collapsed(), narrow:narrow.matches};
     }
     function refresh(reason = 'host') {
+      const isPreview = drawer.dataset.baiPane === 'preview';
+      const active = narrow.matches && isPreview && !collapsed();
+      if (narrowPreview !== active) {
+        narrowPreview = active;
+        onNarrowPreview?.(active);
+      }
+      previewButton.setAttribute('aria-pressed', String(isPreview && !compact));
+      paramsButton.setAttribute('aria-pressed', String(!isPreview && !compact));
       const current = state();
       if (!last || Object.keys(current).some(key => current[key] !== last[key])) {
         last = current;
@@ -137,22 +159,44 @@
       }
       return current;
     }
+    function setCompact(next) {
+      compact = next;
+      drawer.toggleAttribute('data-bai-compact', compact);
+    }
     function show(pane) {
       const isPreview = pane === 'preview';
       const outgoing = isPreview ? inspector : preview;
-      const focused = outgoing.contains(document.activeElement);
+      const focused = outgoing.contains(document.activeElement) || document.activeElement === collapseButton;
+      const wasCompact = compact;
       drawer.dataset.baiPane = isPreview ? 'preview' : 'params';
-      previewButton.setAttribute('aria-pressed', String(isPreview));
-      paramsButton.setAttribute('aria-pressed', String(!isPreview));
-      if (focused && narrow.matches) {
-        (isPreview ? previewButton : paramsButton).focus({preventScroll:true});
-      }
-      refresh('pane');
+      setCompact(false);
+      if (focused && narrow.matches) paneButton().focus({preventScroll:true});
+      return refresh(wasCompact ? 'reopen' : 'pane');
     }
-    previewButton.addEventListener('click', () => show('preview'), {signal:abort.signal});
-    paramsButton.addEventListener('click', () => show('params'), {signal:abort.signal});
-    narrow.addEventListener('change', () => refresh('width'), {signal:abort.signal});
-    document.addEventListener('visibilitychange', () => refresh('document'), {signal:abort.signal});
+    previewButton.addEventListener('click', () => show('preview'), options);
+    paramsButton.addEventListener('click', () => show('params'), options);
+    collapseButton?.addEventListener('click', () => {
+      if (!narrow.matches || collapsed()) return;
+      paneButton().focus({preventScroll:true});
+      setCompact(true);
+      refresh('collapse');
+    }, options);
+    if (narrowControls) {
+      document.addEventListener('focusin', event => { lastFocus = event.target; }, options);
+      document.addEventListener('pointerdown', event => { lastFocus = event.target; }, options);
+    }
+    narrow.addEventListener('change', () => {
+      const focus = document.activeElement === document.body ? lastFocus : document.activeElement;
+      if (!narrow.matches) {
+        setCompact(false);
+        if (!drawer.hidden && tabs?.contains(focus)) wideFoldButton?.focus({preventScroll:true});
+      } else if (!drawer.hidden && focus && (focus === wideFoldButton ||
+        (drawer.dataset.baiPane === 'preview' ? inspector : preview).contains(focus))) {
+        paneButton().focus({preventScroll:true});
+      }
+      refresh('width');
+    }, options);
+    document.addEventListener('visibilitychange', () => refresh('document'), options);
     const regions = new Set([drawer, preview, previewContent]);
     const resize = new ResizeObserver(() => refresh('size'));
     const visibility = new MutationObserver(() => refresh('host'));
@@ -161,17 +205,19 @@
       visibility.observe(region, {attributes:true, attributeFilter:['hidden','class','style','aria-expanded']});
     }
     show(defaultPane);
-    return {show, state, refresh, setCollapsed(collapsed) {
-      drawer.hidden = !!collapsed;
-      return refresh(collapsed ? 'collapse' : 'reopen');
+    return {show, state, refresh, setCollapsed(value) {
+      setCompact(false);
+      drawer.hidden = !!value;
+      return refresh(value ? 'collapse' : 'reopen');
     }, dispose() {
       abort.abort();
       resize.disconnect();
       visibility.disconnect();
-      for (const [node, css] of markers) node.classList.remove(css);
+      for (const [node, css] of markers) node?.classList.remove(css);
       delete drawer.dataset.baiPane;
+      delete drawer.dataset.baiCompact;
     }};
   }
 
-  globalThis.BaeInspectorV1 = Object.freeze({version:'1.0.0', field, number, bindDrawer});
+  globalThis.BaeInspectorV1 = Object.freeze({version:'1.1.0', field, number, bindDrawer});
 })();
