@@ -1,0 +1,12 @@
+{
+  "format": "baegraph",
+  "format_version": 1,
+  "id": "untitled-395-fixture",
+  "name": "未命名节点图",
+  "english_name": "Untitled Graph",
+  "working_space": "srgb",
+  "alpha_mode": "straight",
+  "nodes": [],
+  "connections": [],
+  "public_parameters": []
+}
