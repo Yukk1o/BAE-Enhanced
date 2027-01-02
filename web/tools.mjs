@@ -1,4 +1,7 @@
-import { catalog, templates, loadTemplate, fields, title } from './graph.mjs';
+import { catalog, fields, title } from './graph.mjs';
+import { loadExample, templates } from './runtime-enhanced-examples.mjs';
+import { $, el } from './board.mjs';
+import { dialog, button } from './panels.mjs';
 import { modes } from './camera.mjs';
 import { selection } from './selection.mjs';
 import { inspect, edit, discover } from './graph-commands.mjs';
@@ -198,7 +201,7 @@ export function tools(editor, preview, download, scope = selection(editor, previ
     { name: { type: 'string', enum: Object.keys(templates) } },
     async ({ name }, { signal }) => {
       const rev = editor.status().revision,
-        next = await loadTemplate(name);
+        next = await loadExample(name);
       if (signal?.aborted || rev !== editor.status().revision) throw Error('图已更改或操作已取消');
       editor.load(next);
       return editor.status();
@@ -313,4 +316,67 @@ export async function register(list) {
     }
   }
   return count;
+}
+
+export function connectionHelp(count, selected = []) {
+  const body = dialog('WebMCP · 浏览器工具');
+  const config = {
+    mcpServers: {
+      'chrome-devtools': {
+        command: 'npx',
+        args: [
+          '-y',
+          'chrome-devtools-mcp@1.17.0',
+          '--isolated',
+          '--categoryExperimentalWebmcp',
+          '--chromeArg=--enable-features=WebMCP',
+          '--no-usage-statistics',
+          '--no-performance-crux',
+        ],
+      },
+    },
+  };
+  const code = JSON.stringify(config, null, 2);
+  if (selected.length) {
+    const prompt =
+      '请用当前标签页的 WebMCP 读取 selection_get，仅修改我在画布上选中的节点。用 selection_preview 比较修改前后的同一帧，保留其他节点、连线和控件编号。请先让我在网页里查看预览，等我确认后再用 selection_apply 应用。我的需求是';
+    const line = el('div', 'scope-prompt');
+    const copy = button('复制局部编辑指令', async () => {
+      try {
+        await navigator.clipboard.writeText(prompt);
+        copy.textContent = '已复制，粘贴后补充需求';
+      } catch {
+        if (!line.querySelector('pre')) line.append(el('pre', '', prompt));
+      }
+    });
+    line.append(
+      el('strong', '', '选中 ' + selected.length + ' 个节点'),
+      el('p', '', selected.join(' · ')),
+      copy,
+    );
+    body.append(line);
+  }
+  body.append(
+    el('strong', '', count ? `当前页面已注册 ${count} 个工具` : '此浏览器尚未启用 WebMCP'),
+    el(
+      'p',
+      '',
+      '将下列配置合入支持 stdio 的 MCP 客户端。重启客户端，要求助手在它启动的独立 Chrome 窗口中打开本页。工具仅操作该标签页中的节点图。',
+    ),
+    el('pre', '', code),
+    button('复制配置', async (e) => {
+      try {
+        await navigator.clipboard.writeText(code);
+        e.target.textContent = '已复制';
+      } catch {
+        e.target.textContent = '请手动复制上方配置';
+      }
+    }),
+    el(
+      'p',
+      '',
+      `示例指令　打开 ${location.origin + location.pathname}?template=tidal-light，用 list_webmcp_tools 查看工具，再用 execute_webmcp_tool 将环形坐标的半径改成 0.32。`,
+    ),
+    el('p', '', '工具注册状态不代表已有 AI 连接。请仅向信任的客户端开放浏览器操作权限。'),
+  );
 }

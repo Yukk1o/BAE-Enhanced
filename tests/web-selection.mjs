@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { editor } from '../_site/editor.mjs';
 import { selection } from '../_site/selection.mjs';
 import { tools } from '../_site/tools.mjs';
-import { loadTemplate, node, fragment } from '../_site/graph.mjs';
+import { node, fragment } from '../_site/graph.mjs';
+import { loadExample as loadTemplate } from '../_site/runtime-enhanced-examples.mjs';
 import { literalSelection, extractControl } from '../_site/wgsl-edit.mjs';
 import { columns } from '../_site/canvas.mjs';
 

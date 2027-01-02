@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { editor } from '../_site/editor.mjs';
-import { catalog, loadTemplate, node, title } from '../_site/graph.mjs';
+import { catalog, node, title } from '../_site/graph.mjs';
+import { loadExample as loadTemplate } from '../_site/runtime-enhanced-examples.mjs';
 import { procedural, fields } from '../_site/procedural.mjs';
 import { instances } from '../_site/field-preview.mjs';
 

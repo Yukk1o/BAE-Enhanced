@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import assert from 'node:assert/strict';
 import { compiler } from '../_site/compiler.mjs';
-import { templates, loadTemplate } from '../_site/graph.mjs';
+import { templates, loadExample as loadTemplate } from '../_site/runtime-enhanced-examples.mjs';
 import { editor } from '../_site/editor.mjs';
 import { prepareFrames } from '../_site/preview.mjs';
 import { insertionPoint } from '../_site/board.mjs';

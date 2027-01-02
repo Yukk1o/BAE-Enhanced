@@ -1,6 +1,5 @@
 import * as graph from './graph.mjs';
 import { compose, switchChannel } from './node-actions.mjs';
-import { pack } from './compiler.mjs';
 import { checkedCamera } from './camera.mjs';
 
 function blankProject(next) {
@@ -203,7 +202,8 @@ export function editor(core, initial, changed) {
     if (issue) throw Error(issue);
     if (source.nativeOnly)
       throw Error('原版插件读不到实时摄影机，请保存 .baegraph 并在 BAE 增强版中使用');
-    return pack(source);
+    if (!core.packPlugin) throw Error('当前运行时不支持导出效果插件');
+    return core.packPlugin(source);
   }
   // Compile a detached candidate. The same checked program is used when
   // accepting the preview, without committing intermediate graph states.

@@ -1,16 +1,15 @@
-import { compiler } from './compiler.mjs';
 import * as graph from './graph.mjs';
 import { editor } from './editor.mjs';
 import { board, $, el, icon } from './board.mjs';
 import { monitor } from './monitor.mjs';
-import { tools, register } from './tools.mjs';
-import { inspect, button, dialog, connection, picker } from './panels.mjs';
+import { inspect, button, dialog, picker } from './panels.mjs';
 import { menuItems, wireTypes } from './node-actions.mjs';
 import { selection } from './selection.mjs';
 import { showReview, sidePanel } from './review.mjs';
 import { dragNumbers, wgslValueError } from './fields.mjs';
 import { cancelColor } from './node-color.mjs';
-let app,
+let runtime,
+  app,
   scope,
   view,
   selected,
@@ -152,19 +151,12 @@ function refresh(mode, id) {
   $('status').previousElementSibling.className = 'led ' + (state.valid ? 'ok' : 'wait');
   $('counts').textContent =
     `${visible.length} 个节点  ·  ${g.connections.length - g.public_parameters.length} 条连线`;
-  $('export').disabled = !state.valid || state.nativeOnly;
+  $('export').disabled = !runtime.capabilities.effectExport || !state.valid || state.nativeOnly;
   $('export').title = state.nativeOnly ? '原版插件无法读取摄影机，请保存 .baegraph' : '导出插件';
   view.render(selected, fresh || mode === 'load' || g.id !== graphId);
   graphId = g.id;
   screen.refresh(mode, selected);
   properties();
-}
-function download(name, blob) {
-  const a = el('a');
-  a.href = URL.createObjectURL(blob);
-  a.download = name;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 30000);
 }
 function newBlankGraph() {
   const state = app.status();
@@ -204,13 +196,13 @@ function graphMenu() {
   const items = [
     [local('新建空白节点图', 'New Blank Graph'), 'new-blank-graph', newBlankGraph, undefined,
       {aliases:'新建 空白 节点图 new blank graph'}],
-    ...Object.entries(graph.templates).map(([key, title]) => [
+    ...Object.entries(runtime.examples?.titles ?? {}).map(([key, title]) => [
       title,
       key,
       async () => {
         const revision = app.status().revision;
         try {
-          const next = await graph.loadTemplate(key);
+          const next = await runtime.examples.load(key);
           if (app.status().revision === revision) replaceProject(next);
         } catch (error) {
           if (app.status().revision === revision) notify(error.message);
@@ -243,10 +235,7 @@ function paste(clip = clipboard) {
   }
 }
 function plugin() {
-  const blob = app.plugin(),
-    file = app.current.graph.id + '.baeplugin';
-  download(file, blob);
-  return { file, bytes: blob.size, matchName: app.status().matchName, downloadRequested: true };
+  return runtime.effectExport.write(app);
 }
 function exportDialog() {
   const body = dialog('导出 BAE 插件'),
@@ -285,8 +274,14 @@ function exportDialog() {
       }
       if (!name.value.trim()) throw Error('请填写效果名称');
       app.load(next);
-      plugin();
-      $('info').close();
+      const result = plugin();
+      if (result?.then) {
+        b.disabled = true;
+        Promise.resolve(result).then(() => {
+          if (body.contains(b)) $('info').close();
+        }).catch(e => { error.textContent = e.message; })
+          .finally(() => { b.disabled = false; });
+      } else $('info').close();
     } catch (e) {
       error.textContent = e.message;
     }
@@ -357,13 +352,32 @@ function openProject(next) {
     open,
   );
 }
+function importGraph(data) {
+  if (!data || typeof data !== 'object' || Array.isArray(data))
+    throw Error(local('文件不是节点图。', 'This file does not contain a graph.'));
+  if ((data.format && data.format !== 'baegraph') || data.readOnly === true ||
+      data.readonly === true || (data.graph && (data.workspace || data.groups || data.folds)))
+    throw Error(local('请以原有工作区或只读入口打开此文件。', 'Open this file in its workspace or read-only viewer.'));
+  const next = data.graph
+    ? { graph: data.graph, options: data.options ?? {}, camera: data.camera }
+    : { graph: data, options: {} };
+  openProject(next);
+}
 function save() {
   screen.camera.flush();
   const body = dialog('保存节点图'),
     { graph: g, options, camera } = app.current;
-  const write = (file, v) => {
-    download(file, new Blob([JSON.stringify(v, null, 2)], { type: 'application/json' }));
-    $('info').close();
+  const write = (name, value) => {
+    try {
+      const result = runtime.files.write({ name, text: JSON.stringify(value, null, 2) });
+      if (result?.then) {
+        Promise.resolve(result).then(saved => {
+          if (saved !== false && body.contains(saveGraph)) $('info').close();
+        }).catch(e => notify(e.message));
+      } else if (result !== false) $('info').close();
+    } catch (e) {
+      notify(e.message);
+    }
   };
   const state = app.status();
   const saveGraph = button('保存 .baegraph', () => write(g.id + '.baegraph', g));
@@ -387,17 +401,15 @@ function save() {
     saveProject,
   );
 }
-async function start() {
+export async function startEditor(adapter) {
+  runtime = adapter;
   document.querySelectorAll('[data-i]').forEach((b) => (b.innerHTML = icon(b.dataset.i)));
-  const template = new URLSearchParams(location.search).get('template');
   const [core, init] = await Promise.all([
-    fetch('./graph.wasm')
-      .then((r) => r.arrayBuffer())
-      .then(compiler),
-    graph.loadTemplate(Object.hasOwn(graph.templates, template) ? template : 'tidal-light'),
+    runtime.loadCore(),
+    runtime.examples?.initial() ?? { graph: graph.blankDocument(), options: {} },
   ]);
   app = editor(core, init, refresh);
-  screen = monitor(app, notify);
+  screen = monitor(app, notify, runtime.preview ?? {});
   scope = selection(
     app,
     screen.snapshot,
@@ -421,7 +433,7 @@ async function start() {
     form.querySelector('.output-line')?.click();
     form.querySelector('textarea')?.focus();
   };
-  sidePanel();
+  sidePanel(runtime.tools?.shortcut);
   dragNumbers($('properties'), () => {
     screen.camera.cancel();
     screen.draft();
@@ -459,33 +471,20 @@ async function start() {
       if (e.target === d) d.close();
     };
   });
-  $('webmcp').onclick = () => connection(toolCount, scope.ids);
-  $('export').onclick = exportDialog;
-  $('save').onclick = save;
-  $('open').onclick = () => $('file').click();
-  $('file').onchange = async (e) => {
-    const revision = app.status().revision;
-    try {
-      const file = e.target.files[0];
-      if (!file) return;
-      if (file.size > 524288) throw Error('文件过大');
-      const data = JSON.parse(await file.text());
-      if (app.status().revision !== revision) return;
-      if (!data || typeof data !== 'object' || Array.isArray(data))
-        throw Error(local('文件不是节点图。', 'This file does not contain a graph.'));
-      if ((data.format && data.format !== 'baegraph') || data.readOnly === true ||
-          data.readonly === true || (data.graph && (data.workspace || data.groups || data.folds)))
-        throw Error(local('请以原有工作区或只读入口打开此文件。', 'Open this file in its workspace or read-only viewer.'));
-      const next = data.graph
-        ? { graph: data.graph, options: data.options ?? {}, camera: data.camera }
-        : { graph: data, options: {} };
-      openProject(next);
-    } catch (e) {
-      if (app.status().revision === revision) notify(e.message);
-    } finally {
-      e.target.value = '';
-    }
-  };
+  const caps = runtime.capabilities;
+  $('webmcp').hidden = !caps.tools;
+  $('webmcp').onclick = () => runtime.tools?.help(toolCount, scope.ids);
+  $('export').hidden = !caps.effectExport;
+  $('export').onclick = caps.effectExport ? exportDialog : null;
+  $('save').hidden = !caps.saveFile;
+  $('save').onclick = caps.saveFile ? save : null;
+  $('open').hidden = !caps.openFile;
+  runtime.files?.bindOpen?.({
+    trigger: $('open'),
+    revision: () => app.status().revision,
+    receive: importGraph,
+    onError: e => notify(e.message),
+  });
   $('templates').onclick = graphMenu;
   $('add').onclick = () => add();
   $('copy').onclick = () => copy();
@@ -510,7 +509,7 @@ async function start() {
       e.preventDefault();
       if (k === 'v') paste();
       else copy(k === 'd');
-    } else if (mod && ['z', 'y', 's', 'o'].includes(k)) {
+    } else if (mod && (['z', 'y'].includes(k) || k === 's' && caps.saveFile || k === 'o' && caps.openFile)) {
       e.preventDefault();
       screen.camera.flush();
       if (k === 's') save();
@@ -526,14 +525,10 @@ async function start() {
       choose(graph.visible(app.current.graph).map((n) => n.id));
     } else if (k === 'f' && !mod) view.fit();
   };
-  toolCount = await register(tools(app, screen.snapshot, plugin, scope));
-  $('webmcp')
-    .querySelector('.led')
-    .classList.toggle('ok', toolCount > 0);
-  $('webmcp').title = toolCount ? `${toolCount} 个工具已注册` : '查看 WebMCP 启用方法';
+  if (caps.tools) {
+    toolCount = await runtime.tools.connect({ editor: app, snapshot: screen.snapshot,
+      exportEffect: caps.effectExport ? plugin : undefined, scope });
+    $('webmcp').querySelector('.led').classList.toggle('ok', toolCount > 0);
+    $('webmcp').title = runtime.tools.label(toolCount);
+  }
 }
-const ready = start().catch((e) => {
-  $('status').textContent = '初始化失败 · ' + e.message;
-  console.error(e);
-});
-document.modelContext?.waitForToolsUntil?.(ready);

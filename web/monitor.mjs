@@ -1,12 +1,12 @@
 import { $, icon } from './board.mjs';
 import { title, visible } from './graph.mjs';
-import { prepareFrames, renderer } from './preview.mjs';
+import { prepareFrames } from './preview-frames.mjs';
 import { animated, duration } from './camera.mjs';
 import { cameraControls, sampleCamera } from './camera-controls.mjs';
 import { fill } from './fields.mjs';
 import { objectPreview } from './field-preview.mjs';
 
-export function monitor(app, notify) {
+export function monitor(app, notify, { renderer, initialMessage }) {
   const canvas = $('preview'),
     output = $('preview-port'),
     scale = $('preview-scale');
@@ -32,7 +32,7 @@ export function monitor(app, notify) {
     tickId,
     stamp,
     elapsed;
-  let failure = '正在初始化 WebGPU…';
+  let failure = initialMessage ?? '当前运行时不提供本地预览';
   const camera = cameraControls(app, stop, paint, notify);
   const objects = $('object-preview');
   let drawObjects;
@@ -270,13 +270,13 @@ export function monitor(app, notify) {
     if (!app.current.graph.nodes.length) hint(noNodes());
     else report(message);
   }
-  const ready = renderer(canvas, disconnected)
+  const ready = renderer?.(canvas, disconnected)
     .then((r) => {
       gpu = r;
       schedule();
     })
     .catch((e) => disconnected(e.message));
-  // MCP always uses the requested committed branch in a separate canvas. It
+  // A snapshot uses the requested committed branch in a separate surface. It
   // cannot return stale pixels from a previous revision or a transient edit.
   async function snapshot(seconds = camera.time(), port, divisor = 1, previewer = app) {
     if (!Number.isFinite(seconds) || seconds < 0 || seconds > 10)

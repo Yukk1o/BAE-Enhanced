@@ -55,7 +55,7 @@ export function showReview(review, scope, notify) {
   };
 }
 
-export function sidePanel() {
+export function sidePanel(toolShortcut) {
   const side = $('side'),
     grip = $('side-resizer');
   const width = (n) => {
@@ -78,7 +78,7 @@ export function sidePanel() {
   };
   $('help').onclick = () => {
     const body = dialog('节点图操作');
-    for (const [key, text] of [
+    const shortcuts = [
       ['Shift + 单击 / 拖动', '多选节点或框选，拖动选区可整体移动'],
       ['拖线 / 依次单击', '连接类型相同的端口'],
       ['横拖数值', '直接调节参数，按住 Shift 可微调'],
@@ -89,8 +89,9 @@ export function sidePanel() {
       ['Ctrl + Z / Y', '撤销和重做'],
       ['Ctrl + C / V / D', '在当前网页复制、粘贴或创建副本'],
       ['Ctrl + S / O', '保存和打开'],
-      ['WebMCP', '选中节点后复制局部编辑指令'],
-    ]) {
+    ];
+    if (toolShortcut) shortcuts.push(toolShortcut);
+    for (const [key, text] of shortcuts) {
       const line = el('div', 'shortcut');
       line.append(el('kbd', '', key), el('span', '', text));
       body.append(line);

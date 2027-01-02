@@ -436,13 +436,8 @@ export function checkDraft(g, ports) {
   }
   return '';
 }
-export async function loadTemplate(key) {
+export async function prepareTemplate(key, fetchJson) {
   if (!Object.hasOwn(templates, key)) throw Error('未知模板');
-  const fetchJson = async (file) => {
-    const r = await fetch('./graphs/' + file);
-    if (!r.ok) throw Error('加载示例失败');
-    return r.json();
-  };
   const graph = await fetchJson((key === 'dusk' ? 'compact-gradient' : key) + '.baegraph');
   const options = ['time-mix', 'prism-dial', 'pulse-ports', 'procedural-field', 'local-fields'].includes(key)
     ? await fetchJson(key + '.export.json')

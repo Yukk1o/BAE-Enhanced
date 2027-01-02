@@ -17,6 +17,7 @@ export async function compiler(bytes) {
     return result;
   }
   return {
+    packPlugin: pack,
     ports: (operation) => request({ operation }),
     preview: (graph, preview = []) => request({ graph: JSON.stringify(graph), preview }),
     compile: (graph, options = {}) =>

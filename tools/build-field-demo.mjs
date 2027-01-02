@@ -20,14 +20,14 @@ for (const file of readdirSync(new URL('graphs/', site))) {
 for (const file of readdirSync(new URL('../web/', import.meta.url))) {
   if (!file.endsWith('.mjs')) continue;
   let source = read(file).toString().replaceAll("from './", "from 'field/");
-  if (file === 'graph.mjs') {
+  if (file === 'runtime-enhanced-examples.mjs') {
     source = `const graphs = ${JSON.stringify(graphs)};\n` +
       source.replace("fetch('./graphs/' + file)", "fetch(graphs['./graphs/' + file])");
   }
-  if (file === 'app.mjs') {
+  if (file === 'runtime-enhanced.mjs') {
     source = source
       .replace("fetch('./graph.wasm')", `fetch('${data('application/wasm', read('graph.wasm'))}')`)
-      .replace("template : 'tidal-light'", `template : '${local ? 'local-fields' : 'procedural-field'}'`);
+      .replace("key : 'tidal-light'", `template : '${local ? 'local-fields' : 'procedural-field'}'`);
   }
   if (source.includes("fetch('./") || source.includes("from './"))
     throw Error(`Unbundled dependency in ${file}`);
@@ -39,9 +39,9 @@ const html = read('index.html').toString()
   .replace('./THIRD-PARTY-NOTICES.txt', data('text/plain', read('THIRD-PARTY-NOTICES.txt')))
   .replace(/<link rel="stylesheet" href="\.\/([\w-]+\.css)" \/>/g,
     (_, file) => `<style>${read(file)}</style>`)
-  .replace('<script type="module" src="./app.mjs"></script>',
+  .replace('<script type="module" src="./runtime-enhanced.mjs"></script>',
     `<script type="importmap">${JSON.stringify({ imports: modules })}</script>
-     <script type="module">import 'field/app.mjs';</script>`);
+     <script type="module">import 'field/runtime-enhanced.mjs';</script>`);
 if (!html.includes('type="importmap"') || /(?:href|src)="\.\//.test(html))
   throw Error('Incomplete standalone HTML');
 writeFileSync(new URL(local ? 'Local-Fields.html' : 'Wave-Field.html', site), html);
