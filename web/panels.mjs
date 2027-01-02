@@ -5,19 +5,30 @@ import { $, el, typeMark, icon, nodeIcon, gradientMode } from './board.mjs';
 import { colorButton } from './node-color.mjs';
 import { describe } from './port-hints.mjs';
 import { paletteBounds, purposeLabel, purposes } from './picker-purpose.mjs';
+import { family } from './node-actions.mjs';
+import { mathLabels } from './math-labels.mjs';
+const inspector = globalThis.BaeInspectorV1;
+const language = () => document.documentElement.lang.startsWith('en') ? 'en' : 'zh';
+function local(zh, en) { return language() === 'en' ? en : zh; }
 export function button(text, fn) {
   const b = el('button', '', text);
   b.onclick = fn;
   return b;
 }
 function field(text, ...items) {
-  const f = el('div', 'field'),
-    pair = el('div', 'pair');
-  pair.append(...items);
-  const label = el('span', '', text);
-  label.title = text;
-  f.append(label, pair);
-  return f;
+  return inspector.field({key:text, label:text, lang:language(), controls:items});
+}
+function inspectorName(n) {
+  const op = n.operation;
+  if (n.display_name) return n.display_name;
+  const name = family(op.kind)?.[language()];
+  if (name) return name;
+  if (language() === 'zh') return graph.title(op) || n.id;
+  if (op.kind === 'math' && mathLabels[op.operation]) return mathLabels[op.operation][1];
+  if (op.kind === 'color_math' && op.operation === 'mix') return 'Color Mix';
+  if (op.kind === 'uv_mapping') return 'UV Mapping';
+  return (op.operation || op.kind).split('_').map(part =>
+    part.charAt(0).toUpperCase() + part.slice(1)).join(' ');
 }
 function dropdown(options, current, onChange) {
   const s = el('select');
@@ -37,6 +48,20 @@ export function inspect(app, selected, action, draft, camera) {
   $('remove').disabled = !selected;
   const n = graph.visible(g).find((a) => a.id === selected);
   $('kind').textContent = n?.id || '';
+  const title = $('property-title');
+  title.textContent = n ? inspectorName(n) : local('节点参数', 'Node settings');
+  title.title = n ? `${title.textContent} · ${n.id}` : '';
+  const setup = $('property-settings');
+  setup.hidden = !n?.operation.outputs?.length || n.operation.kind !== 'wgsl';
+  setup.toggleAttribute('data-active', settings);
+  setup.textContent = settings ? local('返回参数','Parameters') : local('控件设置','Controls');
+  setup.setAttribute('aria-pressed', String(settings));
+  setup.onclick = () => {
+    p.dataset.settings = String(!settings);
+    draft();
+    inspect(app, selected, action, draft, camera);
+    setup.focus({preventScroll:true});
+  };
   if (!n) {
     p.append(el('span', 'subtle', '选择画布中的节点以编辑属性'));
     return;
@@ -45,44 +70,77 @@ export function inspect(app, selected, action, draft, camera) {
     send = (key, value) => action('node_set', { id: n.id, key, value });
   const custom = op.kind === 'wgsl' && op.outputs?.length;
   if (op.kind === 'camera') return camera.mount(p);
-  if (!custom) p.append(el('strong', '', graph.title(op)));
+  const revision = app.status().revision;
+  const incoming = key => g.connections.find(c => c.to.node === n.id && c.to.port === key &&
+    graph.visible(g).some(node => node.id === c.from.node));
+  function linkedField(key, label, type, wire) {
+    const detail = type ? `${key} · ${describe(op, 'inputs', key, type).text} · ${type}` : key;
+    return inspector.field({
+      key, label, detail, state:'linked', source:wire.from, lang:language(),
+      mark:type && typeMark(type),
+      onDisconnect() {
+        if (revision !== app.status().revision) return;
+        const current = incoming(key);
+        if (current?.from.node === wire.from.node && current?.from.port === wire.from.port)
+          action('node_disconnect', { to:wire.to });
+      },
+    });
+  }
+  function passive(key, label, type, state, text) {
+    const detail = type ? `${key} · ${describe(op, 'inputs', key, type).text} · ${type}` : undefined;
+    return inspector.field({key,label,state,text,detail,lang:language(),mark:type && typeMark(type)});
+  }
+  const mappingNames = {
+    coordinate:local('坐标','Coordinate'), translation:local('平移','Offset'),
+    rotation:local('旋转','Rotation'), scale:local('缩放','Scale'), pivot:local('中心','Pivot'),
+  };
   function valueField(key, name, value, publish = false) {
+    const type = publish?.type || (op.kind === 'uv_mapping' ?
+      (key === 'rotation' ? 'float' : 'vec2') : undefined);
+    const wire = incoming(key);
+    if (wire) {
+      p.append(linkedField(key, name, type, wire));
+      return;
+    }
     const values = [value].flat(),
-      controls = [];
+      controls = [], numbers = [];
+    const unit = publish?.control === 'angle' || op.kind === 'uv_mapping' && key === 'rotation'
+      ? '°' : op.kind === 'uv_mapping' && key === 'scale' ? '×' : undefined;
     const axes = values.length === 2 || values.length === 3
       ? (op.kind === 'gradient' ? ['U', 'V'] :
         describe(op, key === 'value' && op.kind !== 'wgsl' ? 'outputs' : 'inputs',
           key, `vec${values.length}`).axes)
       : null;
     function number(i) {
-      const input = el('input');
-      input.type = 'number';
-      input.value = values[i];
-      input.step = 'any';
-      input.setAttribute('aria-label', axes ? `${name} ${axes[i]}` : name);
-      function read() {
+      function read(value) {
         const v = values.slice();
-        v[i] = input.valueAsNumber;
+        v[i] = value;
         return v.length === 1 ? v[0] : v;
       }
-      input.oninput = () => {
-        if (controls[0]?.type === 'range' && Number.isFinite(input.valueAsNumber)) {
-          controls[0].value = input.value;
-          fill(controls[0]);
-        }
-        if (Number.isFinite(input.valueAsNumber)) draft({ id: n.id, key, value: read() });
-      };
-      input.onchange = () => {
-        if (!Number.isFinite(input.valueAsNumber)) {
+      const control = inspector.number({
+        value:values[i], unit, label:axes ? `${name} ${axes[i]}` : name,
+        onPreview(value) {
+          if (controls[0]?.type === 'range') {
+            controls[0].value = value;
+            fill(controls[0]);
+          }
+          draft({id:n.id,key,value:read(value)});
+        },
+        onCommit(value) {
+          if (revision === app.status().revision) send(key, read(value));
+        },
+        onCancel() {
+          if (controls[0]?.type === 'range') {
+            controls[0].value = values[0];
+            fill(controls[0]);
+          }
           draft();
-          inspect(app, selected, action, draft, camera);
-          return;
-        }
-        send(key, read());
-      };
-      if (!axes) return input;
-      const axis = el('label', 'axis', axes[i]);
-      axis.append(input);
+        },
+      });
+      numbers.push(control);
+      if (!axes) return control.element;
+      const axis = el('label', 'bai-axis', axes[i]);
+      axis.append(control.element);
       return axis;
     }
     if (custom && settings) {
@@ -115,6 +173,7 @@ export function inspect(app, selected, action, draft, camera) {
         const extent = Math.max(1, Math.abs(value) * 2);
         const range = el('input');
         range.type = 'range';
+        range.className = 'bai-slider';
         [range.min, range.max] = publish.range ?? [-extent, extent];
         range.step = 'any';
         range.value = value;
@@ -122,7 +181,7 @@ export function inspect(app, selected, action, draft, camera) {
         range.setAttribute('aria-label', name + ' 滑块');
         range.oninput = () => {
           fill(range);
-          controls[1].value = range.value;
+          numbers[0].show(range.value);
           draft({ id: n.id, key, value: range.valueAsNumber });
         };
         range.onchange = () => send(key, range.valueAsNumber);
@@ -151,31 +210,13 @@ export function inspect(app, selected, action, draft, camera) {
       label.title = '在 BAE 效果控件中显示';
       controls.push(label);
     }
-    if (custom) {
-      const row = field(name, ...controls);
-      row.firstChild.prepend(typeMark(publish.type));
-      row.firstChild.title = `${name} · ${key} · ${describe(op, 'inputs', key, publish.type).text} · ${publish.type}`;
-      if (publish.control === 'angle' && !settings) row.lastChild.append(el('span', 'unit', '°'));
-      if (publish.control === 'checkbox' && !settings) row.lastChild.classList.add('boolean');
-      if (controls[0]?.type === 'range' && !settings) row.classList.add('full-slider');
-      p.append(row);
-    } else p.append(field(name, ...controls));
+    p.append(inspector.field({key,label:name,controls,lang:language(),mark:type && typeMark(type),
+      detail:type ? `${key} · ${describe(op, 'inputs', key, type).text} · ${type}` : undefined}));
   }
   if (custom) {
     const inputs = op.inputs ?? [],
       outputs = op.outputs;
     p.classList.add('parameters');
-    const tabs = el('div', 'parameter-tabs');
-    for (const [id, title] of ['参数', '控件设置'].entries()) {
-      const tab = button(title, () => {
-        p.dataset.settings = String(!!id);
-        inspect(app, selected, action, draft, camera);
-        p.querySelectorAll('.parameter-tabs button')[id].focus({ preventScroll: true });
-      });
-      tab.setAttribute('aria-pressed', String(!!id === settings));
-      tabs.append(tab);
-    }
-    p.append(tabs);
     if (settings) {
       const head = el('div', 'property-heading');
       head.append(
@@ -186,19 +227,10 @@ export function inspect(app, selected, action, draft, camera) {
     }
     for (const input of inputs) {
       const key = input.key,
-        label = input.name || input.english_name || key;
-      const c = g.connections.find((c) => c.to.node === n.id && c.to.port === key);
+        label = (language() === 'en' ? input.english_name || input.name : input.name || input.english_name) || key;
+      const c = incoming(key);
       if (c || input.default == null) {
-        const row = field(
-          label,
-          c
-            ? button(`${c.from.node}.${c.from.port} ×`, () =>
-                action('node_disconnect', { to: c.to }),
-              )
-            : el('small', '', '等待接线'),
-        );
-        row.firstChild.prepend(typeMark(input.type));
-        p.append(row);
+        p.append(c ? linkedField(key, label, input.type, c) : passive(key,label,input.type,'waiting'));
       } else valueField(key, label, input.default, input);
     }
     if (settings)
@@ -393,20 +425,18 @@ export function inspect(app, selected, action, draft, camera) {
   }
   if (Object.hasOwn(op, 'value'))
     valueField('value', op.kind === 'color' ? '颜色' : '数值', op.value);
-  if (op.kind === 'uv_mapping')
+  if (op.kind === 'uv_mapping') {
+    const coordinate = incoming('coordinate');
+    p.append(coordinate ? linkedField('coordinate', mappingNames.coordinate, 'vec2', coordinate)
+      : passive('coordinate', mappingNames.coordinate, 'vec2', 'waiting'));
     for (const [key, v] of Object.entries(graph.mapping)) {
-      const link = g.connections.find(({to}) => to.node === n.id && to.port === key);
-      if (link) {
-        p.append(field(key, button(`${link.from.node}.${link.from.port} ×`,
-          () => action('node_disconnect', { to: link.to }))));
-        continue;
-      }
       valueField(
         key,
-        { translation: '平移', rotation: '旋转 °', scale: '缩放', pivot: '中心' }[key],
+        mappingNames[key],
         n.input_defaults?.[key]?.value ?? v,
       );
     }
+  }
   if (op.kind === 'sample_image')
     p.append(
       field(
@@ -428,18 +458,12 @@ export function inspect(app, selected, action, draft, camera) {
   if (!['gradient', 'uv_mapping'].includes(op.kind)) {
     const { inputs, outputs } = app.ports(op);
     for (const [port, type] of inputs) {
-      const c = g.connections.find((c) => c.to.node === n.id && c.to.port === port);
-      p.append(
-        field(
-          port,
-          c
-            ? button(c.from.node + ' ×', () => action('node_disconnect', { to: c.to }))
-            : el('small', '', describe(op, 'inputs', port, type).text + ' · 未连接'),
-        ),
-      );
+      const c = incoming(port);
+      p.append(c ? linkedField(port, port, type, c) : passive(port, port, type, 'waiting'));
     }
     if (outputs.length)
-      p.append(field('输出类型', el('small', '', outputs.map(([k,t]) => describe(op, 'outputs', k, t).text).join(', '))));
+      p.append(passive('outputs', local('输出类型', 'Outputs'), null, 'readonly',
+        outputs.map(([key,type]) => `${key} · ${type}`).join(' / ')));
   }
 }
 const categories = {

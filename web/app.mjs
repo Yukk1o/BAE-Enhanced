@@ -19,9 +19,10 @@ let app,
   clipboard,
   notice,
   toolCount = 0;
-function notify(message) {
+function notify(message, detail = '') {
   const t = $('toast');
   t.textContent = message;
+  t.title = detail;
   t.hidden = false;
   clearTimeout(notice);
   notice = setTimeout(() => (t.hidden = true), 3400);
@@ -32,7 +33,15 @@ function action(name, args) {
   } catch (e) {
     screen.draft();
     inspect(app, selected, action, screen.draft, screen.camera);
-    notify(e.message);
+    const detail = e.message;
+    if (name === 'node_set' && detail.includes('invalid WGSL default, range or control metadata')) {
+      const node = app.current.graph.nodes.find(node => node.id === args.id);
+      const port = node?.operation.inputs?.find(p => p.key === args.key);
+      const range = port?.range?.join('…');
+      const en = document.documentElement.lang.startsWith('en');
+      notify(en ? `Invalid value for ${args.key}${range ? ` · Range ${range}` : ''}`
+        : `「${port?.name || args.key}」的数值不符合端口要求${range ? ` · 范围 ${range}` : ''}`, detail);
+    } else notify(detail);
   }
 }
 function choose(ids) {
@@ -61,10 +70,6 @@ function properties() {
     view.reveal(camera.id);
   };
   inspect(app, selected, action, screen.draft, screen.camera);
-  const visible = app.current.graph.nodes.find((n) => n.id === selected);
-  $('property-title').textContent =
-    visible?.display_name ||
-    (active ? '摄影机参数' : visible?.operation.kind === 'gradient' ? '渐变参数' : '节点参数');
   if (active) document.querySelector('.inspector').scrollTop = 0;
 }
 function add(position, anchor = $('add'), wire = {}) {
@@ -330,12 +335,12 @@ async function start() {
     properties();
   });
   dragNumbers($('nodes'), () => screen.draft());
-  const mobileTabs = document.querySelectorAll('.mobile-tabs button');
-  for (const tab of mobileTabs) {
-    tab.onclick = () => {
-      for (const item of mobileTabs) item.setAttribute('aria-pressed', String(item === tab));
-    };
-  }
+  globalThis.BaeInspectorV1.bindDrawer({
+    root: $('side').parentElement, canvas: $('workspace'), drawer: $('side'),
+    preview: $('side').querySelector('.monitor'), inspector: $('side').querySelector('.inspector'),
+    previewButton: $('show-preview'), paramsButton: $('show-params'),
+    previewContent: $('screen'), onPreviewVisibility: ({visible}) => screen.setPreviewVisible(visible),
+  });
   refresh('load');
   document.querySelectorAll('dialog').forEach((d) => {
     d.querySelector('button').onclick = () => d.close();

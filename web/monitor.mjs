@@ -317,6 +317,10 @@ export function monitor(app, notify) {
   return {
     refresh,
     select,
+    setPreviewVisible(visible) {
+      if (visible) schedule();
+      else stop();
+    },
     draft,
     snapshot,
     pin,

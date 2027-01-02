@@ -19,7 +19,7 @@ export function dragNumbers(root, onCancel) {
       return;
     const original = field.valueAsNumber;
     const start = e.clientX;
-    const slider = field.closest('.pair,.camera-row')?.querySelector('input[type=range]');
+    const slider = field.closest('.bai-values,.pair,.camera-row')?.querySelector('input[type=range]');
     const step = slider
       ? (slider.max - slider.min) / 320
       : Number(field.dataset.step) || Math.max(0.01, Math.abs(original) * 0.01);

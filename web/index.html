@@ -10,6 +10,7 @@
     <link rel="icon" href="./mark.svg" />
     <link rel="stylesheet" href="./style.css" />
     <link rel="stylesheet" href="./workspace.css" />
+    <link rel="stylesheet" href="./bae-inspector.css" />
   </head>
   <body>
     <header aria-label="BAE 增强版（社区版，非官方）">
@@ -166,6 +167,7 @@
             <span id="property-title">节点参数</span>
             <div class="spacer"></div>
             <small id="kind"></small>
+            <button id="property-settings" type="button" hidden></button>
           </h2>
           <div id="properties"></div>
         </section>
@@ -211,6 +213,7 @@
       <div class="body"></div>
     </dialog>
     <div id="toast" role="status" hidden></div>
+    <script src="./bae-inspector.js"></script>
     <script type="module" src="./app.mjs"></script>
   </body>
 </html>
