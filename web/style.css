@@ -1790,15 +1790,19 @@ textarea {
   aside #resize-preview {
     display: none;
   }
-  .monitor #screen {
+  #preview-pane {
+    container-type: size;
+    --compact-preview-chrome: 78px;
+  }
+  #preview-pane #screen {
     max-width: min(
       calc(var(--image-height, 300px) * 16 / 9),
-      max(128px, calc((48dvh - 225px) * 16 / 9))
+      max(128px, calc((100cqh - var(--compact-preview-chrome)) * 16 / 9))
     );
   }
-  aside .monitor.folded {
-    flex: none;
-  }
+}
+@media (max-width: 639px) and (pointer: coarse) {
+  #preview-pane { --compact-preview-chrome: 98px; }
 }
 @media (pointer: coarse) {
   #resize-preview {

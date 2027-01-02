@@ -106,11 +106,12 @@
         title="拖动调整宽度，双击复原"
       ></div>
       <aside id="side">
-        <div class="mobile-tabs">
-          <button id="show-preview" aria-pressed="false"><b data-i="monitor"></b>输出预览</button>
-          <button id="show-params" aria-pressed="true"><b data-i="tune"></b>节点参数</button>
+        <div id="sidebar-tabs" class="mobile-tabs">
+          <button id="show-preview" type="button" aria-pressed="false" aria-controls="preview-pane"><b data-i="monitor"></b><span>预览</span></button>
+          <button id="show-params" type="button" aria-pressed="true" aria-controls="parameter-pane"><b data-i="tune"></b><span>参数</span></button>
+          <button id="collapse-sidebar" type="button" data-i="down" aria-label="收合侧栏" title="收合侧栏"></button>
         </div>
-        <section class="monitor">
+        <section id="preview-pane" class="monitor">
           <h2 class="monitor-tools">
             <button
               id="fold-preview"
@@ -162,7 +163,7 @@
             title="拖动调整预览高度，双击复原"
           ></div>
         </section>
-        <section class="inspector">
+        <section id="parameter-pane" class="inspector">
           <h2>
             <span id="property-title">节点参数</span>
             <div class="spacer"></div>

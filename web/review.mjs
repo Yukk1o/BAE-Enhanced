@@ -57,12 +57,7 @@ export function showReview(review, scope, notify) {
 
 export function sidePanel() {
   const side = $('side'),
-    grip = $('side-resizer'),
-    toggle = $('toggle-side');
-  toggle.onclick = () => {
-    side.hidden = !side.hidden;
-    toggle.setAttribute('aria-pressed', String(!side.hidden));
-  };
+    grip = $('side-resizer');
   const width = (n) => {
     const v = Math.max(288, Math.min(Math.floor(innerWidth * 0.48), n));
     side.style.setProperty('--side-width', v + 'px');

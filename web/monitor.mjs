@@ -22,7 +22,9 @@ export function monitor(app, notify) {
     edit,
     current,
     finalFrame,
-    hasFrame = false;
+    hasFrame = false,
+    previewVisible = true,
+    wideFolded = false;
   let sequence = 0,
     busy = false,
     queued = 0,
@@ -87,6 +89,9 @@ export function monitor(app, notify) {
     if (!gpu) return;
     if (finalFrame && $('mini')) gpu.draw(finalFrame, seconds, 4, $('mini'), lens);
     if (!current) return;
+    const draftCanvas = $('draft-preview');
+    if (draftCanvas) gpu.draw(current, seconds, 4, draftCanvas, lens);
+    if (!previewVisible) return;
     gpu.draw(current, seconds, divisor, canvas, lens);
     canvas.classList.remove('awaiting-frame');
     if (current.objects) {
@@ -94,7 +99,6 @@ export function monitor(app, notify) {
       drawObjects(canvas, objects);
     }
     objects.hidden = !current.objects;
-    if ($('draft-preview')) gpu.draw(current, seconds, 4, $('draft-preview'), lens);
     hasFrame = true;
     $('resolution').textContent = current.objects ? '50 个实例 · 仅预览' : `${canvas.width} × ${canvas.height}`;
   }
@@ -159,7 +163,7 @@ export function monitor(app, notify) {
     const ticket = sequence;
     busy = true;
     try {
-      if (panel.classList.contains('folded') && !$('draft-preview')) {
+      if (!previewVisible && !$('draft-preview')) {
         current = undefined;
         finalFrame = undefined;
         camera.enable(false);
@@ -203,7 +207,7 @@ export function monitor(app, notify) {
       const pair = [btn.closest('.node').dataset.id, btn.dataset.port];
       btn.classList.toggle(
         'pinned',
-        output.value.replace(/^objects:/, '') === JSON.stringify(pair) && !panel.classList.contains('folded'),
+        output.value.replace(/^objects:/, '') === JSON.stringify(pair) && previewVisible,
       );
     }
   }
@@ -213,9 +217,9 @@ export function monitor(app, notify) {
   }
   function pin(node, key) {
     const value = JSON.stringify([node, key]);
-    output.value = output.value === value && !panel.classList.contains('folded') ? '' : value;
-    if (panel.classList.contains('folded')) $('fold-preview').click();
+    output.value = output.value === value && previewVisible ? '' : value;
     if (matchMedia('(max-width: 639px)').matches) $('show-preview').click();
+    else if (wideFolded) $('fold-preview').click();
     highlight();
     schedule();
   }
@@ -232,7 +236,9 @@ export function monitor(app, notify) {
     if (replaced || emptyGraph) {
       stop();
       play.disabled = true;
-      hasFrame = false;
+      hasFrame = false,
+    previewVisible = true,
+    wideFolded = false;
       canvas.classList.add('awaiting-frame');
       objects.hidden = true;
       current = undefined;
@@ -318,20 +324,33 @@ export function monitor(app, notify) {
     schedule();
   };
   scale.onchange = schedule;
-  $('fold-preview').onclick = () => {
-    const folded = panel.classList.toggle('folded');
+  function foldPreview(folded) {
+    panel.classList.toggle('folded', folded);
     $('fold-preview').setAttribute('aria-expanded', String(!folded));
-    if (folded) stop();
-    highlight();
-    schedule();
+  }
+  $('fold-preview').onclick = () => {
+    wideFolded = !wideFolded;
+    foldPreview(wideFolded);
   };
   resize(panel);
   return {
     refresh,
     select,
+    setNarrowPreview(active) { foldPreview(!active && wideFolded); },
     setPreviewVisible(visible) {
-      if (visible) schedule();
-      else stop();
+      if (previewVisible === visible) return;
+      previewVisible = visible;
+      if (!visible) {
+        stop();
+        hasFrame = false;
+        current = undefined;
+        canvas.classList.add('awaiting-frame');
+        objects.hidden = true;
+        $('resolution').textContent = '—';
+        hint(app.current.graph.nodes.length ? '正在编译预览…' : noNodes());
+      }
+      highlight();
+      schedule();
     },
     draft,
     snapshot,

@@ -61,7 +61,8 @@ function properties() {
   lens.onclick = () => {
     if (!camera) return;
     choose(camera.id);
-    if ($('fold-preview').getAttribute('aria-expanded') === 'false') $('fold-preview').click();
+    if (!matchMedia('(max-width: 639px)').matches &&
+        $('fold-preview').getAttribute('aria-expanded') === 'false') $('fold-preview').click();
     $('show-params').click();
     view.reveal(camera.id);
   };
@@ -405,12 +406,26 @@ async function start() {
     properties();
   });
   dragNumbers($('nodes'), () => screen.draft());
-  globalThis.BaeInspectorV1.bindDrawer({
+  $('show-preview').querySelector('span').textContent = local('预览', 'Preview');
+  $('show-params').querySelector('span').textContent = local('参数', 'Parameters');
+  const collapse = $('collapse-sidebar');
+  collapse.title = local('收合侧栏', 'Collapse side panel');
+  collapse.setAttribute('aria-label', collapse.title);
+  const drawer = globalThis.BaeInspectorV1.bindDrawer({
     root: $('side').parentElement, canvas: $('workspace'), drawer: $('side'),
-    preview: $('side').querySelector('.monitor'), inspector: $('side').querySelector('.inspector'),
+    preview: $('preview-pane'), inspector: $('parameter-pane'),
     previewButton: $('show-preview'), paramsButton: $('show-params'),
-    previewContent: $('screen'), onPreviewVisibility: ({visible}) => screen.setPreviewVisible(visible),
+    previewContent: $('screen'),
+    onPreviewVisibility({visible, collapsed}) {
+      $('toggle-side').setAttribute('aria-pressed', String(!collapsed));
+      screen.setPreviewVisible(visible);
+    },
+    narrowControls: {
+      tabs: $('sidebar-tabs'), collapseButton: collapse, wideFoldButton: $('fold-preview'),
+      onNarrowPreview: screen.setNarrowPreview,
+    },
   });
+  $('toggle-side').onclick = () => drawer.setCollapsed(!drawer.state().collapsed);
   refresh('load');
   document.querySelectorAll('dialog').forEach((d) => {
     d.querySelector('button').onclick = () => d.close();
