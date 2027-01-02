@@ -25,17 +25,41 @@ for (let i = 0; i < 10; i++) {
 }
 globalThis.fetch = async (path) => new Response(await readFile('_site/' + path));
 const app = editor(core, await loadTemplate('dusk'));
-const api = Object.fromEntries(
-  tools(
-    app,
-    (seconds, output, divisor) => ({ png: 'mock', seconds, output, divisor }),
-    () => ({ size: app.plugin().size }),
-  ).map((t) => [t.name, t]),
+const registered = tools(
+  app,
+  (seconds, output, divisor) => ({ png: 'mock', seconds, output, divisor }),
+  () => ({ size: app.plugin().size }),
 );
+assert.deepEqual(registered.map(tool => tool.name).sort(), [
+  'camera_set',
+  'graph_discover',
+  'graph_edit',
+  'graph_get',
+  'graph_inspect',
+  'graph_preview',
+  'graph_replace',
+  'graph_template',
+  'graph_undo',
+  'graph_validate',
+  'node_connect',
+  'node_create',
+  'node_disconnect',
+  'node_list',
+  'node_move',
+  'node_remove',
+  'node_set',
+  'parameter_publish',
+  'plugin_export',
+  'profile_set',
+  'selection_apply',
+  'selection_get',
+  'selection_preview',
+  'wgsl_set',
+], 'WebMCP tool registration');
+const api = Object.fromEntries(registered.map(tool => [tool.name, tool]));
 async function call(key, args) {
   return JSON.parse(await api[key].execute(args));
 }
-assert.equal(Object.keys(api).length, 21);
 for (const name of Object.keys(templates)) {
   assert.equal((await call('graph_template', { name })).valid, true, name);
   if (name === 'camera-pulse') {
