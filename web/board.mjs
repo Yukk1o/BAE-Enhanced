@@ -177,7 +177,12 @@ export function board(editor, select, notify, add, draft, pin, scope) {
   }
   function fit() {
     autoFit = true;
-    if (!positions.size) return;
+    if (!positions.size) {
+      x = y = 0;
+      z = 1;
+      update();
+      return;
+    }
     const { left, top, right, bottom } = bounds();
     const margin = root.clientWidth > 600 ? 68 : 24;
     z = Math.max(

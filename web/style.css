@@ -561,6 +561,9 @@ small {
   width: 100%;
   aspect-ratio: 16/9;
 }
+#preview.awaiting-frame {
+  visibility: hidden;
+}
 #empty:not([hidden]) {
   display: grid;
   position: absolute;

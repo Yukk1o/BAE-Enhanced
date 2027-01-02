@@ -497,6 +497,7 @@ const categories = {
 };
 function group(kind, key) {
   if (kind) return Object.keys(categories).find((k) => categories[k].includes(kind)) || '其他';
+  if (key === 'new-blank-graph') return local('图像节点图', 'Image Graph');
   if (key === 'procedural-field') return '程序化';
   if (key === 'local-fields') return '场';
   if (key.startsWith('camera-')) return '摄影机 · 增强版';
@@ -542,7 +543,7 @@ export function picker(title, items, anchor) {
   const choices = new Map(nodes ? slots.map(id => [id, button('', () => filter(id, true))]) : []);
   rail.replaceChildren(...choices.values());
   const groups = new Map(
-    (nodes ? Object.keys(categories) : ['程序化', '场', 'WGSL', '基础', '摄影机 · 增强版']).map((k) => [
+    (nodes ? Object.keys(categories) : [local('图像节点图', 'Image Graph'), '程序化', '场', 'WGSL', '基础', '摄影机 · 增强版']).map((k) => [
       k,
       [],
     ]),

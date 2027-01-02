@@ -15,6 +15,8 @@ export function monitor(app, notify) {
     seek = $('seek');
   const empty = $('empty'),
     status = $('preview-state');
+  const noNodes = () => document.documentElement.lang.startsWith('en')
+    ? 'Add a node to begin' : '添加节点以开始搭图';
   let gpu,
     selected,
     edit,
@@ -86,6 +88,7 @@ export function monitor(app, notify) {
     if (finalFrame && $('mini')) gpu.draw(finalFrame, seconds, 4, $('mini'), lens);
     if (!current) return;
     gpu.draw(current, seconds, divisor, canvas, lens);
+    canvas.classList.remove('awaiting-frame');
     if (current.objects) {
       drawObjects ??= objectPreview();
       drawObjects(canvas, objects);
@@ -151,6 +154,7 @@ export function monitor(app, notify) {
   // must never overwrite a newer draft, even if that newer draft failed.
   async function compile() {
     queued = 0;
+    if (!app.current.graph.nodes.length) return hint(noNodes());
     if (!gpu) return hint(failure);
     const ticket = sequence;
     busy = true;
@@ -219,18 +223,25 @@ export function monitor(app, notify) {
     camera.cancel();
     camera.enable(false);
     timeline();
-    if (mode === 'load' && app.current.camera) seek.value = 0;
+    const fresh = mode === 'new';
+    const replaced = fresh || mode === 'load';
+    const emptyGraph = !app.current.graph.nodes.length;
+    if (fresh || (mode === 'load' && app.current.camera)) seek.value = 0;
     selected = id;
     edit = undefined;
-    if (mode === 'load') {
+    if (replaced || emptyGraph) {
       stop();
+      play.disabled = true;
       hasFrame = false;
+      canvas.classList.add('awaiting-frame');
       objects.hidden = true;
       current = undefined;
       finalFrame = undefined;
-      hint('正在编译预览…');
+      $('resolution').textContent = '—';
+      paint();
+      hint(emptyGraph ? noNodes() : '正在编译预览…');
     }
-    options(mode === 'load');
+    options(replaced || emptyGraph);
     if (mode === 'create' && !output.value) output.value = 'follow';
     highlight();
     schedule();
@@ -250,7 +261,8 @@ export function monitor(app, notify) {
     failure = message;
     gpu = undefined;
     sequence++;
-    report(message);
+    if (!app.current.graph.nodes.length) hint(noNodes());
+    else report(message);
   }
   const ready = renderer(canvas, disconnected)
     .then((r) => {

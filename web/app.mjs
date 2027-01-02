@@ -19,6 +19,7 @@ let app,
   clipboard,
   notice,
   toolCount = 0;
+const local = (zh, en) => document.documentElement.lang.startsWith('en') ? en : zh;
 function notify(message, detail = '') {
   const t = $('toast');
   t.textContent = message;
@@ -101,8 +102,12 @@ function refresh(mode, id) {
   const g = app.current.graph,
     visible = graph.visible(g),
     state = app.status();
+  const fresh = mode === 'new';
   if (id && !scope.ids.includes(id)) selected = id;
-  if (mode === 'load' || !visible.some((n) => n.id === selected))
+  if (fresh) {
+    selected = undefined;
+    view.clear();
+  } else if (mode === 'load' || !visible.some((n) => n.id === selected))
     selected = (
       visible.find((n) => n.operation.kind === 'camera') ||
       visible.find((n) => n.operation.kind === 'wgsl') ||
@@ -111,16 +116,17 @@ function refresh(mode, id) {
       visible[0]
     )?.id;
   const prior = scope.ids;
-  scope.select(mode !== 'load' && prior.includes(selected) ? prior : selected ? [selected] : []);
-  $('name').textContent = g.name || g.english_name;
+  scope.select(!fresh && mode !== 'load' && prior.includes(selected) ? prior : selected ? [selected] : []);
+  $('name').textContent = local(g.name || g.english_name, g.english_name || g.name);
   $('status').textContent =
+    (state.blank && local('空白图 · 请添加节点', 'Blank graph · Add a node')) ||
     state.issue || (state.nativeOnly ? '模拟摄影机 · 仅增强版' : '节点图有效');
   $('status').previousElementSibling.className = 'led ' + (state.valid ? 'ok' : 'wait');
   $('counts').textContent =
     `${visible.length} 个节点  ·  ${g.connections.length - g.public_parameters.length} 条连线`;
   $('export').disabled = !state.valid || state.nativeOnly;
   $('export').title = state.nativeOnly ? '原版插件无法读取摄影机，请保存 .baegraph' : '导出插件';
-  view.render(selected, mode === 'load' || g.id !== graphId);
+  view.render(selected, fresh || mode === 'load' || g.id !== graphId);
   graphId = g.id;
   screen.refresh(mode, selected);
   properties();
@@ -131,6 +137,59 @@ function download(name, blob) {
   a.download = name;
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 30000);
+}
+function newBlankGraph() {
+  const state = app.status();
+  let created = false;
+  const create = () => {
+    try {
+      app.newBlank(state.revision);
+      created = true;
+      if ($('info').open) $('info').close();
+      $('add').focus({preventScroll:true});
+    } catch (e) {
+      notify(e.message);
+    }
+  };
+  if (state.blank && !app.undoable && !app.redoable && !screen.editing() && !view.editing()) {
+    create();
+    return;
+  }
+  const body = dialog(local('新建空白节点图？', 'Create a blank graph?'));
+  const cancel = button(local('取消', 'Cancel'), () => $('info').close());
+  const confirm = button(local('新建空白图', 'Create blank graph'), create);
+  confirm.className = 'primary';
+  const actions = el('div', 'edit-actions');
+  actions.append(cancel, confirm);
+  const name = $('name').textContent;
+  body.append(el('p', '', local(
+    `将关闭「${name}」的当前草稿与撤销记录。可取消并先另存，已保存的原文件不会被覆盖。`,
+    `This closes the current draft and undo history for “${name}”. Cancel to save it first. Saved files stay intact.`,
+  )), actions);
+  $('info').addEventListener('close', () => {
+    if (!created) $('templates').focus({preventScroll:true});
+  }, {once:true});
+  cancel.focus({preventScroll:true});
+}
+function graphMenu() {
+  const items = [
+    [local('新建空白节点图', 'New Blank Graph'), 'new-blank-graph', newBlankGraph, undefined,
+      {aliases:'新建 空白 节点图 new blank graph'}],
+    ...Object.entries(graph.templates).map(([key, title]) => [
+      title,
+      key,
+      async () => {
+        const revision = app.status().revision;
+        try {
+          const next = await graph.loadTemplate(key);
+          if (app.status().revision === revision) app.load(next);
+        } catch (error) {
+          if (app.status().revision === revision) notify(error.message);
+        }
+      },
+    ]),
+  ];
+  picker(local('图文件与示例', 'Graph & examples'), items, $('templates'));
 }
 function copy(duplicate = false) {
   try {
@@ -277,22 +336,27 @@ function save() {
     download(file, new Blob([JSON.stringify(v, null, 2)], { type: 'application/json' }));
     $('info').close();
   };
+  const state = app.status();
+  const saveGraph = button('保存 .baegraph', () => write(g.id + '.baegraph', g));
+  const saveProject = button('保存网页工程 .json', () => write(g.id + '.json', { graph: g, options, camera }));
+  saveGraph.disabled = !state.valid && !graph.isBlankDocument(g);
+  saveProject.disabled = !state.valid && !state.blank;
   body.append(
     el(
       'p',
       '',
-      app.status().issue ||
-        (app.status().nativeOnly &&
+      (state.blank && local('保存空白图副本。重新打开后可以继续搭图。', 'Save a blank graph copy to continue building later.')) ||
+        state.issue ||
+        (state.nativeOnly &&
           '网页工程会保留预览镜头和运镜设置。单独保存的 .baegraph 只包含节点，载入增强版后跟随合成摄影机。') ||
         (g.format_version >= 4
           ? '桌面增强版可打开 .baegraph。需要更新插件时，请保存网页工程以保留参数编号。'
           : '节点图可在桌面增强版中打开。网页工程同时保留导出配置和参数编号。'),
     ),
-    button('保存 .baegraph', () => write(g.id + '.baegraph', g)),
+    saveGraph,
     el('p'),
-    button('保存网页工程 .json', () => write(g.id + '.json', { graph: g, options, camera })),
+    saveProject,
   );
-  for (const b of body.querySelectorAll('button')) b.disabled = !app.status().valid;
 }
 async function start() {
   document.querySelectorAll('[data-i]').forEach((b) => (b.innerHTML = icon(b.dataset.i)));
@@ -353,39 +417,29 @@ async function start() {
   $('save').onclick = save;
   $('open').onclick = () => $('file').click();
   $('file').onchange = async (e) => {
+    const revision = app.status().revision;
     try {
       const file = e.target.files[0];
       if (!file) return;
       if (file.size > 524288) throw Error('文件过大');
       const data = JSON.parse(await file.text());
+      if (app.status().revision !== revision) return;
+      if (!data || typeof data !== 'object' || Array.isArray(data))
+        throw Error(local('文件不是节点图。', 'This file does not contain a graph.'));
+      if ((data.format && data.format !== 'baegraph') || data.readOnly === true ||
+          data.readonly === true || (data.graph && (data.workspace || data.groups || data.folds)))
+        throw Error(local('请以原有工作区或只读入口打开此文件。', 'Open this file in its workspace or read-only viewer.'));
       const next = data.graph
         ? { graph: data.graph, options: data.options ?? {}, camera: data.camera }
         : { graph: data, options: {} };
       openProject(next);
     } catch (e) {
-      notify(e.message);
+      if (app.status().revision === revision) notify(e.message);
     } finally {
       e.target.value = '';
     }
   };
-  $('templates').onclick = () =>
-    picker(
-      '示例',
-      Object.entries(graph.templates).map(([k, title]) => [
-        title,
-        k,
-        async () => {
-          try {
-            const rev = app.status().revision,
-              next = await graph.loadTemplate(k);
-            if (app.status().revision === rev) app.load(next);
-          } catch (e) {
-            notify(e.message);
-          }
-        },
-      ]),
-      $('templates'),
-    );
+  $('templates').onclick = graphMenu;
   $('add').onclick = () => add();
   $('copy').onclick = () => copy();
   $('paste').onclick = () => paste();

@@ -3,6 +3,12 @@ import { compose, switchChannel } from './node-actions.mjs';
 import { pack } from './compiler.mjs';
 import { checkedCamera } from './camera.mjs';
 
+function blankProject(next) {
+  return graph.isBlankDocument(next.graph) && next.camera === undefined &&
+    next.options && typeof next.options === 'object' && !Array.isArray(next.options) &&
+    Object.keys(next.options).length === 0;
+}
+
 export function editor(core, initial, changed) {
   let project,
     revision = 0,
@@ -47,7 +53,10 @@ export function editor(core, initial, changed) {
     }
     const checked = prepared ?? (cameraOnly ? { source, problem: issue } : inspect(next));
     if (mode === 'load' && checked.problem) throw Error(checked.problem);
-    if (project) {
+    if (mode === 'new') {
+      past.length = 0;
+      future.length = 0;
+    } else if (project) {
       if (mode === 'undo') future.push(project);
       else {
         past.push(project);
@@ -182,6 +191,7 @@ export function editor(core, initial, changed) {
     return {
       revision,
       valid: !issue,
+      blank: !!blankProject(project),
       nativeOnly: !!source?.nativeOnly,
       issue,
       matchName: source?.matchName,
@@ -256,7 +266,13 @@ export function editor(core, initial, changed) {
     redo() {
       if (future.length) commit(future.pop(), 'redo');
     },
-    load: (next) => commit(next, 'load'),
+    load: (next) => commit(next, blankProject(next) ? 'new' : 'load'),
+    newBlank(base) {
+      if (base !== revision) throw Error('节点图已更改，请重新确认 / Graph changed. Confirm again.');
+      if (project.graph.format !== 'baegraph') throw Error('仅普通图可新建 / Open an editable graph first.');
+      commit({graph:graph.blankDocument(), options:{}}, 'new');
+      return status();
+    },
     ports: core.ports,
   };
 }

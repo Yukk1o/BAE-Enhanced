@@ -1,6 +1,31 @@
 import { procedural, fields as fieldPresets, presetOf } from './procedural.mjs';
 export { presetOf };
 
+export function blankDocument() {
+  const id = [...crypto.getRandomValues(new Uint32Array(2))]
+    .map(value => value.toString(16).padStart(8, '0')).join('');
+  return {
+    format:'baegraph', format_version:1, id:`untitled-${id}`,
+    name:'未命名节点图', english_name:'Untitled Graph',
+    working_space:'srgb', alpha_mode:'straight',
+    nodes:[], connections:[], public_parameters:[],
+  };
+}
+
+// Empty ordinary graphs contain no executable payload. Their existing v1
+// document shape can be saved without treating an incomplete graph as valid.
+export function isBlankDocument(g) {
+  return g?.format === 'baegraph' && g.format_version === 1 &&
+    typeof g.id === 'string' && /^[a-zA-Z0-9_.-]{1,128}$/.test(g.id) &&
+    typeof g.name === 'string' && typeof g.english_name === 'string' &&
+    !!(g.name.trim() || g.english_name.trim()) &&
+    g.name.length <= 256 && g.english_name.length <= 256 &&
+    g.working_space === 'srgb' && g.alpha_mode === 'straight' &&
+    Object.keys(g).length === 10 &&
+    [g.nodes, g.connections, g.public_parameters].every(value =>
+      Array.isArray(value) && value.length === 0);
+}
+
 export const templates = {
   'procedural-field': '波纹点阵 · 程序化',
   'local-fields': '局部场 · 圆形与线性',
