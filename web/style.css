@@ -799,6 +799,13 @@ dialog::backdrop {
   grid-column: 1 / -1;
   min-width: 0;
 }
+#picker.node-picker .picker-context {
+  grid-column: 1 / -1;
+  padding-inline: 3px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
 #picker.node-picker .picker-body {
   display: grid;
   min-height: 0;
@@ -926,6 +933,9 @@ dialog::backdrop {
   padding-bottom: 0;
 }
 #picker.node-picker.picker-compact .picker-category {
+  display: none;
+}
+#picker.node-picker.picker-compact .picker-context {
   display: none;
 }
 #picker.node-picker.picker-compact .list button {

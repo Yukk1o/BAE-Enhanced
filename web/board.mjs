@@ -272,6 +272,8 @@ export function board(editor, select, notify, add, draft, pin, scope) {
   }
   function dragPort(btn, dir, end, down) {
     if (!down.isPrimary || down.button !== 0) return;
+    const revision = editor.status().revision;
+    const moved = event => Math.hypot(event.clientX - down.clientX, event.clientY - down.clientY) >= 4;
     const signal = new AbortController();
     const listen = (event, fn) => btn.addEventListener(event, fn, { signal: signal.signal });
     btn.setPointerCapture(down.pointerId);
@@ -287,10 +289,18 @@ export function board(editor, select, notify, add, draft, pin, scope) {
       const other = document.elementFromPoint(e.clientX, e.clientY)?.closest('.port');
       return other && nodes.contains(other) && !other.classList.contains(dir) ? other : null;
     }
+    document.addEventListener('keydown', (event) => {
+      if (event.key !== 'Escape' || event.isComposing) return;
+      event.preventDefault();
+      event.stopPropagation();
+      btn.dataset.dragged = 'true';
+      clear();
+      if (btn.hasPointerCapture(down.pointerId)) btn.releasePointerCapture(down.pointerId);
+    }, {capture:true, signal:signal.signal});
     listen('pointermove', (e) => {
       if (down.pointerId !== e.pointerId) return;
       if (!ghost) {
-        if (Math.hypot(e.clientX - down.clientX, e.clientY - down.clientY) < 4) return;
+        if (!moved(e)) return;
         pending?.btn.classList.remove('active');
         pending = null;
         btn.classList.add('active');
@@ -314,13 +324,20 @@ export function board(editor, select, notify, add, draft, pin, scope) {
     });
     listen('pointerup', (e) => {
       if (down.pointerId !== e.pointerId) return;
-      const other = ghost && endpoint(e);
+      // A quick release can cross the threshold before a move is painted.
+      const dragged = !!ghost || moved(e);
+      if (dragged) btn.dataset.dragged = 'true';
+      const other = dragged && endpoint(e);
       const hit = document.elementFromPoint(e.clientX, e.clientY);
       cancel();
-      if (ghost && !other && root.contains(hit) && !hit.closest('.node,button,input,select')) {
+      if (!dragged || revision !== editor.status().revision) return;
+      clear();
+      if (!other && hit && root.contains(hit) &&
+          !hit.closest('.node, #selection-strip, button, input, select, textarea, [contenteditable]')) {
         const r = world.getBoundingClientRect();
         return add(placeNear([(e.clientX-r.left)/z,(e.clientY-r.top)/z]),
-          {left:e.clientX,bottom:e.clientY}, dir === 'out' ? {from:end} : {to:end});
+          {left:e.clientX,top:e.clientY,bottom:e.clientY,returnFocus:btn},
+          dir === 'out' ? {from:end} : {to:end});
       }
       if (!other) return;
       const to = { node: other.closest('.node').dataset.id, port: other.dataset.port };
@@ -341,7 +358,11 @@ export function board(editor, select, notify, add, draft, pin, scope) {
     const hint = describe(op, dir === 'out' ? 'outputs' : 'inputs', key, type);
     hints.set(btn, hint);
     const usage = hint.axes ? `${hint.text} · ` : '';
-    btn.dataset.tip = btn.title = `${id}.${key} · ${usage}${type} · ${dir === 'out' ? '右键预览，再次右键返回最终输出' : '右键断开'}`;
+    const en = document.documentElement.lang.startsWith('en');
+    const gesture = en ? 'Drag to empty space for compatible nodes' : '拖到空白处查看兼容节点';
+    const rightClick = dir === 'out' ? (en ? 'Right-click to preview or reset' : '右键预览，再次右键返回最终输出')
+      : (en ? 'Right-click to disconnect' : '右键断开');
+    btn.dataset.tip = btn.title = `${id}.${key} · ${usage}${type} · ${gesture} · ${rightClick}`;
     btn.dataset.port = key;
     ends.set(loc(id, key, dir), btn);
     const end = { node: id, port: key };

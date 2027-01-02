@@ -505,7 +505,7 @@ function group(kind, key) {
   return '基础';
 }
 
-export function picker(title, items, anchor) {
+export function picker(title, items, anchor, context) {
   const d = $('picker'),
     input = d.querySelector('input'),
     list = d.querySelector('.list'),
@@ -515,13 +515,18 @@ export function picker(title, items, anchor) {
     nodes = title === '节点';
   const en = document.documentElement.lang.startsWith('en');
   const local = (zh, english) => en ? english : zh;
-  const origin = anchor instanceof HTMLElement ? anchor : $('board');
+  const origin = anchor instanceof HTMLElement ? anchor : anchor.returnFocus ?? $('board');
+  const originLabel = d.querySelector('.picker-context');
+  originLabel.hidden = !context;
+  originLabel.textContent = context?.label ?? '';
+  originLabel.title = originLabel.textContent;
   d.classList.toggle('node-picker', nodes);
   d.querySelector('strong').textContent = nodes ? local('添加节点', 'Add node') : title;
-  d.setAttribute('aria-label', nodes ? local('添加节点', 'Add node') : '选择' + title);
+  d.setAttribute('aria-label', context?.label ?? (nodes ? local('添加节点', 'Add node') : '选择' + title));
   input.value = '';
-  input.placeholder = nodes ? local('搜索节点、用途或类别', 'Search nodes or purposes') : '搜索' + title + '…';
-  input.setAttribute('aria-label', input.placeholder);
+  input.placeholder = context?.placeholder ??
+    (nodes ? local('搜索节点、用途或类别', 'Search nodes or purposes') : '搜索' + title + '…');
+  input.setAttribute('aria-label', context ? `${input.placeholder} · ${context.label}` : input.placeholder);
   selector.setAttribute('aria-label', local('节点用途', 'Node purpose'));
   close.setAttribute('aria-label', local('关闭', 'Close'));
   close.onclick = () => d.close();
@@ -641,7 +646,8 @@ export function picker(title, items, anchor) {
         list.append(b);
       }
     }
-    if (!list.children.length) list.append(el('p', 'subtle', local('没有匹配项', 'No matching nodes')));
+    if (!list.children.length)
+      list.append(el('p', 'subtle', context?.empty ?? local('没有匹配项', 'No matching nodes')));
     list.scrollTop = 0;
     hover(detail ? null : list.querySelector('button'), false);
   }

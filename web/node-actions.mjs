@@ -2,12 +2,14 @@ import * as graph from './graph.mjs';
 import { channelFamilies, conversionOptions, planConversion } from './conversions.mjs';
 import { mathLabels } from './math-labels.mjs';
 import { nodePurposes } from './picker-purpose.mjs';
+import { definitions } from './command-catalog.mjs';
 
 const lang = () => document.documentElement.lang.startsWith('en') ? 'en' : 'zh';
 const text = (zh, en) => lang() === 'zh' ? zh : en;
 const dimension = (type) => ({
   float: text('数值', 'Scalar'), vec2: '2D', vec3: '3D', color: text('颜色', 'Color'),
 })[type];
+const catalogLabels = new Map(definitions.map(def => [def.key, def.labels]));
 export const family = kind => channelFamilies.find(f => f.choices.includes(kind));
 
 export function channelSelect(node, editor, notify) {
@@ -134,12 +136,17 @@ export function compose(draft, ports, {from, to, recipe}, confirm) {
 }
 
 // Every row owns a complete edit. Folding and searching only change the view.
-export function menuItems(app, wire, insert) {
-  const rows = [], { from, to } = wire;
+export function wireTypes(app, {from, to}) {
   const type = (end, side) => end && app.ports(graph.node(app.current.graph, end.node).operation)
     [side].find(([key]) => key === end.port)?.[1];
   const src = type(from, 'outputs'), dst = type(to, 'inputs');
-  if ((from && !src) || (to && !dst)) throw Error('Invalid endpoint');
+  if ((from && !src) || (to && !dst)) throw Error(text('端口已失效', 'Port is no longer available'));
+  return {src, dst};
+}
+
+export function menuItems(app, wire, insert, {src, dst} = wireTypes(app, wire)) {
+  const rows = [], { from, to } = wire;
+  const loose = !!from !== !!to;
   function add(op, key, name, group, aliases, familyId, label, input, output) {
     const category = familyId === 'split' || familyId === 'combine' ? 'channels' : group;
     rows.push([name, key, () => insert({ operation: op, from, to, input, output }),
@@ -147,20 +154,25 @@ export function menuItems(app, wire, insert) {
         purposes: nodePurposes(op.kind, group, category === 'convert') }]);
   }
   if (!from || !to) {
-    for (const base of graph.catalog) {
+    for (const [index, base] of graph.catalog.entries()) {
       const math = base.kind === 'math' && mathLabels[base.operation];
       const types = math ? math[2]
         : base.kind === 'splat' ? ['vec2','vec3'] : [null];
       for (const dim of types) {
         const op = dim ? { ...base, value_type: dim } : base;
+        if (loose && !graph.canCreate(app.current.graph, op)) continue;
         const preset = graph.presetOf(op), channels = family(op.kind);
         const key = math ? `math:${op.operation}:${dim}` : dim ? `splat:${dim}` :
           preset?.id || op.operation || op.kind;
         const kind = preset?.group ?? op.kind;
-        const heading = channels?.[lang()] ?? (math ? text(math[0],math[1]) : graph.title(op));
+        const catalogKey = op.kind === 'color_math' ? `color_math:${op.operation}` : key;
+        const names = loose ? catalogLabels.get(catalogKey) : undefined;
+        const heading = channels?.[lang()] ?? (math ? text(math[0],math[1]) :
+          (lang() === 'en' && names?.english_name) || graph.title(op));
         const variant = dim ?? (channels && key.split('_')[1]);
         const title = variant ? `${heading} · ${dimension(variant)}` : heading;
         const aliases = [graph.title(op), op.operation, math?.[0], math?.[1], channels?.en, channels?.zh,
+          names?.name, names?.english_name, loose ? op.kind : '',
           dim && base.kind === 'splat' ? `scalar to ${dimension(dim)} repeat 扩展数值` : '',
           channels ? `${channels.en} ${dimension(variant)}` : '',
           variant === 'vec2' ? '二维向量 2D' : variant === 'vec3' ? '三维向量 3D' :
@@ -168,10 +180,13 @@ export function menuItems(app, wire, insert) {
         const io = (from || to) && app.ports(op);
         const pins = from ? io.inputs.filter(([,t]) => t === src)
           : to ? io.outputs.filter(([,t]) => t === dst) : [[undefined]];
-        const familyId = channels?.id ?? (math ? `math:${op.operation}` : `${key}:${rows.length}`);
+        const familyId = channels?.id ?? (math ? `math:${op.operation}` :
+          `${key}:${loose ? index : rows.length}`);
         for (const [pin] of pins) {
           const name = pin ? `${title} → ${pin}` : title;
-          add(op, key, name, kind, aliases + (channels ? ` ${channels.zh}${variant === 'vec2' ? '二维向量' : variant === 'vec3' ? '三维向量' : '颜色通道'}` : ''),
+          const portNames = loose && pin && names?.[from ? 'inputs' : 'outputs']?.[pin];
+          add(op, key, name, kind, aliases + ` ${portNames?.name ?? ''} ${portNames?.english_name ?? ''}` +
+            (channels ? ` ${channels.zh}${variant === 'vec2' ? '二维向量' : variant === 'vec3' ? '三维向量' : '颜色通道'}` : ''),
             familyId,
             heading, from ? pin : undefined, to ? pin : undefined);
           rows.at(-1)[4].legacy = graph.title(op);

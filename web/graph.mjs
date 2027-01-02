@@ -221,6 +221,12 @@ export function updateVersion(g, op) {
   else if (['uv_mapping', 'gradient'].includes(op.kind))
     g.format_version = Math.max(2, g.format_version);
 }
+export function canCreate(g, operation) {
+  return operation.kind !== 'parameter' &&
+    (!['gradient', 'color_output'].includes(operation.kind) ||
+      !g.nodes.some(n => n.operation.kind === operation.kind));
+}
+
 export function create(g, operation, position, id) {
   const preset = presetOf(operation);
   if (id === undefined) id = unique(g, preset?.id ?? operation.kind);
@@ -231,10 +237,7 @@ export function create(g, operation, position, id) {
     g.nodes.some((n) => n.id === id)
   )
     throw Error('节点 ID 无效或重复');
-  if (
-    ['gradient', 'color_output'].includes(operation.kind) &&
-    g.nodes.some((n) => n.operation.kind === operation.kind)
-  )
+  if (!canCreate(g, operation))
     throw Error('当前仅支持一个渐变和一个颜色输出');
   const n = { id, version: 1, operation: structuredClone(operation), position };
   if (preset) n.display_name = preset.name;

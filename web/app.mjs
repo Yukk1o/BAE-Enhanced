@@ -5,7 +5,7 @@ import { board, $, el, icon } from './board.mjs';
 import { monitor } from './monitor.mjs';
 import { tools, register } from './tools.mjs';
 import { inspect, button, dialog, connection, picker } from './panels.mjs';
-import { menuItems } from './node-actions.mjs';
+import { menuItems, wireTypes } from './node-actions.mjs';
 import { selection } from './selection.mjs';
 import { showReview, sidePanel } from './review.mjs';
 import { dragNumbers } from './fields.mjs';
@@ -76,7 +76,18 @@ function properties() {
 function add(position, anchor = $('add'), wire = {}) {
   const revision = app.status().revision;
   try {
-    const items = menuItems(app, wire, (choice) => {
+    const types = wireTypes(app, wire);
+    const loose = !!wire.from !== !!wire.to;
+    const endpoint = loose && (wire.from ?? wire.to);
+    const occupied = loose && wire.to && app.current.graph.connections.some(({to}) =>
+      to.node === wire.to.node && to.port === wire.to.port);
+    const context = endpoint ? {
+      label: `${wire.from ? local('从输出','From output') : local('接入输入','To input')} · ${endpoint.node}.${endpoint.port} · ${types.src ?? types.dst}`,
+      placeholder:local('搜索兼容节点','Search compatible nodes'),
+      empty:occupied ? local('该输入已有连线或绑定，请先解除。','This input is connected or bound. Disconnect it first.')
+        : local('没有匹配的兼容节点','No matching compatible nodes'),
+    } : undefined;
+    const items = occupied ? [] : menuItems(app, wire, (choice) => {
       if (choice.recipe) {
         try {
           const pin = app.composeWire(choice, revision, message => window.confirm(message));
@@ -86,8 +97,8 @@ function add(position, anchor = $('add'), wire = {}) {
       }
       const result = action('insert_linked', { ...choice, revision, position: position ?? view.insertion() });
       if (result) view.reveal(result.id, choice.output);
-    });
-    picker('节点', items, anchor);
+    }, types);
+    picker('节点', items, anchor, context);
   } catch (e) { notify(e.message); }
 }
 function refresh(mode, id) {
