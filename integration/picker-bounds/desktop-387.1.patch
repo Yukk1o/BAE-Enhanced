@@ -1,0 +1,493 @@
+diff --git a/crates/bae-ui-motion/src/node_graph/palette.rs b/crates/bae-ui-motion/src/node_graph/palette.rs
+--- a/crates/bae-ui-motion/src/node_graph/palette.rs
++++ b/crates/bae-ui-motion/src/node_graph/palette.rs
+@@ -6,6 +6,7 @@
+ mod purpose;
+ include!("actions.rs");
+ include!("composition.rs");
++include!("palette_layout.rs");
+ 
+ #[derive(Default)]
+ pub(super) struct Palette {
+@@ -20,6 +21,7 @@
+     pub(super) mark: Option<Socket>,
+     query: String,
+     purpose: purpose::Filter,
++    purpose_open: bool,
+     dimension: Option<&'static str>,
+     cursor: usize,
+     focus: bool,
+@@ -355,7 +357,7 @@
+ }
+ 
+ impl GraphPanel {
+-    pub(super) fn add_menu(&mut self, button: &Response) {
++    pub(super) fn add_menu(&mut self, button: &Response, area: Rect) {
+         if button.clicked() {
+             self.palette = Palette {
+                 source: Some(self.graph.source.clone()),
+@@ -363,7 +365,17 @@
+                 ..Default::default()
+             };
+         }
+-        popup(button).show(|ui| self.node_menu(ui));
++        let id = Popup::default_response_id(button);
++        let open = Popup::is_id_open(&button.ctx, id);
++        let escape = button.ctx.input(|i| i.key_pressed(Key::Escape));
++        if let Some(layout) = PickerLayout::new(area, button.rect, true) {
++            layout.attach(popup(button)).show(|ui| self.node_menu(ui, layout));
++        } else if open {
++            Popup::close_id(&button.ctx, id);
++        }
++        if open && escape && !Popup::is_id_open(&button.ctx, id) {
++            button.request_focus();
++        }
+     }
+ 
+     pub(super) fn start_menu(
+@@ -400,10 +412,19 @@
+                 Popup::close_id(&canvas.ctx,Popup::default_response_id(canvas));
+                 return;
+             }
+-            popup(canvas)
+-                .open_memory(None)
+-                .at_position(place.pointer)
+-                .show(|ui| self.node_menu(ui));
++            let id = Popup::default_response_id(canvas);
++            let escape = canvas.ctx.input(|i| i.key_pressed(Key::Escape));
++            let rail = self.palette.target.is_none() && self.palette.change.is_none();
++            let anchor = Rect::from_min_max(place.pointer, place.pointer);
++            if let Some(layout) = PickerLayout::new(canvas.rect, anchor, rail) {
++                layout.attach(popup(canvas).open_memory(None))
++                    .show(|ui| self.node_menu(ui, layout));
++            } else {
++                Popup::close_id(&canvas.ctx, id);
++            }
++            if escape && !Popup::is_id_open(&canvas.ctx, id) {
++                canvas.request_focus();
++            }
+             if !Popup::is_id_open(&canvas.ctx, Popup::default_response_id(canvas)) {
+                 self.palette.place = None;
+                 canvas.ctx.request_repaint();
+@@ -417,42 +438,48 @@
+         Some((socket, output, place.pointer))
+     }
+ 
+-    fn node_menu(&mut self, ui: &mut Ui) {
++    fn node_menu(&mut self, ui: &mut Ui, layout: PickerLayout) {
+         if self.palette.source.as_ref().is_some_and(|s| s != &self.graph.source) {
+             ui.close();
+             return;
+         }
++        let width = layout.size.x;
++        ui.set_width(width);
++        ui.set_height(layout.size.y);
++        ui.spacing_mut().item_spacing.y = 2.;
++        let start = ui.cursor().min;
++        let panel = Rect::from_min_size(start, layout.size);
++        ui.set_clip_rect(ui.clip_rect().intersect(panel));
+         if let Some(i) = self.palette.change {
+-            self.change_channel(ui,i);
++            picker_scroll(layout.size.y, "channel-type").show(ui, |ui| self.change_channel(ui, i));
+             return;
+         }
+-        let screen = ui.ctx().content_rect().size();
+-        let top = ui.cursor().min.y;
+-        let sidebar = if bae_ui::i18n::lang() == Lang::Zh {
+-            116.
+-        } else {
+-            154.
+-        };
+         let bridge = self.palette.target.is_some();
+-        let side = !bridge && screen.x >= sidebar + 265. && screen.y >= 338.;
+-        let width = if side {
+-            sidebar + 240.
+-        } else {
+-            (screen.x - 30.).clamp(40., 226.)
+-        };
+-        ui.set_width(width);
+-        ui.spacing_mut().item_spacing.y = 2.0;
++        let sidebar = layout.sidebar;
++        let side = sidebar > 0.;
++        let compact = layout.size.y < 104.;
+         let wire = self.palette.place.and_then(|p| p.wire);
+-        if !bridge && self.palette.detail.is_some()
+-            && ui.input_mut(|i| i.consume_key(Modifiers::NONE,Key::Escape)) {
++        if self.palette.purpose_open && (side
++            || ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape))) {
++            self.palette.purpose_open = false;
++            self.palette.focus = true;
++        } else if !bridge && self.palette.detail.is_some()
++            && ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
+             self.palette.detail = None;
+             self.palette.cursor = self.palette.previous;
+             self.palette.focus = true;
+         }
+-        if let (Some((from, true)), Some(to)) = (wire, self.palette.target)
+-            && self.composition_menu(ui, from, to)
+-        {
+-            return;
++        let composition = matches!((wire, self.palette.target), (Some((a, true)), Some(b))
++            if can_compose(&self.graph, a, b));
++        let narrow = !bridge && !side;
++        let (search, toggle_purpose) = picker_search(ui, &mut self.palette.query, width,
++            narrow.then_some(self.palette.purpose), compact);
++        if toggle_purpose {
++            self.palette.purpose_open = !self.palette.purpose_open;
++            self.palette.focus = !self.palette.purpose_open;
++        }
++        if std::mem::take(&mut self.palette.focus) {
++            search.request_focus();
+         }
+         let (up, down, enter) = ui.input_mut(|i| {
+             let mut ime = self.palette.composing;
+@@ -462,79 +489,78 @@
+                     self.palette.composing = matches!(event, egui::ImeEvent::Preedit { text, .. } if !text.is_empty());
+                 }
+             }
+-            if ime { return (false,false,false); }
++            if ime || !search.has_focus() || self.palette.purpose_open || self.palette.composition_stage > 0 { return (false,false,false); }
+             (
+                 i.consume_key(Modifiers::NONE, Key::ArrowUp),
+                 i.consume_key(Modifiers::NONE, Key::ArrowDown),
+                 i.consume_key(Modifiers::NONE, Key::Enter),
+             )
+         });
+-        let search = bae_ui::widgets::search_field(ui, &mut self.palette.query, width)
+-            .on_hover_text(tr("Search nodes"));
+-        if std::mem::take(&mut self.palette.focus) {
+-            search.request_focus();
+-        }
+         let recipes = matching_recipes(&self.graph, wire, self.palette.target, &self.palette.query);
+         let mut rows = if bridge { Vec::new() } else { choices(&self.graph, wire, &self.palette.query) };
+         if !recipes.is_empty() && (bridge || wire.is_some() || !self.palette.query.trim().is_empty()) {
+             rows.push(CONVERT);
+         }
+-        let changed = if bridge {
+-            ui.label(if self.graph.port_type(self.palette.target.unwrap(),false) == Some(PortType::Float) {
+-                local("转为数值","Convert to scalar")
+-            } else {local("扩展数值","Repeat scalar")});
+-            false
+-        } else if side {
+-            ui.add_space(3.);
+-            let at = ui.cursor().min;
+-            let rect = Rect::from_min_size(at, vec2(sidebar, 260.));
+-            let mut rail = ui.new_child(
+-                egui::UiBuilder::new()
+-                    .max_rect(rect)
+-                    .layout(egui::Layout::top_down(egui::Align::Min)),
+-            );
+-            // Preserve the original wire-compatible rail order across searches.
+-            let unfiltered;
+-            let slots = if self.palette.query.trim().is_empty() {
+-                &rows
+-            } else {
+-                unfiltered = choices(&self.graph, wire, "");
+-                &unfiltered
+-            };
+-            let changed = self.palette.purpose.pick(&mut rail, &rows, sidebar, Some(slots));
+-            let x = rect.right() + 7.;
+-            ui.painter().vline(
+-                x,
+-                at.y..=at.y + (screen.y - 78.).min(358.),
+-                Stroke::new(1., color::DIVIDER),
+-            );
++        let slots = if bridge { Vec::new() } else { choices(&self.graph, wire, "") };
++        let top = ui.cursor().min.y;
++        let changed = if side {
++            let rect = Rect::from_min_size(pos2(start.x, top), vec2(sidebar, panel.bottom() - top));
++            let mut rail = ui.new_child(egui::UiBuilder::new().max_rect(rect)
++                .layout(egui::Layout::top_down(egui::Align::Min)));
++            rail.set_clip_rect(rail.clip_rect().intersect(rect));
++            let changed = self.palette.purpose.rail(&mut rail, &rows, sidebar, &slots);
++            ui.painter().vline(rect.right() + 7., rect.y_range(), Stroke::new(1., color::DIVIDER));
+             changed
+         } else {
+-            self.palette.purpose.pick(ui, &rows, width, None)
++            false
+         };
+-        self.palette.purpose.select(
+-            &mut rows,
+-            wire.is_none() && self.palette.query.trim().is_empty(),
+-        );
+-        // Keep the old long-list target. Only shrink below it when the header
+-        // and the popup's two 7-point margins, border and gap would no longer fit.
+-        let available = (screen.y - (ui.cursor().min.y - top) - 20.).max(1.);
+-        let room = (screen.y - if side { 78. } else { 100. }).clamp(40., 358.).min(available);
++        let purpose_matches = narrow.then(|| purpose::Filter::list(&rows));
++        self.palette.purpose.select(&mut rows, wire.is_none() && self.palette.query.trim().is_empty());
++        let inner_x = if side { start.x + sidebar + 14. } else { start.x };
++        let area = Rect::from_min_max(pos2(inner_x, top), pos2(panel.right(), panel.bottom() - 2.));
++        if !area.is_positive() {
++            return;
++        }
++        let width = area.width();
++        let mut list = ui.new_child(egui::UiBuilder::new().max_rect(area)
++            .layout(egui::Layout::top_down(egui::Align::Min)));
++        list.set_clip_rect(list.clip_rect().intersect(area));
++        if narrow && self.palette.purpose_open {
++            let slots = purpose::Filter::list(&slots);
++            let matches = purpose_matches.unwrap_or_default();
++            let chosen = picker_scroll(area.height(), "purposes").show(&mut list, |ui| {
++                let mut chosen = None;
++                for (filter, _) in slots {
++                    let count = matches.iter().find(|(f, _)| *f == filter).map_or(0, |(_, n)| *n);
++                    let caption = format!("{} ({count})", filter.name());
++                    let response = ui.add_sized([width, 24.], egui::Button::selectable(
++                        filter == self.palette.purpose, &caption).truncate()).on_hover_text(caption);
++                    if toggle_purpose && filter == self.palette.purpose {
++                        response.request_focus();
++                        response.scroll_to_me(None);
++                    }
++                    if response.clicked() { chosen = Some(filter); }
++                }
++                chosen
++            }).inner;
++            if let Some(filter) = chosen {
++                self.palette.purpose = filter;
++                self.palette.purpose_open = false;
++                self.palette.dimension = None;
++                self.palette.detail = None;
++                self.palette.cursor = 0;
++                self.palette.explicit = false;
++                self.palette.focus = true;
++                ui.ctx().request_repaint();
++            }
++            ui.advance_cursor_after_rect(area);
++            return;
++        }
+         let moved = ui.input(|i| i.pointer.delta() != Vec2::ZERO);
+-        let mut area = ui.available_rect_before_wrap();
+-        if side {
+-            area.min.x += sidebar + 14.;
+-        }
+-        area.max = area.min + vec2(if side { 226. } else { width }, room);
+-        let width = area.width();
+-        let mut list = ui.new_child(
+-            egui::UiBuilder::new()
+-                .max_rect(area)
+-                .layout(egui::Layout::top_down(egui::Align::Min)),
+-        );
+-        list.set_clip_rect(list.clip_rect().intersect(area));
+-        if rows.is_empty() {
+-            // Keep the selection and dimension for clearing the search. Never index an empty list.
++        if (search.changed() || changed) && !bridge {
++            self.palette.detail = None;
++        }
++        if rows.is_empty() && !composition {
+             list.label(tr("No matching nodes"));
+             ui.advance_cursor_after_rect(area);
+             return;
+@@ -555,7 +581,7 @@
+         let detail = self.palette.detail;
+         let items = actions(&self.graph, &rows, wire, detail, recipes);
+         let n = items.len();
+-        if n == 0 {
++        if n == 0 && !composition {
+             list.label(tr("No matching nodes"));
+             ui.advance_cursor_after_rect(area);
+             return;
+@@ -567,23 +593,25 @@
+             ui.advance_cursor_after_rect(area);
+             return;
+         }
+-        if detail.is_some() && !self.palette.explicit && (up || down) {
++        if n > 0 && detail.is_some() && !self.palette.explicit && (up || down) {
+             self.palette.cursor = if down {0} else {n-1};
+             self.palette.explicit = true;
+-        } else {
++        } else if n > 0 {
+             self.palette.cursor = (self.palette.cursor + n + usize::from(down) - usize::from(up)) % n;
+         }
+-        let mut action = (enter && !reset && (detail.is_none() || self.palette.explicit))
++        let mut action = (n > 0 && enter && !reset && (detail.is_none() || self.palette.explicit))
+             .then_some(self.palette.cursor);
+-        let mut scroll = egui::ScrollArea::vertical()
+-            .id_salt(("matching-nodes",detail))
+-            .min_scrolled_height(0.)
+-            .max_height(list.available_height())
+-            .auto_shrink([false, false]);
++        let mut scroll = picker_scroll(list.available_height().max(1.), ("matching-nodes", detail));
+         if reset {
+             scroll = scroll.vertical_scroll_offset(0.);
+         }
+         scroll.show(&mut list, |ui| {
++            if let (Some((from, true)), Some(to)) = (wire, self.palette.target)
++                && self.composition_menu(ui, from, to)
++            {
++                action = None;
++                return;
++            }
+             let mut last = "";
+             for (i, item) in items.iter().enumerate() {
+                 let entry = item.entry;
+@@ -593,7 +621,7 @@
+                     None if item.expand && entry.kind.starts_with("math:") => "Math operations",
+                     None => self.palette.purpose.heading(entry),
+                 };
+-                if group != last {
++                if !compact && group != last {
+                     let (r, _) = ui.allocate_exact_size(vec2(width, 21.0), Sense::hover());
+                     let heading = ui.painter().text(
+                         r.left_center() + vec2(7.0, 1.0),
+diff --git a/crates/bae-ui-motion/src/node_graph/palette/purpose.rs b/crates/bae-ui-motion/src/node_graph/palette/purpose.rs
+--- a/crates/bae-ui-motion/src/node_graph/palette/purpose.rs
++++ b/crates/bae-ui-motion/src/node_graph/palette/purpose.rs
+@@ -65,13 +65,13 @@
+ pub(super) struct Filter(Option<&'static str>);
+ 
+ impl Filter {
+-    fn name(self) -> &'static str {
++    pub(super) fn name(self) -> &'static str {
+         tr(self.0.unwrap_or("All nodes"))
+     }
+     pub(super) fn accepts(self, entry: &Entry) -> bool {
+         self.0.is_none_or(|id| entry.purposes().contains(&id))
+     }
+-    fn list(rows: &[Entry]) -> Vec<(Self, usize)> {
++    pub(super) fn list(rows: &[Entry]) -> Vec<(Self, usize)> {
+         let count = |filter: Self| rows.iter().filter(|e| filter.accepts(e))
+             .map(|e| family_id(e.kind)).collect::<HashSet<_>>().len();
+         let mut list = vec![(Self::default(), count(Self::default()))];
+@@ -149,19 +149,9 @@
+         *active != before
+     }
+ 
+-    pub(super) fn pick(
+-        &mut self,
+-        ui: &mut Ui,
+-        entries: &[Entry],
+-        width: f32,
+-        rail: Option<&[Entry]>,
+-    ) -> bool {
++    pub(super) fn rail(&mut self, ui: &mut Ui, entries: &[Entry], width: f32, slots: &[Entry]) -> bool {
+         let old = *self;
+         let filters = Self::list(entries);
+-        if !entries.is_empty() && !filters.iter().any(|(f, _)| f == self) {
+-            *self = Self::default();
+-        }
+-        if let Some(slots) = rail {
+             ui.spacing_mut().item_spacing.y = 2.;
+             for (f, _) in Self::list(slots) {
+                 let count = filters.iter().find(|(id, _)| *id == f).map_or(0, |(_, n)| *n);
+@@ -198,25 +188,6 @@
+                     response.on_hover_cursor(egui::CursorIcon::PointingHand);
+                 }
+             }
+-        } else {
+-            let items = filters
+-                .iter()
+-                .map(|(f, n)| Some(format!("{}   {n}", f.name())))
+-                .collect::<Vec<_>>();
+-            if let Some(i) = bae_ui::widgets::list_dropdown(
+-                ui,
+-                ui.id().with("purpose"),
+-                self.name(),
+-                filters.iter().position(|(f, _)| f == self),
+-                &items,
+-                width,
+-                tr("Node category"),
+-            ) {
+-                if !entries.is_empty() {
+-                    *self = filters[i].0;
+-                }
+-            }
+-        }
+         *self != old
+     }
+ }
+diff --git a/crates/bae-ui-motion/src/node_graph/chrome.rs b/crates/bae-ui-motion/src/node_graph/chrome.rs
+--- a/crates/bae-ui-motion/src/node_graph/chrome.rs
++++ b/crates/bae-ui-motion/src/node_graph/chrome.rs
+@@ -504,7 +504,7 @@
+                 128.0,
+             )
+             .on_hover_text(tr("Add Node"));
+-            self.add_menu(&add);
++            self.add_menu(&add, area);
+             if w > 380.0 {
+                 divider(ui);
+             }
+diff --git a/crates/bae-ui-motion/src/node_graph/palette_layout.rs b/crates/bae-ui-motion/src/node_graph/palette_layout.rs
+new file mode 100644
+--- /dev/null
++++ b/crates/bae-ui-motion/src/node_graph/palette_layout.rs
+@@ -0,0 +1,78 @@
++// The caller supplies the panel's content area between the actual toolbars.
++#[derive(Clone, Copy)]
++struct PickerLayout {
++    position: Pos2,
++    size: Vec2,
++    sidebar: f32,
++}
++
++impl PickerLayout {
++    fn new(area: Rect, anchor: Rect, rail: bool) -> Option<Self> {
++        let safe = area.shrink(4.);
++        let frame = 16.;
++        if safe.width() < 112. || safe.height() < 46. {
++            return None;
++        }
++        let sidebar = if bae_ui::i18n::lang() == Lang::Zh { 116. } else { 154. };
++        let sidebar = if rail && safe.width() >= sidebar + 240. + frame && safe.height() >= 324. {
++            sidebar
++        } else {
++            0.
++        };
++        let width = if sidebar > 0. { sidebar + 240. } else { safe.width().min(286.) - frame };
++        let size = vec2(width, safe.height().min(358.) - frame);
++        let outer = size + Vec2::splat(frame);
++        let below = (anchor.bottom() + 3.).max(safe.top());
++        let above = (anchor.top() - 3.).min(safe.bottom()) - outer.y;
++        let y = if below + outer.y <= safe.bottom() { below } else { above };
++        let position = pos2(
++            anchor.left().min(safe.right() - outer.x).max(safe.left()),
++            y.min(safe.bottom() - outer.y).max(safe.top()),
++        );
++        Some(Self { position, size, sidebar })
++    }
++
++    fn attach<'a>(self, popup: Popup<'a>) -> Popup<'a> {
++        popup.at_position(self.position)
++            .align(egui::RectAlign::BOTTOM_START)
++            .align_alternatives(&[])
++            .gap(0.)
++    }
++}
++
++fn picker_search(
++    ui: &mut Ui,
++    query: &mut String,
++    width: f32,
++    purpose: Option<purpose::Filter>,
++    compact: bool,
++) -> (Response, bool) {
++    let search = |ui: &mut Ui, query: &mut String, width| {
++        bae_ui::widgets::search_field(ui, query, width).on_hover_text(tr("Search nodes"))
++    };
++    let Some(purpose) = purpose else {
++        return (search(ui, query, width), false);
++    };
++    let category = |ui: &mut Ui, width| {
++        let label = format!("{} ▾", purpose.name());
++        ui.add_sized([width, 22.], egui::Button::new(&label).truncate())
++            .on_hover_text(label).clicked()
++    };
++    if compact {
++        ui.horizontal(|ui| {
++            let left = width * 0.47;
++            let right = width - left - ui.spacing().item_spacing.x;
++            (search(ui, query, left), category(ui, right))
++        }).inner
++    } else {
++        (search(ui, query, width), category(ui, width))
++    }
++}
++
++fn picker_scroll(height: f32, id: impl std::hash::Hash) -> egui::ScrollArea {
++    egui::ScrollArea::vertical()
++        .id_salt(id)
++        .min_scrolled_height(0.)
++        .max_height(height)
++        .auto_shrink([false, false])
++}
