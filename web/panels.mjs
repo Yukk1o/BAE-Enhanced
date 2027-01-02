@@ -43,7 +43,7 @@ export function inspect(app, selected, action, draft, camera) {
   const settings = p.dataset.selected === selected && p.dataset.settings === 'true';
   p.dataset.selected = selected ?? '';
   p.dataset.settings = String(settings);
-  p.classList.remove('parameters');
+  p.classList.remove('parameters', 'gradient-properties');
   p.replaceChildren();
   $('remove').disabled = !selected;
   const n = graph.visible(g).find((a) => a.id === selected);
@@ -202,9 +202,9 @@ export function inspect(app, selected, action, draft, camera) {
     if (publish && (!custom || settings)) {
       const check = el('input');
       check.type = 'checkbox';
+      check.setAttribute('aria-label', local('公开 ', 'Expose ') + name);
       if (op.kind === 'wgsl') {
         check.checked = publish.expose !== false;
-        check.setAttribute('aria-label', local('公开 ', 'Expose ') + name);
         check.onchange = () =>
           action('wgsl_set', {
             id: n.id,
@@ -215,10 +215,12 @@ export function inspect(app, selected, action, draft, camera) {
         check.checked = g.public_parameters.some((v) => v.id === key);
         check.onchange = () => action('parameter_publish', { key, enabled: check.checked });
       }
-      const label = el('label');
-      label.append(check, local('公开', 'Expose'));
+      const label = el('label', 'property-publish', local('公开', 'Expose'));
+      label.append(check);
       label.title = local('在 BAE 效果控件中显示', 'Show in BAE effect controls');
-      controls.push(label);
+      const valueControls = el('div', 'property-publish-values');
+      valueControls.append(...controls);
+      controls.splice(0, controls.length, valueControls, label);
     }
     p.append(inspector.field({key,label:name,controls,lang:language(),mark:type && typeMark(type),
       detail:type ? `${key} · ${describe(op, 'inputs', key, type).text} · ${type}` : undefined}));
@@ -429,6 +431,7 @@ export function inspect(app, selected, action, draft, camera) {
     );
   }
   if (op.kind === 'gradient') {
+    p.classList.add('gradient-properties');
     p.append(
       field(
         '渐变模式',
@@ -438,7 +441,10 @@ export function inspect(app, selected, action, draft, camera) {
     coordinateField();
     for (const [key, [name, englishName]] of Object.entries(graph.fields))
       valueField(key, local(name, englishName), n.input_defaults[key].value, true);
-    p.append(el('span', 'subtle', '勾选「公开」后，可以在 BAE 效果控件中调节该参数。'));
+    p.append(el('span', 'subtle', local(
+      '勾选「公开」后，可以在 BAE 效果控件中调节该参数。',
+      'Select Expose to make this parameter available in BAE effect controls.',
+    )));
   }
   if (Object.hasOwn(op, 'value'))
     valueField('value', op.kind === 'color' ? '颜色' : '数值', op.value);

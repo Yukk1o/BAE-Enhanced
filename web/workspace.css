@@ -901,6 +901,31 @@ body:has(#multi[aria-pressed='true']) #board {
   min-height: 0;
 }
 #properties .bai-values .bai-number-input:not(:focus) { cursor: ew-resize; }
+#properties .bai-values:has(> .property-publish) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+}
+#properties .property-publish-values {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .28em .45em;
+  min-width: 0;
+}
+#properties .property-publish {
+  display: inline-flex;
+  align-items: center;
+  gap: .35em;
+  min-height: 1.8em;
+  white-space: nowrap;
+}
+#properties .property-publish input { margin: 0; }
+#parameter-pane:has(#properties:is(.gradient-properties, [data-settings='true'])) {
+  scrollbar-gutter: stable;
+}
+#properties:is(.gradient-properties, [data-settings='true']) { padding-inline: 12px; }
+#properties.gradient-properties { padding-block-end: 18px; }
 @media (max-width: 639px) {
   #side.bai-drawer .bai-inspector h2 {
     display: flex;
