@@ -1,0 +1,517 @@
+diff --git a/crates/bae-ui-motion/src/node_graph/chrome.rs b/crates/bae-ui-motion/src/node_graph/chrome.rs
+--- a/crates/bae-ui-motion/src/node_graph/chrome.rs
++++ b/crates/bae-ui-motion/src/node_graph/chrome.rs
+@@ -4,6 +4,8 @@
+ use bae_ui::Accessible as _;
+ use bae_ui::icons::{self, Icon};
+ use egui::{Align, Layout, Response, RichText, UiBuilder};
++
++include!("inspector_view.rs");
+ 
+ pub(super) enum Action {
+     Add,
+@@ -321,15 +323,17 @@
+         }
+         if self.inspector {
+             let mut props = area;
+-            if area.width() >= 580.0 {
++            let narrow = area.width() < 580.;
++            if narrow {
++                let height = (area.height() * 0.45).min(240.);
++                props.min.y = area.bottom() - height;
++                area.max.y = props.top();
++                ui.painter().hline(props.x_range(), props.top(), Stroke::new(1., color::SEPARATOR));
++            } else {
+                 props.min.x = area.right() - self.inspector_width(area.width());
+-            }
+-            area.max.x = props.left();
+-            ui.painter().vline(
+-                props.left(),
+-                props.y_range(),
+-                Stroke::new(1.0, color::SEPARATOR),
+-            );
++                area.max.x = props.left();
++                ui.painter().vline(props.left(), props.y_range(), Stroke::new(1., color::SEPARATOR));
++            }
+             let mut side = ui.new_child(
+                 UiBuilder::new()
+                     .id_salt("graph-inspector")
+@@ -338,17 +342,31 @@
+             );
+             side.set_clip_rect(ui.clip_rect().intersect(props));
+             let selected = self.selected.last().copied();
+-            side.scope(|ui| {
+-                let (graph, wgsl) = color_edit::preview(&self.color_edit, &self.graph, &self.wgsl);
+-                self.monitor
+-                    .show(ui, cx, graph, selected, wgsl);
+-            });
+-            if let Some(i) = self.selected_wgsl() {
+-                self.wgsl_properties(&mut side, i);
+-            } else {
+-                egui::ScrollArea::vertical()
+-                    .auto_shrink([false, false])
+-                    .show(&mut side, |ui| self.properties(ui));
++            let id = side.id().with("narrow-inspector");
++            let mut preview_on = narrow && side.data(|data| data.get_temp::<bool>(id)).unwrap_or(false);
++            if narrow {
++                side.horizontal(|ui| {
++                    ui.selectable_value(&mut preview_on, true, inspector_text("预览", "Preview"));
++                    ui.selectable_value(&mut preview_on, false, inspector_text("参数", "Parameters"));
++                    if icons::button(ui, Icon::Close, 20., false).clicked() {
++                        self.inspector = false;
++                    }
++                });
++                side.data_mut(|data| data.insert_temp(id, preview_on));
++            }
++            if !narrow || preview_on {
++                side.scope(|ui| {
++                    let (graph, wgsl) = color_edit::preview(&self.color_edit, &self.graph, &self.wgsl);
++                    self.monitor.show(ui, cx, graph, selected, wgsl);
++                });
++            }
++            if !narrow || !preview_on {
++                if let Some(i) = self.selected_wgsl() {
++                    self.wgsl_properties(&mut side, i);
++                } else {
++                    egui::ScrollArea::vertical().auto_shrink([false, false])
++                        .show(&mut side, |ui| self.properties(ui));
++                }
+             }
+         }
+         let (graph, wgsl) = color_edit::preview(&self.color_edit, &self.graph, &self.wgsl);
+@@ -821,14 +839,20 @@
+         use image_graph::Input;
+         let node = &self.graph.nodes[i];
+         let mut change = None;
+-        for (row, port) in node.inputs.iter().enumerate().skip(1) {
++        for (row, port) in node.inputs.iter().enumerate() {
++            if port == "coordinate" {
++                let pin = Socket {node: i, row};
++                let from = inspector_source(&self.graph, pin);
++                inspector_row(ui, label(port), port, from.as_deref(), true);
++                continue;
++            }
+             let Some(mut value) = node.mapping_value(port) else {
+                 continue;
+             };
+             let before = value;
+             let socket = Socket { node: i, row };
+             let linked = self.graph.wires.iter().any(|&(_, target)| target == socket);
+-            ui.push_id((i, row), |ui| {
++            ui.push_id((&node.id, i, row), |ui| {
+                 ui.horizontal_wrapped(|ui| {
+                     ui.label(label(port)).on_hover_text(canvas::usage(&self.graph, socket, false)
+                         .map_or(port.as_str(), |(_, text)| text));
+@@ -853,20 +877,8 @@
+                     for (j, field) in fields.iter_mut().enumerate() {
+                         ui.horizontal(|ui| {
+                         if pair { ui.label(axes[j]); }
+-                        let mut n = f64::from(*field);
+-                        let width = ui.available_width().clamp(1., 112.);
+-                        if ui
+-                            .add(
+-                                bae_ui::widgets::HotNumber::new(&mut n)
+-                                    .field_width(width)
+-                                    .speed(step)
+-                                    .decimals(4)
+-                                    .range(-1.0e7..=1.0e7),
+-                            )
+-                            .changed()
+-                        {
+-                            *field = n as f32;
+-                        }
++                        let unit = if port == "rotation" { "°" } else if port == "scale" { "×" } else { "" };
++                        inspector_hot_number(ui, field, step, unit);
+                         });
+                     }
+                 });
+@@ -932,26 +944,34 @@
+     fn properties(&mut self, ui: &mut Ui) {
+         let constant = self.selected_constant();
+         let mapping = self.selected_mapping();
++        let node = self.selected.last().and_then(|&i| self.graph.nodes.get(i));
+         let gradient = self.graph.plan.and_then(|p| p.gradient);
++        let title = node.map(palette::title).unwrap_or_else(|| tr(if gradient.is_some() {
++            "Gradient settings"
++        } else {
++            "Node settings"
++        }).into());
+         ui.spacing_mut().item_spacing = vec2(6.0, 5.0);
+         ui.horizontal(|ui| {
+-            ui.label(
+-                RichText::new(tr(if mapping.is_some() {
+-                    "UV Mapping"
+-                } else if constant.is_some() || gradient.is_none() {
+-                    "Node settings"
+-                } else {
+-                    "Gradient settings"
+-                }))
+-                .font(theme::body())
+-                .color(color::TEXT_STRONG),
+-            );
++            let full = node.map_or_else(|| title.clone(), |n| format!("{title} · {}", n.id));
++            let width = (ui.available_width() - 28.).max(1.);
++            ui.add_sized([width, 22.], egui::Label::new(
++                RichText::new(&title).font(theme::body()).color(color::TEXT_STRONG),
++            ).truncate()).on_hover_text(full);
+             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                 if icons::button(ui, Icon::Close, 20.0, false).clicked() {
+                     self.inspector = false;
+                 }
+             });
+         });
++        if let Some(&i) = self.selected.last() && !self.graph.editable() {
++            ui.weak(inspector_text("只读", "Read only"));
++            for (row, key) in self.graph.nodes[i].inputs.iter().enumerate() {
++                let from = inspector_source(&self.graph, Socket {node: i, row});
++                inspector_row(ui, label(key), key, from.as_deref(), false);
++            }
++            return;
++        }
+         if let Some(&i) = self.selected.last()
+             && let Some(image_graph::Operation::ShapeList { count }) = self.graph.nodes.get(i)
+                 .and_then(|node| node.operation.typed.as_ref())
+@@ -985,7 +1005,6 @@
+         }
+         if let Some((i, mut values, ty)) = constant {
+             let before = values;
+-            ui.label(palette::title(&self.graph.nodes[i]));
+             let channels: &[&str] = match ty {
+                 PortType::Float => &["Value"],
+                 PortType::Vec2 => &["X", "Y"],
+@@ -1000,25 +1019,14 @@
+                 }
+                 PortType::Mat4 | PortType::Image | PortType::Field | PortType::Instances | PortType::Shape => return,
+             };
+-            for (title, v) in channels.iter().zip(&mut values) {
+-                ui.horizontal(|ui| {
+-                    ui.label(tr(title));
+-                    let mut n = f64::from(*v);
+-                    let width = ui.available_width().clamp(1., 112.);
+-                    if ui
+-                        .add(
+-                            bae_ui::widgets::HotNumber::new(&mut n)
+-                                .field_width(width)
+-                                .speed(0.01)
+-                                .decimals(4)
+-                                .range(-1.0e7..=1.0e7),
+-                        )
+-                        .changed()
+-                    {
+-                        *v = n as f32;
+-                    }
+-                });
+-            }
++            ui.push_id((&self.graph.nodes[i].id, i), |ui| {
++                for (title, v) in channels.iter().zip(&mut values) {
++                    ui.horizontal(|ui| {
++                        ui.label(tr(title));
++                        inspector_hot_number(ui, v, 0.01, "");
++                    });
++                }
++            });
+             if before != values {
+                 self.edit(self.graph.set_constant(i, values));
+                 self.editing_gradient = ui.input(|i| i.pointer.primary_down());
+@@ -1026,11 +1034,22 @@
+             }
+             return;
+         }
++        if let Some(&i) = self.selected.last()
++            && let Some(node) = self.graph.nodes.get(i)
++            && node.operation.kind != "gradient"
++        {
++            for (row, key) in node.inputs.iter().enumerate() {
++                let from = inspector_source(&self.graph, Socket {node: i, row});
++                inspector_row(ui, label(key), key, from.as_deref(), true);
++            }
++            if !node.outputs.is_empty() {
++                ui.weak(format!("{} · {}", inspector_text("只读输出", "Read-only outputs"), node.outputs.join(" / ")));
++            }
++            return;
++        }
+         let Some((plan, mut g)) = self.graph.plan.and_then(|p| Some((p, p.gradient?))) else {
+             if self.graph.plan.is_none() {
+                 ui.label(tr("Connect all nodes to a single output before applying."));
+-            } else if let Some(node) = self.selected.last().and_then(|&i| self.graph.nodes.get(i)) {
+-                ui.label(palette::title(node));
+             }
+             return;
+         };
+diff --git a/crates/bae-ui-motion/src/node_graph/wgsl.rs b/crates/bae-ui-motion/src/node_graph/wgsl.rs
+--- a/crates/bae-ui-motion/src/node_graph/wgsl.rs
++++ b/crates/bae-ui-motion/src/node_graph/wgsl.rs
+@@ -360,10 +360,12 @@
+                     });
+             }
+             ControlKind::Angle => {
+-                ui.add_sized(
+-                    [ui.available_width(), 22.],
+-                    egui::DragValue::new(v).suffix("°").speed(0.5),
+-                );
++                let width = ui.available_width();
++                if compact {
++                    ui.add_sized([width, 22.], egui::DragValue::new(v).suffix("°").speed(0.5));
++                } else {
++                    chrome::inspector_drag_number(ui, v, width, 0.5, "°");
++                }
+             }
+             ControlKind::Slider if compact => {
+                 let mut control = egui::DragValue::new(v).speed(0.01);
+@@ -379,21 +381,28 @@
+                 let [min, max] = ui
+                     .data(|data| data.get_temp(id))
+                     .unwrap_or_else(|| limits(p.range, *v));
+-                if min < max {
+-                    ui.spacing_mut().slider_width = (ui.available_width() - 73.).max(30.);
+-                    ui.visuals_mut().slider_trailing_fill = true;
+-                    let response = ui.add(
+-                        egui::Slider::new(v, min..=max)
+-                            .show_value(false)
+-                            .clamping(egui::SliderClamping::Edits),
+-                    );
+-                    if response.dragged() {
+-                        ui.data_mut(|d| d.insert_temp(id, [min, max]));
+-                    } else {
+-                        ui.data_mut(|d| d.remove::<[f32; 2]>(id));
+-                    }
+-                }
+-                ui.add_sized([65., 22.], egui::DragValue::new(v).speed(0.01));
++                let width = ui.available_width().max(1.);
++                let field = 124.;
++                ui.vertical(|ui| {
++                    ui.horizontal_wrapped(|ui| {
++                        chrome::inspector_drag_number(ui, v, width.min(field), 0.01, "");
++                        if min < max {
++                            ui.spacing_mut().slider_width = if width >= field + 72. {
++                                (width - field - 10.).max(30.)
++                            } else {
++                                width
++                            };
++                            ui.visuals_mut().slider_trailing_fill = true;
++                            let response = ui.add(egui::Slider::new(v, min..=max)
++                                .show_value(false).clamping(egui::SliderClamping::Edits));
++                            if response.dragged() {
++                                ui.data_mut(|d| d.insert_temp(id, [min, max]));
++                            } else {
++                                ui.data_mut(|d| d.remove::<[f32; 2]>(id));
++                            }
++                        }
++                    });
++                });
+             }
+         },
+         V::Color(v) => {
+@@ -458,29 +467,24 @@
+ 
+ fn parameter(ui: &mut Ui, p: &mut Input, source: Option<String>, pick: &mut Pick, size_axes: bool) {
+     let linked = source.is_some();
+-    ui.horizontal(|ui| {
++    ui.horizontal_wrapped(|ui| {
+         let (r, _) = ui.allocate_exact_size(vec2(16., 22.), Sense::hover());
+         paint::type_mark(ui.painter(), p.ty, r.center(), 1.2, paint::port_tint(p.ty));
+         let name = input_name(p, bae_ui::i18n::lang());
+         ui.add(egui::Label::new(RichText::new(name).color(color::TEXT_STRONG)).wrap())
+             .on_hover_text(format!("{name} · {}", p.key));
++        if let Some(source) = source {
++            ui.colored_label(color::ACCENT_HOVER, source).on_hover_text(tr("Connected"));
++        } else if p.default.is_none() {
++            ui.colored_label(paint::WARNING, tr("Wire required"));
++        } else {
++            let mut public = p.expose.unwrap_or(true);
++            if ui.checkbox(&mut public, tr("Expose control"))
++                .on_hover_text(tr("Show in Effect Controls when disconnected")).changed() {
++                p.expose = Some(public);
++            }
++        }
+     });
+-        ui.horizontal_wrapped(|ui| {
+-            if let Some(source) = source {
+-                ui.colored_label(color::ACCENT_HOVER, source);
+-            } else if p.default.is_none() {
+-                ui.colored_label(paint::WARNING, tr("Wire required"));
+-            } else {
+-                let mut public = p.expose.unwrap_or(true);
+-                if ui
+-                    .checkbox(&mut public, tr("Expose control"))
+-                    .on_hover_text(tr("Show in Effect Controls when disconnected"))
+-                    .changed()
+-                {
+-                    p.expose = Some(public);
+-                }
+-            }
+-        });
+     if !linked && p.default.is_some() {
+         ui.horizontal_wrapped(|ui| value(ui, p, false, pick, size_axes));
+     }
+@@ -557,7 +561,8 @@
+         for (x, label) in v.iter_mut().zip(axes) {
+             ui.horizontal(|ui| {
+                 ui.label(label);
+-                ui.add_sized([ui.available_width().clamp(1., 120.), 22.], egui::DragValue::new(x).speed(0.01));
++                let width = ui.available_width();
++                chrome::inspector_drag_number(ui, x, width, 0.01, "");
+             });
+         }
+     });
+@@ -658,6 +663,7 @@
+     }
+     pub(super) fn wgsl_properties(&mut self, ui: &mut Ui, i: usize) {
+         let node = &self.graph.nodes[i];
++        let title = palette::title(node);
+         if self.wgsl.as_ref().is_none_or(|d| d.id != node.id) {
+             self.wgsl = Some(Draft::new(node));
+         }
+@@ -669,7 +675,8 @@
+         let mut pick = None;
+         let dirty = d.changed(node);
+         let check = d.operation().validate_expression();
+-        ui.horizontal(|ui| {
++        let narrow = ui.available_width() < 300.;
++        ui.horizontal_wrapped(|ui| {
+             let (icon, _) = ui.allocate_exact_size(vec2(18., 22.), Sense::hover());
+             paint::symbol(
+                 ui.painter(),
+@@ -678,7 +685,12 @@
+                 16.,
+                 color::ACCENT_HOVER,
+             );
+-            ui.strong("WGSL");
++            let width = (ui.available_width() * if narrow { 0.55 } else { 0.5 }).max(1.);
++            ui.add_sized([width, 22.], egui::Label::new(RichText::new(&title).strong()).truncate())
++                .on_hover_text(format!("{title} · {}", node.id));
++            if narrow && ui.small_button(tr(if d.settings { "Parameters" } else { "Control settings" })).clicked() {
++                d.settings = !d.settings;
++            }
+             if dirty {
+                 ui.colored_label(paint::WARNING, "•");
+             }
+@@ -702,30 +714,38 @@
+                     .clicked();
+             });
+         });
+-        ui.horizontal(|ui| {
+-            let w = (ui.available_width() - ui.spacing().item_spacing.x) * 0.5;
+-            for (settings, name) in [(false, "Parameters"), (true, "Control settings")] {
+-                let active = settings == d.settings;
+-                let button = egui::Button::new(RichText::new(tr(name)).color(if active {
+-                    color::ON_ACCENT
+-                } else {
+-                    color::TEXT
+-                }))
+-                .fill(if active {
+-                    color::BUTTON_ON
+-                } else {
+-                    color::PANEL
+-                });
+-                if ui.add_sized([w, 26.], button).clicked() {
+-                    d.settings = settings;
+-                }
+-            }
+-        });
++        if !narrow {
++            ui.horizontal(|ui| {
++                let w = (ui.available_width() - ui.spacing().item_spacing.x) * 0.5;
++                for (settings, name) in [(false, "Parameters"), (true, "Control settings")] {
++                    let active = settings == d.settings;
++                    let button = egui::Button::new(RichText::new(tr(name)).color(if active {
++                        color::ON_ACCENT
++                    } else {
++                        color::TEXT
++                    }))
++                    .fill(if active {
++                        color::BUTTON_ON
++                    } else {
++                        color::PANEL
++                    });
++                    if ui.add_sized([w, 26.], button).clicked() {
++                        d.settings = settings;
++                    }
++                }
++            });
++        }
+         ui.separator();
+-        if let Err(e) = &check {
+-            ui.colored_label(Color32::LIGHT_RED, e);
+-        } else if !d.error.is_empty() {
+-            ui.colored_label(Color32::LIGHT_RED, &d.error);
++        let error = check.as_ref().err().map(ToString::to_string)
++            .or_else(|| (!d.error.is_empty()).then(|| d.error.clone()));
++        if let Some(detail) = error.as_deref() {
++            if detail.contains("invalid WGSL default, range or control metadata") {
++                ui.colored_label(Color32::LIGHT_RED, chrome::inspector_text(
++                    "默认值不符合该端口的范围或控件设置", "Check the default, range and control settings",
++                )).on_hover_text(detail);
++            } else {
++                ui.colored_label(Color32::LIGHT_RED, detail);
++            }
+         }
+         egui::ScrollArea::vertical()
+             .id_salt(("wgsl", &node.id, d.settings))
+diff --git a/crates/bae-ui-motion/src/node_graph/inspector_view.rs b/crates/bae-ui-motion/src/node_graph/inspector_view.rs
+new file mode 100644
+--- /dev/null
++++ b/crates/bae-ui-motion/src/node_graph/inspector_view.rs
+@@ -0,0 +1,62 @@
++// Included by chrome.rs. Native controls use the same view states as the web adapter.
++
++pub(super) fn inspector_source(graph: &Graph, target: Socket) -> Option<String> {
++    let (from, _) = graph.wires.iter().find(|(_, to)| *to == target)?;
++    let node = graph.nodes.get(from.node)?;
++    Some(format!("{}.{}", node.id, node.outputs.get(from.row)?))
++}
++
++fn inspector_row(ui: &mut Ui, name: &str, key: &str, source: Option<&str>, editable: bool) {
++    ui.horizontal_wrapped(|ui| {
++        ui.label(name).on_hover_text(key);
++        if let Some(source) = source {
++            ui.colored_label(color::ACCENT, source).on_hover_text(tr("Connected"));
++        } else if editable {
++            ui.weak(tr("Wire required"));
++        } else {
++            ui.weak(inspector_text("只读", "Read only"));
++        }
++    });
++}
++
++fn inspector_hot_number(ui: &mut Ui, field: &mut f32, speed: f64, unit: &str) {
++    let mut value = f64::from(*field);
++    let width = ui.available_width().max(1.);
++    let enter = ui.input(|i| i.key_pressed(egui::Key::Enter));
++    let display = |n: f64| (n as f32).to_string();
++    let parse = |text: &str| enter.then(|| bae_ui::widgets::eval(text)).flatten();
++    let response = ui.add(bae_ui::widgets::HotNumber::new(&mut value)
++        .field_width(width)
++        .speed(speed)
++        .decimals(4)
++        .suffix(unit)
++        .range(-1.0e7..=1.0e7)
++        .text(&display, &parse));
++    if response.changed() {
++        *field = value as f32;
++    }
++}
++
++pub(super) fn inspector_drag_number(ui: &mut Ui, value: &mut f32, width: f32, speed: f64, unit: &str) {
++    let width = width.min(ui.available_width()).max(1.);
++    let enter = ui.input(|i| i.key_pressed(egui::Key::Enter));
++    // Keep egui's numeric grammar while cancelling typed text on ordinary focus loss.
++    let parse = move |text: &str| {
++        if !enter {
++            return None;
++        }
++        text.chars().filter(|c| !c.is_whitespace())
++            .map(|c| if c == '−' { '-' } else { c })
++            .collect::<String>().parse().ok()
++    };
++    ui.add_sized([width, 22.], egui::DragValue::new(value)
++        .speed(speed)
++        .suffix(unit)
++        .custom_formatter(|n, _| (n as f32).to_string())
++        .custom_parser(parse)
++        .update_while_editing(false));
++}
++
++pub(super) fn inspector_text(zh: &'static str, en: &'static str) -> &'static str {
++    if bae_ui::i18n::lang() == Lang::Zh { zh } else { en }
++}
