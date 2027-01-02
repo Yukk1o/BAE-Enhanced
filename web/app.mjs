@@ -20,13 +20,28 @@ let app,
   notice,
   toolCount = 0;
 const local = (zh, en) => document.documentElement.lang.startsWith('en') ? en : zh;
+function clearNotice() {
+  clearTimeout(notice?.timer);
+  notice = undefined;
+  const toast = $('toast');
+  toast.hidden = true;
+  toast.textContent = '';
+  toast.removeAttribute('title');
+}
 function notify(message, detail = '') {
-  const t = $('toast');
-  t.textContent = message;
-  t.title = detail;
-  t.hidden = false;
-  clearTimeout(notice);
-  notice = setTimeout(() => (t.hidden = true), 3400);
+  clearTimeout(notice?.timer);
+  const toast = $('toast');
+  toast.textContent = message;
+  toast.title = detail;
+  toast.hidden = false;
+  const pending = {timer: setTimeout(() => {
+    if (notice === pending) clearNotice();
+  }, 3400)};
+  notice = pending;
+}
+function replaceProject(next) {
+  app.load(next);
+  clearNotice();
 }
 function action(name, args) {
   try {
@@ -151,6 +166,7 @@ function newBlankGraph() {
   const create = () => {
     try {
       app.newBlank(state.revision);
+      clearNotice();
       created = true;
       if ($('info').open) $('info').close();
       $('add').focus({preventScroll:true});
@@ -189,7 +205,7 @@ function graphMenu() {
         const revision = app.status().revision;
         try {
           const next = await graph.loadTemplate(key);
-          if (app.status().revision === revision) app.load(next);
+          if (app.status().revision === revision) replaceProject(next);
         } catch (error) {
           if (app.status().revision === revision) notify(error.message);
         }
@@ -300,7 +316,7 @@ function openProject(next) {
     g.nodes?.some((n) => n.operation?.kind === 'camera') ||
     (!legacyPorts && id.length + 1 + effect.length <= 31)
   ) {
-    app.load(next);
+    replaceProject(next);
     return;
   }
   const body = dialog('更新插件 ID'),
@@ -313,7 +329,7 @@ function openProject(next) {
     try {
       const [value, effectId = effect, ...rest] = field.value.trim().split('/');
       if (!value || value === id || rest.length) throw Error('请填写一个新的插件 ID');
-      app.load({ graph: g, options: { ...options, id: value, effect_id: effectId } });
+      replaceProject({ graph: g, options: { ...options, id: value, effect_id: effectId } });
       $('info').close();
     } catch (e) {
       error.textContent = e.message;
@@ -405,7 +421,11 @@ async function start() {
     screen.draft();
     properties();
   });
-  dragNumbers($('nodes'), () => screen.draft());
+  dragNumbers($('nodes'), field => {
+    const readout = field.parentElement.querySelector('.card-number-value');
+    if (readout) readout.textContent = field.value;
+    screen.draft();
+  });
   $('show-preview').querySelector('span').textContent = local('预览', 'Preview');
   $('show-params').querySelector('span').textContent = local('参数', 'Parameters');
   const collapse = $('collapse-sidebar');

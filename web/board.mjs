@@ -413,13 +413,17 @@ export function board(editor, select, notify, add, draft, pin, scope) {
     const { key } = port;
     const en = document.documentElement.lang.startsWith('en');
     const label = (en ? port.english_name || port.name : port.name || port.english_name) || key;
+    const readout = el('span', 'card-number-value', String(port.default));
+    readout.setAttribute('aria-hidden', 'true');
     let revision;
     const current = () => revision === editor.status().revision;
     const { element, input } = globalThis.BaeInspectorV1.number({
       value: port.default,
       label: `${label} · ${id}.${key}`,
       onPreview(value) {
-        if (current()) draft({ id, key, value });
+        if (!current()) return;
+        readout.textContent = input.value;
+        draft({ id, key, value });
       },
       onCommit(value) {
         if (!current()) return false;
@@ -430,12 +434,14 @@ export function board(editor, select, notify, add, draft, pin, scope) {
           return false;
         }
       },
-      onCancel({ reason }) {
+      onCancel({ reason, value }) {
+        readout.textContent = String(value);
         draft();
         if (reason === 'invalid') notify(wgslValueError(port));
       },
     });
     element.classList.add('inline-control', 'card-number');
+    element.append(readout);
     input.title = `${label} · ${port.default}`;
     input.addEventListener('pointerdown', () => {
       if (document.activeElement !== input) revision = editor.status().revision;

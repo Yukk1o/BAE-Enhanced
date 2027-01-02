@@ -928,7 +928,26 @@ body:has(#multi[aria-pressed='true']) #board {
   font-variant-numeric: tabular-nums;
   text-align: center;
 }
-.card-number .bai-number-input:not(:focus) { cursor: ew-resize; }
+.card-number .bai-number-input:not(:focus) {
+  color: transparent;
+  cursor: ew-resize;
+}
+.card-number-value {
+  position: absolute;
+  inset: 0;
+  padding-inline: 2px;
+  line-height: 20px;
+  font-variant-numeric: tabular-nums;
+  text-align: start;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+}
+.card-number:focus-within .card-number-value { display: none; }
+@media (pointer: coarse) {
+  .card-number-value { line-height: 28px; }
+}
 .card-number .bai-number-input:focus {
   --card-number-width: min(max(100%, 24ch, var(--bai-ch)), var(--card-number-room));
   position: absolute;

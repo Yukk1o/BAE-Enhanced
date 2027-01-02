@@ -66,7 +66,7 @@ export function dragNumbers(root, onCancel) {
       mode.abort();
       if (moved) {
         field.value = original;
-        onCancel();
+        onCancel(field);
       }
     };
     listen('pointercancel', cancel);
